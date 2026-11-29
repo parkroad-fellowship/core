@@ -34,6 +34,14 @@ class Export extends DefaultValueBinder implements
 {
     private AccountingEvent $accountingEvent;
 
+    /**
+     * Coordinates of cells bound as explicit text, re-formatted as text in styles()
+     * because column formats are applied after binding and would override them.
+     *
+     * @var list<string>
+     */
+    private array $textCells = [];
+
     public function __construct(
         public int $accountingEventId,
     ) {
@@ -292,6 +300,10 @@ class Export extends DefaultValueBinder implements
 
     public function styles(Worksheet $sheet): array
     {
+        foreach ($this->textCells as $coordinate) {
+            $sheet->getStyle($coordinate)->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_TEXT);
+        }
+
         $accountingEvent = $this->getAccountingEvent();
         $credits = $accountingEvent->allocationEntries->where('entry_type', PRFEntryType::CREDIT);
         $debits = $accountingEvent->allocationEntries->where('entry_type', PRFEntryType::DEBIT);
@@ -428,6 +440,7 @@ class Export extends DefaultValueBinder implements
         // Handle explicit text markers from asText()
         if (is_string($value) && str_starts_with($value, "\x01")) {
             $cell->setValueExplicit(substr($value, 1), DataType::TYPE_STRING);
+            $this->textCells[] = $cell->getCoordinate();
 
             return true;
         }

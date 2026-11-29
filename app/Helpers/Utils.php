@@ -13,6 +13,9 @@ use Exception;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use libphonenumber\NumberParseException;
+use libphonenumber\PhoneNumberFormat;
+use libphonenumber\PhoneNumberUtil;
 
 class Utils
 {
@@ -213,6 +216,18 @@ class Utils
         // 9-digit without prefix: 7XXXXXXXX or 1XXXXXXXX
         if (strlen($cleaned) === 9 && in_array($cleaned[0], ['7', '1'])) {
             return '+254 ' . substr($cleaned, 0, 3) . ' ' . substr($cleaned, 3, 3) . ' ' . substr($cleaned, 6, 3);
+        }
+
+        // Any other country: integer-cast columns drop the leading "+", so restore it before parsing
+        try {
+            $phoneUtil = PhoneNumberUtil::getInstance();
+            $parsed = $phoneUtil->parse('+' . $cleaned);
+
+            if ($phoneUtil->isValidNumber($parsed)) {
+                return $phoneUtil->format($parsed, PhoneNumberFormat::INTERNATIONAL);
+            }
+        } catch (NumberParseException) {
+            // Fall through to the raw value
         }
 
         return (string) $phoneNumber;
