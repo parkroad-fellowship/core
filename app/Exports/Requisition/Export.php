@@ -34,6 +34,14 @@ class Export extends DefaultValueBinder implements
 {
     private Requisition $requisition;
 
+    /**
+     * Coordinates of cells bound as explicit text, re-formatted as text in styles()
+     * because column formats are applied after binding and would override them.
+     *
+     * @var list<string>
+     */
+    private array $textCells = [];
+
     public function __construct(
         public int $requisitionId,
     ) {}
@@ -114,7 +122,14 @@ class Export extends DefaultValueBinder implements
             ['REQUISITOR DETAILS:', '', '', '', '', ''],
             ['Requested By:', '', '', '', '', $requisition->member->full_name ?? 'N/A'],
             ['Member Email:', '', '', '', '', $requisition->member->email ?? 'N/A'],
-            ['Member Phone:', '', '', '', '', Utils::formatPhoneNumber($requisition->member->phone_number)],
+            [
+                'Member Phone:',
+                '',
+                '',
+                '',
+                '',
+                $this->asText(Utils::formatPhoneNumber($requisition->member->phone_number)),
+            ],
             ['', '', '', '', '', ''],
             ['APPROVAL DETAILS:', '', '', '', '', ''],
             ['Approval Status:', '', '', '', '', $requisition->approval_status?->getLabel()],
@@ -192,7 +207,7 @@ class Export extends DefaultValueBinder implements
                     '',
                     '',
                     '',
-                    Utils::formatPhoneNumber($paymentInstruction->mpesa_phone_number),
+                    $this->asText(Utils::formatPhoneNumber($paymentInstruction->mpesa_phone_number)),
                 ];
                 break;
             case PRFPaymentMethod::BANK_TRANSFER:
@@ -225,6 +240,10 @@ class Export extends DefaultValueBinder implements
 
     public function styles(Worksheet $sheet): array
     {
+        foreach ($this->textCells as $coordinate) {
+            $sheet->getStyle($coordinate)->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_TEXT);
+        }
+
         $requisition = $this->getRequisition();
         $itemCount = $requisition->requisitionItems->count();
         $headerRowCount = 21; // Number of header rows before items table
@@ -363,6 +382,7 @@ class Export extends DefaultValueBinder implements
         // Handle explicit text markers from asText()
         if (is_string($value) && str_starts_with($value, "\x01")) {
             $cell->setValueExplicit(substr($value, 1), DataType::TYPE_STRING);
+            $this->textCells[] = $cell->getCoordinate();
 
             return true;
         }

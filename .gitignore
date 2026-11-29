@@ -33,3 +33,4 @@ storage/app/firebase-auth.json
 .kamal/secrets
 manifests/kamal/deploy.yml
 Makefile.local
+storage/framework/lsp-*
