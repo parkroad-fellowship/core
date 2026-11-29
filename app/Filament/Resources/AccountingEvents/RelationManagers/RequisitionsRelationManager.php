@@ -753,7 +753,9 @@ class RequisitionsRelationManager extends RelationManager
                         ->requiresConfirmation()
                         ->modalHeading('Request Review')
                         ->modalDescription(
-                            fn(Requisition $record) => "This will send a review request to {$record->appointedApprover?->full_name} and notify them to review this requisition.",
+                            fn(
+                                Requisition $record,
+                            ) => "This will send a review request to {$record->appointedApprover?->full_name} and notify them to review this requisition.",
                         )
                         ->action(function (Requisition $record): void {
                             if ($record->requisitionItems()->doesntExist()) {
@@ -789,7 +791,9 @@ class RequisitionsRelationManager extends RelationManager
                         ->requiresConfirmation()
                         ->modalHeading('Recall Requisition')
                         ->modalDescription(
-                            fn(Requisition $record) => "Are you sure you want to recall requisition {$record->ulid}? All approvers and desk members will be notified not to take any action on this requisition.",
+                            fn(
+                                Requisition $record,
+                            ) => "Are you sure you want to recall requisition {$record->ulid}? All approvers and desk members will be notified not to take any action on this requisition.",
                         )
                         ->action(function (Requisition $record): void {
                             RecallJob::dispatchSync(
