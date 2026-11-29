@@ -2,8 +2,10 @@
 
 namespace App\Exports\Requisition;
 
+use App\Enums\PRFPaymentMethod;
 use App\Helpers\Utils;
 use App\Models\Requisition;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
 use Maatwebsite\Excel\Concerns\FromQuery;
 use Maatwebsite\Excel\Concerns\WithColumnFormatting;
@@ -80,7 +82,7 @@ class Export extends DefaultValueBinder implements
         return $this->requisition;
     }
 
-    public function query()
+    public function query(): Builder
     {
         return Requisition::query()
             ->with([
@@ -96,7 +98,7 @@ class Export extends DefaultValueBinder implements
             ->limit(1);
     }
 
-    public function map($requisition): array
+    public function map(mixed $requisition): array
     {
         $headerRows = [
             ['PARKROAD FELLOWSHIP', '', '', '', '', ''],
@@ -183,7 +185,7 @@ class Export extends DefaultValueBinder implements
 
         // Add method-specific fields
         switch ($paymentInstruction->payment_method) {
-            case 1: // M-Pesa
+            case PRFPaymentMethod::MPESA:
                 $rows[] = [
                     'M-Pesa Phone:',
                     '',
@@ -193,7 +195,7 @@ class Export extends DefaultValueBinder implements
                     Utils::formatPhoneNumber($paymentInstruction->mpesa_phone_number),
                 ];
                 break;
-            case 2: // Bank Transfer
+            case PRFPaymentMethod::BANK_TRANSFER:
                 $rows[] = ['Bank Name:', '', '', '', '', $paymentInstruction->bank_name ?? 'N/A'];
                 $rows[] = ['Account Number:', '', '', '', '', $this->asText($paymentInstruction->bank_account_number)];
                 $rows[] = ['Account Name:', '', '', '', '', $paymentInstruction->bank_account_name ?? 'N/A'];
@@ -202,7 +204,7 @@ class Export extends DefaultValueBinder implements
                     $rows[] = ['Swift Code:', '', '', '', '', $paymentInstruction->bank_swift_code];
                 }
                 break;
-            case 3: // Paybill
+            case PRFPaymentMethod::PAYBILL:
                 $rows[] = ['Paybill Number:', '', '', '', '', $this->asText($paymentInstruction->paybill_number)];
                 $rows[] = [
                     'Account Number:',
@@ -213,7 +215,7 @@ class Export extends DefaultValueBinder implements
                     $this->asText($paymentInstruction->paybill_account_number),
                 ];
                 break;
-            case 4: // Till Number
+            case PRFPaymentMethod::TILL_NUMBER:
                 $rows[] = ['Till Number:', '', '', '', '', $this->asText($paymentInstruction->till_number)];
                 break;
         }
@@ -229,7 +231,7 @@ class Export extends DefaultValueBinder implements
         $itemsTableHeaderRow = $headerRowCount + 1;
         $itemsStartRow = $itemsTableHeaderRow + 1;
         $itemsEndRow = $itemsStartRow + $itemCount - 1;
-        $summaryStartRow = $itemsEndRow + 2;
+        $summaryStartRow = $itemsEndRow + 1;
 
         // Merge cells for titles
         $sheet->mergeCells('A1:F1');
@@ -259,10 +261,10 @@ class Export extends DefaultValueBinder implements
         $paymentInstruction = $requisition->paymentInstruction;
         $paymentLabelCount = $paymentInstruction
             ? match ($paymentInstruction->payment_method) {
-                1 => 5, // M-Pesa: 4 common + 1 phone
-                2 => 7 + ($paymentInstruction->bank_swift_code ? 1 : 0), // Bank: 4 common + 3-4 bank fields
-                3 => 6, // Paybill: 4 common + 2
-                4 => 5, // Till: 4 common + 1
+                PRFPaymentMethod::MPESA => 5, // 4 common + 1 phone
+                PRFPaymentMethod::BANK_TRANSFER => 8 + ($paymentInstruction->bank_swift_code ? 1 : 0), // 4 common + 4-5 bank fields
+                PRFPaymentMethod::PAYBILL => 6, // 4 common + 2
+                PRFPaymentMethod::TILL_NUMBER => 5, // 4 common + 1
                 default => 4,
             } : 1;
 
@@ -356,7 +358,7 @@ class Export extends DefaultValueBinder implements
         return "\x01" . (string) ($value ?? 'N/A');
     }
 
-    public function bindValue(Cell $cell, $value)
+    public function bindValue(Cell $cell, mixed $value): bool
     {
         // Handle explicit text markers from asText()
         if (is_string($value) && str_starts_with($value, "\x01")) {

@@ -5,6 +5,7 @@ namespace App\Exports\AccountingEvent;
 use App\Enums\PRFEntryType;
 use App\Helpers\Utils;
 use App\Models\AccountingEvent;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
 use Maatwebsite\Excel\Concerns\FromQuery;
 use Maatwebsite\Excel\Concerns\WithColumnFormatting;
@@ -82,7 +83,7 @@ class Export extends DefaultValueBinder implements
         return $this->accountingEvent;
     }
 
-    public function query()
+    public function query(): Builder
     {
         return AccountingEvent::query()
             ->with([
@@ -97,7 +98,7 @@ class Export extends DefaultValueBinder implements
             ->limit(1);
     }
 
-    public function map($accountingEvent): array
+    public function map(mixed $accountingEvent): array
     {
         $headerRows = [
             ['PARKROAD FELLOWSHIP'],
@@ -253,7 +254,7 @@ class Export extends DefaultValueBinder implements
                 $index + 1,
                 $requisition->ulid,
                 $requisition->member?->full_name ?? 'N/A',
-                $requisition->approval_status ?? 'Pending',
+                $requisition->approval_status?->getLabel() ?? 'Pending',
                 $requisition->total_amount,
                 $requisition->approvedBy?->full_name ?? 'N/A',
                 $requisition->requisition_date->format('d/m/Y'),
@@ -422,7 +423,7 @@ class Export extends DefaultValueBinder implements
         ];
     }
 
-    public function bindValue(Cell $cell, $value)
+    public function bindValue(Cell $cell, mixed $value): bool
     {
         // Handle explicit text markers from asText()
         if (is_string($value) && str_starts_with($value, "\x01")) {
