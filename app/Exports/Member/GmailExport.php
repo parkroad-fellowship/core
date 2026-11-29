@@ -4,6 +4,7 @@ namespace App\Exports\Member;
 
 use App\Models\AppSetting;
 use App\Models\Member;
+use Illuminate\Database\Eloquent\Builder;
 use Maatwebsite\Excel\Concerns\FromQuery;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithHeadings;
@@ -11,7 +12,7 @@ use Maatwebsite\Excel\Concerns\WithMapping;
 
 class GmailExport implements FromQuery, ShouldAutoSize, WithHeadings, WithMapping
 {
-    public function query()
+    public function query(): Builder
     {
         return Member::query()
             ->where([
@@ -21,7 +22,7 @@ class GmailExport implements FromQuery, ShouldAutoSize, WithHeadings, WithMappin
             ->whereNotNull('phone_number');
     }
 
-    public function map($member): array
+    public function map(mixed $member): array
     {
         return [
             $member->first_name,

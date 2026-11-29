@@ -50,7 +50,7 @@ class ImportTemplateExport implements FromArray, ShouldAutoSize, WithHeadings, W
         ];
     }
 
-    public function styles(Worksheet $sheet)
+    public function styles(Worksheet $sheet): array
     {
         return [
             // Style the header row

@@ -121,7 +121,9 @@ class MissionSessionsRelationManager extends RelationManager
                                 ->relationship(
                                     name: 'facilitator',
                                     titleAttribute: 'full_name',
-                                    modifyQueryUsing: fn(Builder $query) => $query->whereHas('missionSubscriptions', fn(Builder $query) => $query->where(
+                                    modifyQueryUsing: fn(
+                                        Builder $query,
+                                    ) => $query->whereHas('missionSubscriptions', fn(Builder $query) => $query->where(
                                         'mission_id',
                                         $this->ownerRecord->id,
                                     )),
@@ -136,7 +138,9 @@ class MissionSessionsRelationManager extends RelationManager
                                 ->relationship(
                                     name: 'speaker',
                                     titleAttribute: 'full_name',
-                                    modifyQueryUsing: fn(Builder $query) => $query->whereHas('missionSubscriptions', fn(Builder $query) => $query->where(
+                                    modifyQueryUsing: fn(
+                                        Builder $query,
+                                    ) => $query->whereHas('missionSubscriptions', fn(Builder $query) => $query->where(
                                         'mission_id',
                                         $this->ownerRecord->id,
                                     )),
@@ -165,7 +169,9 @@ class MissionSessionsRelationManager extends RelationManager
                 ->schema([
                     View::make('filament.schemas.components.transcript'),
                 ])
-                ->visible(fn(?Model $record) => $record?->transcripts->contains(fn($t) => filled($t->transcription_content)))
+                ->visible(fn(
+                    ?Model $record,
+                ) => $record?->transcripts->contains(fn($t) => filled($t->transcription_content)))
                 ->collapsible()
                 ->columnSpanFull()
                 ->hiddenOn(['create', 'edit']),

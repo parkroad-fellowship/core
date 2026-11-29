@@ -26,7 +26,7 @@ class WebUploadImport implements SkipsEmptyRows, ToCollection, WithEvents, WithH
 
     protected $errors = [];
 
-    public function collection(Collection $rows)
+    public function collection(Collection $rows): void
     {
         $phoneUtil = PhoneNumberUtil::getInstance();
 
