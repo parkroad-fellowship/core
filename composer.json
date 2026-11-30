@@ -36,7 +36,7 @@
         "spatie/laravel-pdf": "^2.14",
         "spatie/laravel-permission": "^8.4",
         "spatie/laravel-query-builder": "^7.3",
-        "spatie/laravel-sluggable": "^4.0",
+        "spatie/laravel-sluggable": "^6.0",
         "spatie/temporary-directory": "^2.4",
         "stancl/tenancy": "dev-master",
         "ysfkaya/filament-phone-input": "^4.2"
