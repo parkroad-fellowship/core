@@ -239,7 +239,7 @@ resource "azurerm_storage_account" "storage_account" {
     # default_action = "Deny" # Deny by default for enhanced security
     default_action = "Allow" # Allow by default for public access
     ip_rules = [
-      "YOUR_SERVER_IP", # Core VM External IP
+      azurerm_public_ip.public_ip.ip_address, # the server's static IP
     ]
     virtual_network_subnet_ids = [
       azurerm_subnet.subnet.id # Allow access from specific subnet
@@ -254,25 +254,43 @@ resource "azurerm_storage_account" "storage_account" {
       allowed_origins = [
         "https://prf.test",
         "https://app.parkroadfellowship.org",
+        "http://app.parkroadfellowship.org",
+        "https://dev.app.parkroadfellowship.org",
+        "http://dev.app.parkroadfellowship.org",
       ]
       exposed_headers    = ["*"]
       max_age_in_seconds = 3600
     }
+
+    delete_retention_policy {
+      days = 14
+    }
+
+    container_delete_retention_policy {
+      days = 14
+    }
+  }
+
+  # Cloudflare proxies media.parkroadfellowship.org straight to blob storage (replaced Front Door).
+  # Azure re-verifies this on every update. Cloudflare proxies `media`, so it's verified through the
+  # DNS-only asverify.media CNAME -> asverify.prfcorestorage.blob.core.windows.net. Keep that record.
+  custom_domain {
+    name          = "media.parkroadfellowship.org"
+    use_subdomain = true
   }
 
   depends_on = [azurerm_subnet.subnet] # Ensure subnet is updated first
+
+  lifecycle {
+    # Azure applies use_subdomain (the asverify check) but always reports it back as false.
+    ignore_changes = [custom_domain[0].use_subdomain]
+  }
 
   tags = {
     environment = "production"
   }
 }
 
-# Assign Storage Blob Data Contributor Role to Managed Identity
-resource "azurerm_role_assignment" "vm_blob_data_contributor" {
-  principal_id         = azurerm_user_assigned_identity.vm_identity.principal_id
-  role_definition_name = "Storage Blob Data Contributor"
-  scope                = azurerm_storage_account.storage_account.id
-}
 
 # Blob Container
 resource "azurerm_storage_container" "blob_container" {
@@ -282,12 +300,6 @@ resource "azurerm_storage_container" "blob_container" {
 
 }
 
-# Managed Identity for VM
-resource "azurerm_user_assigned_identity" "vm_identity" {
-  name                = "prf-core-vm-identity"
-  location            = azurerm_resource_group.rg.location
-  resource_group_name = azurerm_resource_group.rg.name
-}
 
 # Speech to Text Services
 resource "azurerm_cognitive_account" "speech_service" {
@@ -339,7 +351,14 @@ variable "foundry_capacity" {
   default     = 10
 }
 
+variable "enable_ai_foundry" {
+  description = "Create prf-core-foundry and its chat deployment (billed per token)"
+  type        = bool
+  default     = false
+}
+
 resource "azurerm_ai_services" "ai_foundry" {
+  count                 = var.enable_ai_foundry ? 1 : 0
   name                  = "prf-core-foundry"
   location              = azurerm_resource_group.rg.location
   resource_group_name   = azurerm_resource_group.rg.name
@@ -352,8 +371,9 @@ resource "azurerm_ai_services" "ai_foundry" {
 }
 
 resource "azurerm_cognitive_deployment" "ai_foundry_chat" {
+  count                = var.enable_ai_foundry ? 1 : 0
   name                 = var.foundry_model_name # This is the app's ai.model value
-  cognitive_account_id = azurerm_ai_services.ai_foundry.id
+  cognitive_account_id = azurerm_ai_services.ai_foundry[0].id
 
   model {
     format  = var.foundry_model_format
@@ -369,17 +389,17 @@ resource "azurerm_cognitive_deployment" "ai_foundry_chat" {
 
 output "ai_foundry_endpoint" {
   description = "ai.endpoint for the tenant's AI settings"
-  value       = "https://${azurerm_ai_services.ai_foundry.custom_subdomain_name}.services.ai.azure.com"
+  value       = var.enable_ai_foundry ? "https://${azurerm_ai_services.ai_foundry[0].custom_subdomain_name}.services.ai.azure.com" : null
 }
 
 output "ai_foundry_model" {
   description = "ai.model for the tenant's AI settings"
-  value       = azurerm_cognitive_deployment.ai_foundry_chat.name
+  value       = var.enable_ai_foundry ? azurerm_cognitive_deployment.ai_foundry_chat[0].name : null
 }
 
 output "ai_foundry_key" {
   description = "ai.api_key for the tenant's AI settings"
-  value       = azurerm_ai_services.ai_foundry.primary_access_key
+  value       = var.enable_ai_foundry ? azurerm_ai_services.ai_foundry[0].primary_access_key : null
   sensitive   = true
 }
 
@@ -390,7 +410,8 @@ output "storage_account_primary_key" {
 }
 
 
-# Budgets: email at 50/80/100% of actual spend. Nov-Dec 2026 was ~$147/month before the cost changes.
+# Budgets: email at 50/80/100% of actual spend. Nov-Dec 2026 was ~$147/month; after the move to
+# prf-core-server it should be ~$60-75.
 variable "monthly_budget_usd" {
   description = "Monthly spend alert threshold for the resource group"
   type        = number
@@ -406,7 +427,7 @@ variable "foundry_monthly_budget_usd" {
 variable "budget_alert_emails" {
   description = "Who gets budget alerts"
   type        = list(string)
-  default     = []
+  default     = ["engineering@parkroadfellowship.org", "adulu@parkroadfellowship.org"]
 }
 
 locals {
@@ -441,7 +462,7 @@ resource "azurerm_consumption_budget_resource_group" "monthly" {
 }
 
 resource "azurerm_consumption_budget_resource_group" "foundry_monthly" {
-  count             = length(var.budget_alert_emails) > 0 ? 1 : 0
+  count             = var.enable_ai_foundry && length(var.budget_alert_emails) > 0 ? 1 : 0
   name              = "prf-core-foundry-monthly"
   resource_group_id = azurerm_resource_group.rg.id
   amount            = var.foundry_monthly_budget_usd
@@ -455,7 +476,7 @@ resource "azurerm_consumption_budget_resource_group" "foundry_monthly" {
     dimension {
       name     = "ResourceId"
       operator = "In"
-      values   = [lower(azurerm_ai_services.ai_foundry.id)]
+      values   = [lower(azurerm_ai_services.ai_foundry[0].id)]
     }
   }
 
@@ -477,8 +498,15 @@ resource "azurerm_consumption_budget_resource_group" "foundry_monthly" {
 
 # Container registry for the Kamal images (prfcore.azurecr.io). Basic includes 10 GB; the purge
 # task below keeps it near that by deleting all but the newest 5 tags per repository and any
-# untagged manifest (old builds and build-cache layers) older than 7 days. Images locked with
-# `az acr repository update --delete-enabled false` are never purged.
+# untagged manifest (old builds and build-cache layers) older than 7 days. The newest 5 tags always
+# include the running and rollback images, so don't lock images: acr purge skips locked images
+# forever. To find and unlock any that were locked:
+#   for r in $(az acr repository list -n prfcore -o tsv); do
+#     az acr manifest list-metadata -r prfcore -n "$r" \
+#       --query "[?changeableAttributes.deleteEnabled==`false`].digest" -o tsv |
+#     while read d; do az acr repository update -n prfcore --image "$r@$d" --delete-enabled true; done
+#   done
+# Run the purge now instead of waiting for 03:00 UTC: az acr task run -r prfcore -n purge-old-images
 resource "azurerm_resource_group" "registry" {
   name     = "prf-core-remote-resource-group"
   location = "South Africa North"
@@ -493,6 +521,10 @@ resource "azurerm_container_registry" "acr" {
   location            = azurerm_resource_group.registry.location
   sku                 = "Basic"
   admin_enabled       = true # Kamal and GitHub Actions log in with the admin password
+
+  tags = {
+    "prf-core-remote" = "registry"
+  }
 }
 
 resource "azurerm_container_registry_task" "purge_old_images" {

@@ -100,7 +100,7 @@ env:
     FILAMENT_FILESYSTEM_DISK: azure
     FIREBASE_CREDENTIALS: storage/app/firebase-auth.json
     GOOGLE_SERVICE_ACCOUNT_KEY_PATH: storage/app/firebase-auth.json
-    GOTENBERG_URL: http://prf-core-dev-gotenberg:3000
+    GOTENBERG_URL: http://prf-core-gotenberg:3000 # one stateless Gotenberg serves prod and dev
     TENANCY_CENTRAL_DOMAINS: dash.parkroadfellowship.org
     TENANCY_SCOPE_CACHE: false
     TENANCY_SCOPE_SESSIONS: false
@@ -206,8 +206,7 @@ accessories:
       - data:/data
 
   postgres:
-    # 19.x keeps its data under /var/lib/postgresql/19/docker. The 16.x cluster stays in `data`
-    # until the upgrade is confirmed (docs/postgres-19-upgrade-runbook.md); do not mount it here.
+    # 19.x keeps its data under /var/lib/postgresql/19/docker inside the pgdata-19 directory.
     image: postgres:19.0
     host: <%= ENV.fetch("KAMAL_SERVER_IP") %>
     port: 5432

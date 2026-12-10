@@ -96,7 +96,7 @@ env:
     PAYSTACK_API_URL: https://api.paystack.co
     FIREBASE_CREDENTIALS: storage/app/firebase-auth.json
     GOOGLE_SERVICE_ACCOUNT_KEY_PATH: storage/app/firebase-auth.json
-    GOTENBERG_URL: http://prf-core-dev-gotenberg:3000
+    GOTENBERG_URL: http://prf-core-gotenberg:3000 # one stateless Gotenberg serves prod and dev
     CORS_ALLOWED_ORIGINS: "*"
     ORG_EMAIL_DOMAIN: example.org
     TENANCY_CENTRAL_DOMAINS: dev-dash.parkroadfellowship.org
