@@ -6,6 +6,7 @@ use App\Enums\PRFFeature;
 use App\Enums\PRFIntegration;
 use App\Models\Concerns\HasModelPermissions;
 use App\Observers\AppSettingObserver;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Model;
@@ -60,7 +61,13 @@ class AppSetting extends Model
             return $default;
         }
 
-        return self::castStoredValue($settings[$key]['type'], $settings[$key]['value']) ?? $default;
+        try {
+            return self::castStoredValue($settings[$key]['type'], $settings[$key]['value']) ?? $default;
+        } catch (DecryptException $exception) {
+            self::reportUndecryptable($key, $exception);
+
+            return $default;
+        }
     }
 
     public static function set(string $key, mixed $value, ?string $group = null, string $type = 'string'): self
@@ -98,9 +105,19 @@ class AppSetting extends Model
         return (bool) self::get("feature.{$feature->value}", false);
     }
 
+    /**
+     * The stored value cast to its type. A secret that cannot be decrypted (e.g. after an APP_KEY
+     * change) reads as null so the settings page still renders and the value can be re-entered.
+     */
     public function castValue(): mixed
     {
-        return self::castStoredValue($this->type, $this->value);
+        try {
+            return self::castStoredValue($this->type, $this->value);
+        } catch (DecryptException $exception) {
+            self::reportUndecryptable($this->key, $exception);
+
+            return null;
+        }
     }
 
     public function isSecret(): bool
@@ -118,6 +135,19 @@ class AppSetting extends Model
         }
     }
 
+    /**
+     * Report an undecryptable secret at most once an hour per tenant and key; it is read on every request.
+     */
+    private static function reportUndecryptable(string $key, DecryptException $exception): void
+    {
+        if (Cache::add(self::getCacheKey() . "_undecryptable_{$key}", true, self::CACHE_TTL)) {
+            report($exception);
+        }
+    }
+
+    /**
+     * Throws DecryptException for an unreadable secret; get() and castValue() treat that as unset.
+     */
     public static function castStoredValue(?string $type, ?string $value): mixed
     {
         if ($value !== null && str_starts_with($value, self::ENCRYPTED_PREFIX)) {

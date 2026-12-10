@@ -47,6 +47,6 @@ class ReconcilePaymentsCommand extends Command
 
         $this->info("Reconciled {$matched} payment(s) to pledges.");
 
-        return self::SUCCESS;
+        return $this->tenantExitCode();
     }
 }

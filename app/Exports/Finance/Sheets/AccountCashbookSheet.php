@@ -6,6 +6,7 @@ use App\Exports\Finance\Concerns\StylesTreasurerSheets;
 use App\Models\FinancialAccount;
 use App\Models\LedgerEntry;
 use Illuminate\Support\Carbon;
+use Maatwebsite\Excel\Concerns\Export;
 use Maatwebsite\Excel\Concerns\WithEvents;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use Maatwebsite\Excel\Events\AfterSheet;
@@ -16,7 +17,7 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  * One account's cashbook, like the treasurer's "Paybill 2026" sheet: opening balance, every
  * receipt and payment with its desk/category, and a running balance kept as formulas.
  */
-class AccountCashbookSheet implements WithEvents, WithTitle
+class AccountCashbookSheet implements Export, WithEvents, WithTitle
 {
     use StylesTreasurerSheets;
 

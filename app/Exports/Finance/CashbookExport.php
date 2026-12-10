@@ -9,13 +9,14 @@ use App\Exports\Finance\Sheets\IncomeStatementSheet;
 use App\Exports\Finance\Sheets\TreasurerReportSheet;
 use App\Services\Finance\FinancialStatements;
 use Illuminate\Support\Carbon;
+use Maatwebsite\Excel\Concerns\Export;
 use Maatwebsite\Excel\Concerns\WithMultipleSheets;
 
 /**
  * The treasurer's books for a period, laid out like "PRF Financials": a cashbook per account,
  * cash balances, the income statement, income distribution and the treasurer report.
  */
-class CashbookExport implements WithMultipleSheets
+class CashbookExport implements Export, WithMultipleSheets
 {
     public function __construct(
         private readonly Carbon $from,

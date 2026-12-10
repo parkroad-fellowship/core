@@ -56,6 +56,6 @@ class PollPaymentStatusCommand extends Command
 
         $this->info("Queued {$queued} payment check(s); expired {$expired} stale payment(s).");
 
-        return self::SUCCESS;
+        return $this->tenantExitCode();
     }
 }

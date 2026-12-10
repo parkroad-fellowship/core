@@ -24,7 +24,11 @@ class RegisterJob
     public function handle(): User
     {
         $email = strtolower((string) $this->data['email']);
-        $user = User::query()->where('email', $email)->first();
+        $user = User::withTrashed()->where('email', $email)->first();
+
+        if ($user?->trashed()) {
+            throw ValidationException::withMessages(['email' => 'The email has already been taken.']);
+        }
 
         if ($user !== null) {
             if (!Hash::check((string) $this->data['password'], (string) $user->password)) {

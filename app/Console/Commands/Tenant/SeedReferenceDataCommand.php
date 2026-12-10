@@ -55,6 +55,6 @@ class SeedReferenceDataCommand extends Command implements Isolatable
             activeOnly: false,
         );
 
-        return $failed === 0 ? self::SUCCESS : self::FAILURE;
+        return $failed === 0 ? $this->tenantExitCode() : self::FAILURE;
     }
 }

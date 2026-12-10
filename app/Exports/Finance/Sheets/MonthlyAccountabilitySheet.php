@@ -7,6 +7,7 @@ use App\Models\ExpenseCategory;
 use App\Services\Finance\AccountabilityRow;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Maatwebsite\Excel\Concerns\Export;
 use Maatwebsite\Excel\Concerns\WithEvents;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use Maatwebsite\Excel\Events\AfterSheet;
@@ -18,7 +19,7 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  * One month of the missions/desks accountability workbook: disbursed, real expenses by
  * category, token, surplus to refund, refund done and balance — balance should be zero.
  */
-class MonthlyAccountabilitySheet implements WithEvents, WithTitle
+class MonthlyAccountabilitySheet implements Export, WithEvents, WithTitle
 {
     use StylesTreasurerSheets;
 

@@ -6,12 +6,13 @@ use App\Exports\Finance\Concerns\StylesTreasurerSheets;
 use App\Models\FinancialAccount;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Maatwebsite\Excel\Concerns\Export;
 use Maatwebsite\Excel\Concerns\WithEvents;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use Maatwebsite\Excel\Events\AfterSheet;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
-class CashBalancesSheet implements WithEvents, WithTitle
+class CashBalancesSheet implements Export, WithEvents, WithTitle
 {
     use StylesTreasurerSheets;
 

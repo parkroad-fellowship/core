@@ -708,7 +708,9 @@ class RequisitionResource extends Resource
                         ->requiresConfirmation()
                         ->modalHeading('Recall Requisition')
                         ->modalDescription(
-                            fn(Requisition $record) => "Are you sure you want to recall requisition {$record->ulid}? All approvers and desk members will be notified not to take any action on this requisition.",
+                            fn(
+                                Requisition $record,
+                            ) => "Are you sure you want to recall requisition {$record->ulid}? All approvers and desk members will be notified not to take any action on this requisition.",
                         )
                         ->action(function (Requisition $record): void {
                             RecallJob::dispatchSync(

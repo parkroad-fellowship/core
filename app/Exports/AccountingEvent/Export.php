@@ -5,6 +5,7 @@ namespace App\Exports\AccountingEvent;
 use App\Enums\PRFEntryType;
 use App\Helpers\Utils;
 use App\Models\AccountingEvent;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
 use Maatwebsite\Excel\Concerns\FromQuery;
 use Maatwebsite\Excel\Concerns\WithColumnFormatting;
@@ -32,6 +33,14 @@ class Export extends DefaultValueBinder implements
     WithTitle
 {
     private AccountingEvent $accountingEvent;
+
+    /**
+     * Coordinates of cells bound as explicit text, re-formatted as text in styles()
+     * because column formats are applied after binding and would override them.
+     *
+     * @var list<string>
+     */
+    private array $textCells = [];
 
     public function __construct(
         public int $accountingEventId,
@@ -82,7 +91,7 @@ class Export extends DefaultValueBinder implements
         return $this->accountingEvent;
     }
 
-    public function query()
+    public function query(): Builder
     {
         return AccountingEvent::query()
             ->with([
@@ -97,7 +106,7 @@ class Export extends DefaultValueBinder implements
             ->limit(1);
     }
 
-    public function map($accountingEvent): array
+    public function map(mixed $accountingEvent): array
     {
         $headerRows = [
             ['PARKROAD FELLOWSHIP'],
@@ -253,7 +262,7 @@ class Export extends DefaultValueBinder implements
                 $index + 1,
                 $requisition->ulid,
                 $requisition->member?->full_name ?? 'N/A',
-                $requisition->approval_status ?? 'Pending',
+                $requisition->approval_status?->getLabel() ?? 'Pending',
                 $requisition->total_amount,
                 $requisition->approvedBy?->full_name ?? 'N/A',
                 $requisition->requisition_date->format('d/m/Y'),
@@ -291,6 +300,10 @@ class Export extends DefaultValueBinder implements
 
     public function styles(Worksheet $sheet): array
     {
+        foreach ($this->textCells as $coordinate) {
+            $sheet->getStyle($coordinate)->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_TEXT);
+        }
+
         $accountingEvent = $this->getAccountingEvent();
         $credits = $accountingEvent->allocationEntries->where('entry_type', PRFEntryType::CREDIT);
         $debits = $accountingEvent->allocationEntries->where('entry_type', PRFEntryType::DEBIT);
@@ -422,11 +435,12 @@ class Export extends DefaultValueBinder implements
         ];
     }
 
-    public function bindValue(Cell $cell, $value)
+    public function bindValue(Cell $cell, mixed $value): bool
     {
         // Handle explicit text markers from asText()
         if (is_string($value) && str_starts_with($value, "\x01")) {
             $cell->setValueExplicit(substr($value, 1), DataType::TYPE_STRING);
+            $this->textCells[] = $cell->getCoordinate();
 
             return true;
         }

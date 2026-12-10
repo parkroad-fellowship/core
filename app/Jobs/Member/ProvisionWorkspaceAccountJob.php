@@ -95,16 +95,44 @@ class ProvisionWorkspaceAccountJob implements ShouldQueue, ShouldBeUnique
                 'workspace_provisioned_at' => now(),
             ]);
 
-            // Sent synchronously so the temporary password is never written to the queue.
-            Notification::route('mail', $member->personal_email)->notifyNow(new MemberCredentialsIssuedNotification(
-                $member,
-                $password,
-            ));
+            $this->sendCredentials($member, $password);
 
             return;
         }
 
         throw new RuntimeException("Workspace kept reporting conflicts for member {$member->ulid}.");
+    }
+
+    /**
+     * Email the temporary password, synchronously so it is never written to the queue. The
+     * mailbox already exists, so a missing address or a mail failure is recorded on the member
+     * for the admin instead of failing the job: a retry cannot help because the password is gone.
+     */
+    private function sendCredentials(Member $member, string $password): void
+    {
+        if (blank($member->personal_email)) {
+            $this->recordCredentialsNotSent($member);
+
+            return;
+        }
+
+        try {
+            Notification::route('mail', $member->personal_email)->notifyNow(new MemberCredentialsIssuedNotification(
+                $member,
+                $password,
+            ));
+        } catch (Throwable $exception) {
+            report($exception);
+
+            $this->recordCredentialsNotSent($member);
+        }
+    }
+
+    private function recordCredentialsNotSent(Member $member): void
+    {
+        $member->update([
+            'workspace_error' => 'Mailbox created, but the temporary password could not be emailed. Reset the password in Google Admin.',
+        ]);
     }
 
     public function failed(Throwable $exception): void

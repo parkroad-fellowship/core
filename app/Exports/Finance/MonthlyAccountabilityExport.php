@@ -5,12 +5,13 @@ namespace App\Exports\Finance;
 use App\Exports\Finance\Sheets\MonthlyAccountabilitySheet;
 use App\Services\Finance\AccountabilityService;
 use Illuminate\Support\Carbon;
+use Maatwebsite\Excel\Concerns\Export;
 use Maatwebsite\Excel\Concerns\WithMultipleSheets;
 
 /**
  * "Monthly Missions Financials" for every desk: one sheet per month of the period.
  */
-class MonthlyAccountabilityExport implements WithMultipleSheets
+class MonthlyAccountabilityExport implements Export, WithMultipleSheets
 {
     public function __construct(
         private readonly Carbon $from,

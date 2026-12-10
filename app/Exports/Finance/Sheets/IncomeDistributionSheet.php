@@ -3,6 +3,7 @@
 namespace App\Exports\Finance\Sheets;
 
 use App\Exports\Finance\Concerns\StylesTreasurerSheets;
+use Maatwebsite\Excel\Concerns\Export;
 use Maatwebsite\Excel\Concerns\WithEvents;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use Maatwebsite\Excel\Events\AfterSheet;
@@ -12,7 +13,7 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 /**
  * Income per month by designation, then by means of giving (Paybill, M-Pesa, bank, cash…).
  */
-class IncomeDistributionSheet implements WithEvents, WithTitle
+class IncomeDistributionSheet implements Export, WithEvents, WithTitle
 {
     use StylesTreasurerSheets;
 

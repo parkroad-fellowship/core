@@ -75,7 +75,7 @@ class RepairMemberEmailsCommand extends Command
 
         $this->table(['Tenant', 'Member', 'Result', 'Detail'], $rows);
 
-        return self::SUCCESS;
+        return $this->tenantExitCode();
     }
 
     /**

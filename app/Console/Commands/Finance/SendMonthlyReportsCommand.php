@@ -37,6 +37,6 @@ class SendMonthlyReportsCommand extends Command
 
         $this->info("Queued {$month->format('F Y')} reports for every fellowship.");
 
-        return self::SUCCESS;
+        return $this->tenantExitCode();
     }
 }

@@ -109,7 +109,7 @@ class FillBudgetSummaries extends Command
             $this->info('💡 This was a dry-run. Run without --dry-run to save changes.');
         }
 
-        return $totals['errors'] > 0 ? 1 : 0;
+        return $totals['errors'] > 0 ? self::FAILURE : $this->tenantExitCode();
     }
 
     /**

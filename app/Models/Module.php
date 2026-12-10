@@ -38,8 +38,10 @@ class Module extends Model implements HasMedia, HasQueryBuilderCapabilities
     /** @use HasFactory<ModuleFactory> */
     use HasFactory;
     use HasModelPermissions;
-    use HasSlug;
-    use HasULID;
+    /** Both traits bind routes; HasULID keeps ULID validation because slugs are not self-healing. */
+    use HasSlug, HasULID {
+        HasULID::resolveRouteBindingQuery insteadof HasSlug;
+    }
     use InteractsWithMedia;
     use LogsActivity;
     use SoftDeletes;

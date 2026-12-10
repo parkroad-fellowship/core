@@ -4,6 +4,7 @@ namespace App\Exports\Finance\Sheets;
 
 use App\Exports\Finance\Concerns\StylesTreasurerSheets;
 use Illuminate\Support\Carbon;
+use Maatwebsite\Excel\Concerns\Export;
 use Maatwebsite\Excel\Concerns\WithEvents;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use Maatwebsite\Excel\Events\AfterSheet;
@@ -13,7 +14,7 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  * Statement of comprehensive income: receipts by line, expenditure by desk, surplus — with the
  * same period of the previous year alongside.
  */
-class IncomeStatementSheet implements WithEvents, WithTitle
+class IncomeStatementSheet implements Export, WithEvents, WithTitle
 {
     use StylesTreasurerSheets;
 

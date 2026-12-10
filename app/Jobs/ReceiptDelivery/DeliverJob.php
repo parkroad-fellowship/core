@@ -5,10 +5,12 @@ namespace App\Jobs\ReceiptDelivery;
 use App\Contracts\Services\SMSGatewayInterface;
 use App\Enums\PRFDeliveryStatus;
 use App\Enums\PRFReceiptChannel;
+use App\Enums\PRFSMSStatus;
 use App\Exceptions\IntegrationNotConfiguredException;
 use App\Models\ReceiptDelivery;
 use App\Notifications\LedgerEntry\LedgerEntryReceiptedNotification;
 use App\Services\Finance\ReceiptDocument;
+use App\Services\SMS\SMSResult;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -43,7 +45,7 @@ class DeliverJob implements ShouldQueue, ShouldBeUnique
         $entry = $delivery->ledgerEntry()->firstOrFail();
 
         try {
-            match ($delivery->channel) {
+            $result = match ($delivery->channel) {
                 PRFReceiptChannel::EMAIL => Notification::route('mail', $delivery->recipient)->notifyNow(
                     new LedgerEntryReceiptedNotification($entry),
                 ),
@@ -53,6 +55,16 @@ class DeliverJob implements ShouldQueue, ShouldBeUnique
         } catch (IntegrationNotConfiguredException $exception) {
             // Retrying won't help until the treasurer configures the provider.
             $delivery->update(['status' => PRFDeliveryStatus::FAILED, 'error' => $exception->getMessage()]);
+
+            return;
+        }
+
+        if ($result instanceof SMSResult && $result->status === PRFSMSStatus::FAILED) {
+            // A provider rejection (bad sender ID, no credit) will not succeed on retry.
+            $delivery->update([
+                'status' => PRFDeliveryStatus::FAILED,
+                'error' => 'The SMS provider rejected the message.',
+            ]);
 
             return;
         }

@@ -115,6 +115,6 @@ class SyncWorkspaceAccountsCommand extends Command
 
         $this->table(['Tenant', 'Email', 'Result', 'Detail'], $rows);
 
-        return self::SUCCESS;
+        return $this->tenantExitCode();
     }
 }

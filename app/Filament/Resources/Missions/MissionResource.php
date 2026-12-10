@@ -1126,7 +1126,9 @@ class MissionResource extends Resource
                             return $query;
                         }
 
-                        return $query->withCount(['missionSubscriptions as approved_subscriptions_count' => function ($query) {
+                        return $query->withCount(['missionSubscriptions as approved_subscriptions_count' => function (
+                            $query,
+                        ) {
                             $query->where('status', PRFMissionSubscriptionStatus::APPROVED);
                         }])->having(
                             'approved_subscriptions_count',

@@ -283,6 +283,18 @@ class Utils
             return '+254 ' . substr($cleaned, 0, 3) . ' ' . substr($cleaned, 3, 3) . ' ' . substr($cleaned, 6, 3);
         }
 
+        // Any other country: integer-cast columns drop the leading "+", so restore it before parsing
+        try {
+            $phoneUtil = PhoneNumberUtil::getInstance();
+            $parsed = $phoneUtil->parse('+' . $cleaned);
+
+            if ($phoneUtil->isValidNumber($parsed)) {
+                return $phoneUtil->format($parsed, PhoneNumberFormat::INTERNATIONAL);
+            }
+        } catch (NumberParseException) {
+            // Fall through to the raw value
+        }
+
         return (string) $phoneNumber;
     }
 

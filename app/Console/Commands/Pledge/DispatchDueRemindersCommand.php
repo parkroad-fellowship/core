@@ -42,7 +42,7 @@ class DispatchDueRemindersCommand extends Command
 
         $this->info("Dispatched {$sent} pledge reminder(s).");
 
-        return self::SUCCESS;
+        return $this->tenantExitCode();
     }
 
     private function remindTenantPledges(): int

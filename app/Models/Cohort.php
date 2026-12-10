@@ -31,8 +31,10 @@ class Cohort extends Model implements HasQueryBuilderCapabilities
     /** @use HasFactory<CohortFactory> */
     use HasFactory;
     use HasModelPermissions;
-    use HasSlug;
-    use HasULID;
+    /** Both traits bind routes; HasULID keeps ULID validation because slugs are not self-healing. */
+    use HasSlug, HasULID {
+        HasULID::resolveRouteBindingQuery insteadof HasSlug;
+    }
     use LogsActivity;
     use SoftDeletes;
 

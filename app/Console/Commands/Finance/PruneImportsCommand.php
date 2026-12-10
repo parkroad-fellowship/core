@@ -52,6 +52,6 @@ class PruneImportsCommand extends Command
 
         $this->info('Pruned stale workbook imports.');
 
-        return self::SUCCESS;
+        return $this->tenantExitCode();
     }
 }

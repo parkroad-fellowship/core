@@ -43,6 +43,6 @@ class GenerateMissingWeatherRecommendationsCommand extends Command
                 }
             }));
 
-        return self::SUCCESS;
+        return $this->tenantExitCode();
     }
 }
