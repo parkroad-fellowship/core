@@ -9,21 +9,19 @@
     "mcp": true,
     "nightwatch": false,
     "packages": [
-        "dedoc/scramble",
-        "maatwebsite/excel",
+        "filament/filament",
         "spatie/laravel-activitylog",
         "spatie/laravel-medialibrary",
-        "filament/filament",
         "spatie/laravel-backup",
         "spatie/laravel-pdf",
         "spatie/laravel-permission",
         "spatie/laravel-query-builder",
-        "spatie/laravel-sluggable",
-        "barryvdh/laravel-debugbar"
+        "spatie/laravel-sluggable"
     ],
     "sail": false,
     "skills": [
         "infer-conventions",
+        "ai-sdk-development",
         "fortify-development",
         "laravel-best-practices",
         "testing-best-practices",
@@ -32,16 +30,13 @@
         "telescope-debugging",
         "livewire-development",
         "tailwindcss-development",
-        "scramble-development",
         "filament-development",
-        "laravel-excel",
         "activitylog-development",
         "laravel-backup",
         "medialibrary-development",
         "laravel-pdf",
         "laravel-permission-development",
         "laravel-query-builder",
-        "sluggable-development",
-        "debug-using-debugbar"
+        "sluggable-development"
     ]
 }
