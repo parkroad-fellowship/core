@@ -1,8 +1,24 @@
-# Configure the Azure Provider
+terraform {
+  required_version = ">= 1.9"
+
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = "~> 4.15"
+    }
+  }
+}
+
+# Configure the Azure Provider. The tenant comes from `az login`.
 provider "azurerm" {
   features {}
   subscription_id = "2ecf7a2c-5bd5-4707-993e-e29509bdecb9"
-  tenant_id       = 1
+}
+
+variable "ssh_public_key_path" {
+  description = "Public half of the prfops key that Kamal and GitHub Actions use"
+  type        = string
+  default     = "~/.ssh/id_prfops.pub"
 }
 
 # Resource Group
@@ -32,51 +48,71 @@ resource "azurerm_subnet" "subnet" {
 
 # Network Interface
 resource "azurerm_network_interface" "nic" {
-  name                = "prf-core-nic"
+  name                = "prf-core-server-nic"
   location            = azurerm_resource_group.rg.location
   resource_group_name = azurerm_resource_group.rg.name
 
   ip_configuration {
-    name                          = "prf-core-ip-configuration"
+    name                          = "ipconfig1"
     subnet_id                     = azurerm_subnet.subnet.id
     private_ip_address_allocation = "Dynamic"
     public_ip_address_id          = azurerm_public_ip.public_ip.id
   }
 }
 
-# Public IP
+# Public IP. 4.221.155.241: DNS, Kamal (KAMAL_SERVER_IP) and GitHub Actions all point at it,
+# so it moves between servers instead of changing.
 resource "azurerm_public_ip" "public_ip" {
   name                = "prf-core-public-ip"
   location            = azurerm_resource_group.rg.location
   resource_group_name = azurerm_resource_group.rg.name
   allocation_method   = "Static"
+  sku                 = "Standard"
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
-# Virtual Machine
+# Virtual Machine. Ubuntu 26.04 LTS; cloud-init installs Docker and unattended security upgrades.
+# Everything else (Postgres, Dragonfly, Gotenberg, kamal-proxy, the apps) is booted by Kamal from
+# GitHub Actions. To rebuild: apply, then rerun the production and dev deploy workflows.
 resource "azurerm_linux_virtual_machine" "vm" {
-  name                  = "prf-core-vm"
+  name                  = "prf-core-server"
   location              = azurerm_resource_group.rg.location
   resource_group_name   = azurerm_resource_group.rg.name
   network_interface_ids = [azurerm_network_interface.nic.id]
   size                  = "Standard_B2as_v2"
+  custom_data           = base64encode(file("${path.module}/cloud-init.yaml"))
 
   admin_username = "azureuser"
   admin_ssh_key {
     username   = "azureuser"
-    public_key = file("/path/to/file/id_prfops.pub") # Replace with the path to your SSH public key
+    public_key = file(pathexpand(var.ssh_public_key_path))
   }
 
   os_disk {
+    name                 = "prf-core-server-osdisk"
     caching              = "ReadWrite"
-    storage_account_type = "StandardSSD_LRS" # Premium was ~2x the cost; changing it needs the VM deallocated
+    storage_account_type = "StandardSSD_LRS"
     disk_size_gb         = 64
   }
 
   source_image_reference {
     publisher = "Canonical"
-    offer     = "UbuntuServer"
-    sku       = "18_04-lts-gen2"
-    version   = "18.04.202401161"
+    offer     = "ubuntu-26_04-lts"
+    sku       = "server"
+    version   = "latest"
+  }
+
+  tags = {
+    project     = "prf-core"
+    environment = "production"
+    managed-by  = "terraform"
+  }
+
+  lifecycle {
+    ignore_changes = [custom_data, source_image_reference[0].version]
   }
 }
 
@@ -436,5 +472,52 @@ resource "azurerm_consumption_budget_resource_group" "foundry_monthly" {
 
   lifecycle {
     ignore_changes = [time_period]
+  }
+}
+
+# Container registry for the Kamal images (prfcore.azurecr.io). Basic includes 10 GB; the purge
+# task below keeps it near that by deleting all but the newest 5 tags per repository and any
+# untagged manifest (old builds and build-cache layers) older than 7 days. Images locked with
+# `az acr repository update --delete-enabled false` are never purged.
+resource "azurerm_resource_group" "registry" {
+  name     = "prf-core-remote-resource-group"
+  location = "South Africa North"
+  tags = {
+    "prf-core-remote" = "registry"
+  }
+}
+
+resource "azurerm_container_registry" "acr" {
+  name                = "prfcore"
+  resource_group_name = azurerm_resource_group.registry.name
+  location            = azurerm_resource_group.registry.location
+  sku                 = "Basic"
+  admin_enabled       = true # Kamal and GitHub Actions log in with the admin password
+}
+
+resource "azurerm_container_registry_task" "purge_old_images" {
+  name                  = "purge-old-images"
+  container_registry_id = azurerm_container_registry.acr.id
+  timeout_in_seconds    = 3600
+
+  platform {
+    os = "Linux"
+  }
+
+  encoded_step {
+    task_content = base64encode(<<-YAML
+      version: v1.1.0
+      steps:
+        - cmd: acr purge --filter 'prf/.*:.*' --filter 'hmt/.*:.*' --ago 7d --keep 5 --untagged
+          disableWorkingDirectoryOverride: true
+          timeout: 3600
+    YAML
+    )
+  }
+
+  timer_trigger {
+    name     = "daily"
+    schedule = "0 3 * * *"
+    enabled  = true
   }
 }

@@ -21195,11 +21195,6 @@ parameters:
 			count: 1
 			path: app/Providers/AppServiceProvider.php
 
-		-
-			message: '#^Parameter \#1 \.\.\.\$arrays of function array_merge expects array, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Providers/AppServiceProvider.php
 
 		-
 			message: '#^Parameter \#2 \$action of static method Illuminate\\Support\\Facades\\Route\:\:post\(\) expects array\|\(callable\(\)\: mixed\)\|string\|null, mixed given\.$#'
