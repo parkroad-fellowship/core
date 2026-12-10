@@ -264,7 +264,9 @@ class ELearningSchema
                 ->with('module.courseModules.course')
                 ->get()
                 ->map(function (LessonModule $link): string {
-                    $courses = $link->module->courseModules->map(fn(CourseModule $courseModule): string => $courseModule->course->name);
+                    $courses = $link->module->courseModules->map(fn(
+                        CourseModule $courseModule,
+                    ): string => $courseModule->course->name);
 
                     return $courses->isEmpty()
                         ? $link->module->name

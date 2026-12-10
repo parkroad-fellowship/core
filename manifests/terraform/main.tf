@@ -68,7 +68,7 @@ resource "azurerm_linux_virtual_machine" "vm" {
 
   os_disk {
     caching              = "ReadWrite"
-    storage_account_type = "Premium_LRS"
+    storage_account_type = "StandardSSD_LRS" # Premium was ~2x the cost; changing it needs the VM deallocated
     disk_size_gb         = 64
   }
 
@@ -112,6 +112,9 @@ resource "azurerm_network_security_group" "nsg" {
     destination_address_prefix = "*"
   }
 
+  # Postgres (5432) and Dragonfly (6379) are not opened: every client runs on the VM's Docker
+  # network. Reach them over SSH (ssh -L 5432:localhost:5432 …) when needed.
+
   # Allow HTTPS (port 443)
   security_rule {
     name                       = "HTTPS"
@@ -125,31 +128,7 @@ resource "azurerm_network_security_group" "nsg" {
     destination_address_prefix = "*"
   }
 
-  # Allow PostgreSQL (port 5432)
-  security_rule {
-    name                       = "PostgreSQL"
-    priority                   = 1004
-    direction                  = "Inbound"
-    access                     = "Allow"
-    protocol                   = "Tcp"
-    source_port_range          = "*"
-    destination_port_range     = "5432"
-    source_address_prefix      = "*"
-    destination_address_prefix = "*"
-  }
 
-  # Allow Dragonfly (port 6379)
-  security_rule {
-    name                       = "Dragonfly"
-    priority                   = 1005
-    direction                  = "Inbound"
-    access                     = "Allow"
-    protocol                   = "Tcp"
-    source_port_range          = "*"
-    destination_port_range     = "6379"
-    source_address_prefix      = "*"
-    destination_address_prefix = "*"
-  }
 }
 
 
@@ -159,8 +138,17 @@ resource "azurerm_network_interface_security_group_association" "nsg_association
   network_security_group_id = azurerm_network_security_group.nsg.id
 }
 
+# Front Door / CDN for the storage account. Off: the app streams media itself, and in Nov-Dec 2026
+# the endpoint served 16 successful requests in 30 days for ~$34/month (Front Door Standard base fee).
+variable "enable_cdn" {
+  description = "Create the Front Door / CDN endpoint in front of blob storage"
+  type        = bool
+  default     = false
+}
+
 # CDN Profile
 resource "azurerm_cdn_profile" "cdn_profile" {
+  count               = var.enable_cdn ? 1 : 0
   name                = "prf-core-cdn-profile"
   location            = "global"
   resource_group_name = azurerm_resource_group.rg.name
@@ -169,8 +157,9 @@ resource "azurerm_cdn_profile" "cdn_profile" {
 
 # CDN Endpoint
 resource "azurerm_cdn_endpoint" "cdn_endpoint" {
+  count               = var.enable_cdn ? 1 : 0
   name                = "prf-core-cdn-endpoint"
-  profile_name        = azurerm_cdn_profile.cdn_profile.name
+  profile_name        = azurerm_cdn_profile.cdn_profile[0].name
   location            = "global"
   resource_group_name = azurerm_resource_group.rg.name
 
@@ -287,9 +276,165 @@ output "speech_service_endpoint" {
   value = azurerm_cognitive_account.speech_service.endpoint
 }
 
+# Azure AI Foundry: the app's `azure-foundry` AI provider (App Settings → AI) calls
+# {ai.endpoint}/openai/v1/chat/completions with the `api-key` header, using the deployment
+# name as the model. Enter the three outputs below in the tenant's AI settings.
+variable "foundry_model_name" {
+  description = "Foundry catalogue model to deploy for the AI features"
+  type        = string
+  default     = "gpt-5.4-nano"
+}
+
+variable "foundry_model_version" {
+  description = "Version of foundry_model_name"
+  type        = string
+  default     = "2026-03-17"
+}
+
+variable "foundry_model_format" {
+  description = "Publisher format of the model (OpenAI, Microsoft, Meta, DeepSeek, Mistral AI…)"
+  type        = string
+  default     = "OpenAI"
+}
+
+variable "foundry_capacity" {
+  description = "Deployment capacity in thousands of tokens per minute"
+  type        = number
+  default     = 10
+}
+
+resource "azurerm_ai_services" "ai_foundry" {
+  name                  = "prf-core-foundry"
+  location              = azurerm_resource_group.rg.location
+  resource_group_name   = azurerm_resource_group.rg.name
+  sku_name              = "S0"
+  custom_subdomain_name = "prf-core-foundry" # Gives the https://prf-core-foundry.services.ai.azure.com endpoint
+
+  tags = {
+    environment = "production"
+  }
+}
+
+resource "azurerm_cognitive_deployment" "ai_foundry_chat" {
+  name                 = var.foundry_model_name # This is the app's ai.model value
+  cognitive_account_id = azurerm_ai_services.ai_foundry.id
+
+  model {
+    format  = var.foundry_model_format
+    name    = var.foundry_model_name
+    version = var.foundry_model_version
+  }
+
+  sku {
+    name     = "GlobalStandard"
+    capacity = var.foundry_capacity
+  }
+}
+
+output "ai_foundry_endpoint" {
+  description = "ai.endpoint for the tenant's AI settings"
+  value       = "https://${azurerm_ai_services.ai_foundry.custom_subdomain_name}.services.ai.azure.com"
+}
+
+output "ai_foundry_model" {
+  description = "ai.model for the tenant's AI settings"
+  value       = azurerm_cognitive_deployment.ai_foundry_chat.name
+}
+
+output "ai_foundry_key" {
+  description = "ai.api_key for the tenant's AI settings"
+  value       = azurerm_ai_services.ai_foundry.primary_access_key
+  sensitive   = true
+}
+
 # Storage Account Key Output (Optional)
 output "storage_account_primary_key" {
   value     = azurerm_storage_account.storage_account.primary_access_key
   sensitive = true
 }
 
+
+# Budgets: email at 50/80/100% of actual spend. Nov-Dec 2026 was ~$147/month before the cost changes.
+variable "monthly_budget_usd" {
+  description = "Monthly spend alert threshold for the resource group"
+  type        = number
+  default     = 100
+}
+
+variable "foundry_monthly_budget_usd" {
+  description = "Monthly spend alert threshold for the AI Foundry account alone"
+  type        = number
+  default     = 20
+}
+
+variable "budget_alert_emails" {
+  description = "Who gets budget alerts"
+  type        = list(string)
+  default     = []
+}
+
+locals {
+  budget_thresholds = { "50pct" = 50, "80pct" = 80, "100pct" = 100 }
+}
+
+resource "azurerm_consumption_budget_resource_group" "monthly" {
+  count             = length(var.budget_alert_emails) > 0 ? 1 : 0
+  name              = "prf-core-monthly"
+  resource_group_id = azurerm_resource_group.rg.id
+  amount            = var.monthly_budget_usd
+  time_grain        = "Monthly"
+
+  time_period {
+    start_date = formatdate("YYYY-MM-01'T'00:00:00Z", timestamp())
+  }
+
+  dynamic "notification" {
+    for_each = local.budget_thresholds
+    content {
+      enabled        = true
+      threshold      = notification.value
+      operator       = "GreaterThanOrEqualTo"
+      threshold_type = "Actual"
+      contact_emails = var.budget_alert_emails
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [time_period]
+  }
+}
+
+resource "azurerm_consumption_budget_resource_group" "foundry_monthly" {
+  count             = length(var.budget_alert_emails) > 0 ? 1 : 0
+  name              = "prf-core-foundry-monthly"
+  resource_group_id = azurerm_resource_group.rg.id
+  amount            = var.foundry_monthly_budget_usd
+  time_grain        = "Monthly"
+
+  time_period {
+    start_date = formatdate("YYYY-MM-01'T'00:00:00Z", timestamp())
+  }
+
+  filter {
+    dimension {
+      name     = "ResourceId"
+      operator = "In"
+      values   = [lower(azurerm_ai_services.ai_foundry.id)]
+    }
+  }
+
+  dynamic "notification" {
+    for_each = local.budget_thresholds
+    content {
+      enabled        = true
+      threshold      = notification.value
+      operator       = "GreaterThanOrEqualTo"
+      threshold_type = "Actual"
+      contact_emails = var.budget_alert_emails
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [time_period]
+  }
+}

@@ -63,7 +63,9 @@ class ReceiptDeliveriesRelationManager extends RelationManager
                 ->requiresConfirmation()
                 ->modalHeading('Resend receipt')
                 ->modalDescription(
-                    fn(ReceiptDelivery $record): string => "Send this receipt again by {$record->channel->getLabel()} to {$record->recipient}?",
+                    fn(
+                        ReceiptDelivery $record,
+                    ): string => "Send this receipt again by {$record->channel->getLabel()} to {$record->recipient}?",
                 )
                 ->action(function (ReceiptDelivery $record): void {
                     try {

@@ -30,7 +30,11 @@ class LaravelAIService implements AIServiceInterface
 
         $this->registerTenantProvider();
 
-        $response = new PromptAgent($prompt, (int) config('prf.ai.max_output_tokens', 16384))->prompt(
+        $response = new PromptAgent(
+            $prompt,
+            (int) config('prf.ai.max_output_tokens', 16384),
+            sendsCompletionTokens: config('prf.ai.provider') === self::AZURE_FOUNDRY,
+        )->prompt(
             $prompt->userPrompt,
             provider: self::PROVIDER_INSTANCE,
             model: $this->modelFor($prompt->feature),

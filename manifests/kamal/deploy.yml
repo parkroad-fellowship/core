@@ -195,7 +195,7 @@ volumes:
 #
 accessories:
   dragonfly:
-    image: docker.dragonflydb.io/dragonflydb/dragonfly:latest
+    image: docker.dragonflydb.io/dragonflydb/dragonfly:v2.2.0
     host: <%= ENV.fetch("KAMAL_SERVER_IP") %>
     port: 6379
     cmd: "dragonfly --requirepass=${DRAGONFLY_PASSWORD} --bind 0.0.0.0"
@@ -206,7 +206,9 @@ accessories:
       - data:/data
 
   postgres:
-    image: postgres:16
+    # 19.x keeps its data under /var/lib/postgresql/19/docker. The 16.x cluster stays in `data`
+    # until the upgrade is confirmed (docs/postgres-19-upgrade-runbook.md); do not mount it here.
+    image: postgres:19.0
     host: <%= ENV.fetch("KAMAL_SERVER_IP") %>
     port: 5432
     env:
@@ -217,10 +219,10 @@ accessories:
     files:
       - manifests/kamal/init/init-pgsql.sql:/docker-entrypoint-initdb.d/setup.sql
     directories:
-      - data:/var/lib/postgresql/data
+      - pgdata-19:/var/lib/postgresql
 
   gotenberg:
-    image: gotenberg/gotenberg:8
+    image: gotenberg/gotenberg:9.13.0
     host: <%= ENV.fetch("KAMAL_SERVER_IP") %>
     port: "7001:3000"
 

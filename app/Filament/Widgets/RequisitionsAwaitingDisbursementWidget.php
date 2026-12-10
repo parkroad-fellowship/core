@@ -89,7 +89,9 @@ class RequisitionsAwaitingDisbursementWidget extends BaseWidget
                             ->prefix('KES')
                             ->integer()
                             ->required()
-                            ->default(fn(Requisition $record): int => Utils::estimateTransferCharge((int) $record->total_amount))
+                            ->default(fn(
+                                Requisition $record,
+                            ): int => Utils::estimateTransferCharge((int) $record->total_amount))
                             ->minValue(0)
                             ->helperText('Estimated from the M-Pesa tariff; change it to what was actually charged.'),
 

@@ -358,10 +358,9 @@ class LedgerEntryResource extends Resource
                     ->query(fn(Builder $query, array $data): Builder => $query->when($data['value'] ?? null, fn(
                         Builder $query,
                         $desk,
-                    ): Builder => $query->whereHas('ledgerCategory', fn(Builder $categories): Builder => $categories->where(
-                        'responsible_desk',
-                        (int) $desk,
-                    )))),
+                    ): Builder => $query->whereHas('ledgerCategory', fn(
+                        Builder $categories,
+                    ): Builder => $categories->where('responsible_desk', (int) $desk)))),
 
                 SelectFilter::make('flow')->label('Flow')->options(PRFLedgerFlow::getOptions())->native(false),
 
