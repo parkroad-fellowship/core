@@ -167,13 +167,17 @@ class AppServiceProvider extends ServiceProvider
         // RLS bootstrapper swaps connection credentials on tenant init, which
         // splits RefreshDatabase's transaction across sessions in tests and
         // deadlocks the suite. Tests run single-identity instead.
-        if (DB::connection()->getDriverName() === 'pgsql' && !app()->environment('testing')) {
-            config([
-                'tenancy.bootstrappers' => array_merge(
-                    config('tenancy.bootstrappers', []),
-                    [PostgresRLSBootstrapper::class],
-                ),
-            ]);
+        // config:cache saves the list after this runs, so only add it once: a second
+        // copy reverts twice and fails because the tenant connection is already gone.
+        /** @var list<class-string> $bootstrappers */
+        $bootstrappers = config('tenancy.bootstrappers', []);
+
+        if (
+            DB::connection()->getDriverName() === 'pgsql'
+            && !app()->environment('testing')
+            && !in_array(PostgresRLSBootstrapper::class, $bootstrappers, true)
+        ) {
+            config(['tenancy.bootstrappers' => [...$bootstrappers, PostgresRLSBootstrapper::class]]);
         }
 
         Livewire::setUpdateRoute(function ($handle, $path) {
