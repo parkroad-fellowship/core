@@ -10,6 +10,7 @@ use App\Jobs\Middleware\SkipWhenIntegrationMissing;
 use App\Models\Mission;
 use App\Models\MissionSocialMediaPost;
 use App\Services\GoogleSheetsService;
+use App\Services\Souls\SoulTotals;
 use Exception;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -259,7 +260,7 @@ class SendToSocialMediaJob implements ShouldQueue
     {
         Log::info('Generating platform-specific captions', [
             'mission_id' => $mission->id,
-            'souls_count' => $mission->souls->count(),
+            'souls_count' => SoulTotals::forMission($mission)->total,
             'sessions_count' => $mission->missionSessions->count(),
         ]);
 
@@ -357,7 +358,7 @@ class SendToSocialMediaJob implements ShouldQueue
     private function getFallbackCaptions(Mission $mission): array
     {
         $baseTitle = "{$mission->school->name} - {$mission->missionType->name} Recap";
-        $soulsCount = $mission->souls->count();
+        $soulsCount = SoulTotals::forMission($mission)->total;
         $sessionsCount = $mission->missionSessions->count();
 
         return [

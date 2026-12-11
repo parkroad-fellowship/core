@@ -10,7 +10,7 @@ use App\Enums\PRFSoulDecisionType;
 use App\Models\CourseMember;
 use App\Models\LedgerEntry;
 use App\Models\Mission;
-use App\Models\Soul;
+use App\Services\Souls\SoulTotals;
 use Illuminate\Support\Carbon;
 
 /**
@@ -27,11 +27,7 @@ class ImpactSummaryService
             ->where('status', PRFMissionStatus::SERVICED)
             ->whereBetween('start_date', [$from, $to]);
 
-        $decisions = Soul::query()
-            ->whereIn('mission_id', (clone $missions)->select('id'))
-            ->selectRaw('decision_type, count(*) as souls')
-            ->groupBy('decision_type')
-            ->pluck('souls', 'decision_type');
+        $souls = SoulTotals::forMissions(clone $missions);
 
         return new ImpactSummary(
             from: $from,
@@ -40,10 +36,11 @@ class ImpactSummaryService
             studentsReached: (int) (clone $missions)->join('schools', 'schools.id', '=', 'missions.school_id')->sum(
                 'schools.total_students',
             ),
-            souls: (int) $decisions->sum(),
-            decisions: $decisions->mapWithKeys(fn($souls, $type) => [
-                PRFSoulDecisionType::from((int) $type)->getLabel() => (int) $souls,
-            ])->all(),
+            souls: $souls->total,
+            decisions: collect($souls->byDecision)
+                ->mapWithKeys(fn(array $figures, int $type): array => [
+                    PRFSoulDecisionType::from($type)->getLabel() => $figures['total'],
+                ])->all(),
             inDiscipleship: CourseMember::query()->where('completion_status', PRFCompletionStatus::INCOMPLETE)->count(),
             incomeReceived: (int) LedgerEntry::query()
                 ->where('flow', PRFLedgerFlow::RECEIPT)

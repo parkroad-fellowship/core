@@ -2,11 +2,14 @@
 
 namespace App\Services\AI\Context;
 
+use App\Enums\PRFMissionStatus;
 use App\Enums\PRFMissionSubscriptionStatus;
+use App\Enums\PRFSoulDecisionType;
 use App\Models\Mission;
 use App\Models\MissionSession;
 use App\Models\MissionSubscription;
 use App\Models\Soul;
+use App\Services\Souls\SoulTotals;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 
 /**
@@ -150,10 +153,18 @@ class MissionSummaryContext
             $byClassGroup[$name] = self::byDecision($souls);
         }
 
+        $totals = SoulTotals::forMission($mission);
+        $byDecision = [];
+
+        foreach ($totals->byDecision as $type => $figures) {
+            $byDecision[PRFSoulDecisionType::from($type)->getLabel()] = $figures['total'];
+        }
+
         return [
-            'total' => $mission->souls->count(),
-            'by_decision' => self::byDecision($mission->souls),
-            'by_class_group' => $byClassGroup,
+            'total' => $totals->total,
+            'by_decision' => $byDecision,
+            // Class groups are only known for the people recorded by name.
+            'named_by_class_group' => $byClassGroup,
         ];
     }
 
@@ -212,20 +223,26 @@ class MissionSummaryContext
                 ->where('school_id', $mission->school_id)
                 ->whereKeyNot($mission->getKey())
                 ->orderByDesc('start_date')
-                ->withCount(['souls', 'missionSubscriptions', 'missionSessions'])
+                ->withCount(['missionSubscriptions', 'missionSessions'])
                 ->get();
+
+        $souls = SoulTotals::perMission(Mission::query()->whereKey($previous->modelKeys()));
+        $totalOf = fn(Mission $past): int => $souls->get($past->id)->total ?? 0;
+        // Figures across missions count serviced ones only; each row below is that mission's own total.
+        $serviced = $previous->filter(fn(Mission $past): bool => $past->status->is(PRFMissionStatus::SERVICED));
 
         return [
             'previous_missions' => $previous->count(),
-            'total_souls' => self::shillings($previous->sum('souls_count')),
-            'average_souls' => round((float) $previous->avg('souls_count'), 1),
+            'serviced_missions' => $serviced->count(),
+            'total_souls' => $serviced->sum($totalOf),
+            'average_souls' => round((float) $serviced->avg($totalOf), 1),
             'average_team_size' => round((float) $previous->avg('mission_subscriptions_count'), 1),
             'average_sessions' => round((float) $previous->avg('mission_sessions_count'), 1),
             'missions' => $previous->map(fn(Mission $past): array => [
                 'date' => $past->start_date->toDateString(),
                 'theme' => $past->theme,
                 'status' => $past->status->getLabel(),
-                'souls' => $past->souls_count,
+                'souls' => $totalOf($past),
                 'team' => $past->mission_subscriptions_count,
                 'sessions' => $past->mission_sessions_count,
             ])->all(),

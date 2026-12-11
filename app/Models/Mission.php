@@ -40,6 +40,8 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
 
 /**
  * @property MissionState $status
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, Soul> $souls
+ * @property-read \Illuminate\Database\Eloquent\Collection<int, SoulTally> $soulTallies
  * @property ?string $status_reason
  * @property \Illuminate\Support\Carbon $start_date
  * @property \Illuminate\Support\Carbon $end_date
@@ -114,6 +116,7 @@ class Mission extends Model implements HasMedia, HasQueryBuilderCapabilities, Ha
         'missionSubscriptions',
         'missionSubscriptions.member',
         'souls',
+        'soulTallies',
         'loggedInMemberMissionSubscription',
         'weatherForecasts',
         'media',
@@ -250,6 +253,14 @@ class Mission extends Model implements HasMedia, HasQueryBuilderCapabilities, Ha
     public function souls(): HasMany
     {
         return $this->hasMany(Soul::class);
+    }
+
+    /**
+     * @return HasMany<SoulTally, $this>
+     */
+    public function soulTallies(): HasMany
+    {
+        return $this->hasMany(SoulTally::class);
     }
 
     /**

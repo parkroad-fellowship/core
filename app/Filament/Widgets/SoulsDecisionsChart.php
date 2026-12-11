@@ -3,7 +3,7 @@
 namespace App\Filament\Widgets;
 
 use App\Enums\PRFSoulDecisionType;
-use App\Models\Soul;
+use App\Services\Souls\SoulTotals;
 use Filament\Widgets\ChartWidget;
 
 class SoulsDecisionsChart extends ChartWidget
@@ -24,29 +24,13 @@ class SoulsDecisionsChart extends ChartWidget
             $date = now()->subMonths($i);
             $months->push($date->format('M Y'));
 
-            $salvationData->push(
-                Soul::whereYear('created_at', $date->year)
-                    ->whereMonth('created_at', $date->month)
-                    ->where('decision_type', PRFSoulDecisionType::SALVATION)
-                    ->count(),
-            );
+            $souls = SoulTotals::forServiced($date->copy()->startOfMonth(), $date->copy()->endOfMonth());
+            $salvation = $souls->totalFor(PRFSoulDecisionType::SALVATION);
+            $rededication = $souls->totalFor(PRFSoulDecisionType::REDEDICATION);
 
-            $redededicationData->push(
-                Soul::whereYear('created_at', $date->year)
-                    ->whereMonth('created_at', $date->month)
-                    ->where('decision_type', PRFSoulDecisionType::REDEDICATION)
-                    ->count(),
-            );
-
-            $otherData->push(
-                Soul::whereYear('created_at', $date->year)
-                    ->whereMonth('created_at', $date->month)
-                    ->whereNotIn('decision_type', [
-                        PRFSoulDecisionType::SALVATION,
-                        PRFSoulDecisionType::REDEDICATION,
-                    ])
-                    ->count(),
-            );
+            $salvationData->push($salvation);
+            $redededicationData->push($rededication);
+            $otherData->push($souls->total - $salvation - $rededication);
         }
 
         return [

@@ -28,7 +28,7 @@
             <div class="stat-label">Missionaries</div>
         </div>
         <div class="stat-card">
-            <div class="stat-value">{{ $mission->souls->count() }}</div>
+            <div class="stat-value">{{ $soulSummary->total }}</div>
             <div class="stat-label">Souls Reached</div>
         </div>
         <div class="stat-card">
@@ -240,7 +240,7 @@
     @endif
 
     {{-- Page Break Before Outcomes --}}
-    @if ($mission->souls->count() > 0 || $mission->missionSessions->count() > 0)
+    @if ($soulSummary->total > 0 || $mission->missionSessions->count() > 0)
         <div class="page-break"></div>
     @endif
 
@@ -276,54 +276,50 @@
     @endif
 
     {{-- Souls Reached --}}
-    @if ($mission->souls && $mission->souls->count() > 0)
+    @if ($soulSummary->total > 0)
         <div class="section avoid-break">
-            <h2 class="section-title">Souls Reached ({{ $mission->souls->count() }} Students)</h2>
+            <h2 class="section-title">Souls Reached ({{ $soulSummary->total }} Students)</h2>
 
             {{-- Summary by decision type --}}
             @php
-                $soulsByDecision = $mission->souls->groupBy('decision_type');
-                $decisionLabels = [
-                    1 => 'Salvation',
-                    2 => 'Rededication',
-                    3 => 'Camp',
-                    4 => 'Prayer',
-                    5 => 'Other',
-                ];
+                $soulsByDecision = $soulSummary->toArray()['by_decision'];
+                $decisionLabels = \App\Enums\PRFSoulDecisionType::getOptions();
             @endphp
-            <div class="stats-grid" style="grid-template-columns: repeat({{ min($soulsByDecision->count(), 4) }}, 1fr); margin-bottom: 15px;">
-                @foreach ($soulsByDecision as $type => $souls)
+            <div class="stats-grid" style="grid-template-columns: repeat({{ min(count($soulsByDecision), 4) }}, 1fr); margin-bottom: 15px;">
+                @foreach ($soulsByDecision as $decision)
                     <div class="stat-card">
-                        <div class="stat-value">{{ $souls->count() }}</div>
-                        <div class="stat-label">{{ $decisionLabels[$type] ?? 'Other' }}</div>
+                        <div class="stat-value">{{ $decision['total'] }}</div>
+                        <div class="stat-label">{{ $decision['label'] }}</div>
                     </div>
                 @endforeach
             </div>
 
-            <table class="compact-table">
-                <thead>
-                    <tr>
-                        <th style="width: 5%;">#</th>
-                        <th style="width: 20%;">Admission No.</th>
-                        <th style="width: 35%;">Name</th>
-                        <th style="width: 20%;">Class</th>
-                        <th style="width: 20%;">Decision</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach ($mission->souls as $index => $soul)
+            @if ($mission->souls->isNotEmpty())
+                <table class="compact-table">
+                    <thead>
                         <tr>
-                            <td>{{ $index + 1 }}</td>
-                            <td>{{ $soul->admission_number ?? 'N/A' }}</td>
-                            <td>{{ $soul->full_name ?? 'N/A' }}</td>
-                            <td>{{ $soul->classGroup->name ?? 'N/A' }}</td>
-                            <td>
-                                <span class="badge badge-success">{{ $decisionLabels[$soul->decision_type] ?? 'Other' }}</span>
-                            </td>
+                            <th style="width: 5%;">#</th>
+                            <th style="width: 20%;">Admission No.</th>
+                            <th style="width: 35%;">Name</th>
+                            <th style="width: 20%;">Class</th>
+                            <th style="width: 20%;">Decision</th>
                         </tr>
-                    @endforeach
-                </tbody>
-            </table>
+                    </thead>
+                    <tbody>
+                        @foreach ($mission->souls as $index => $soul)
+                            <tr>
+                                <td>{{ $index + 1 }}</td>
+                                <td>{{ $soul->admission_number ?? 'N/A' }}</td>
+                                <td>{{ $soul->full_name ?? 'N/A' }}</td>
+                                <td>{{ $soul->classGroup->name ?? 'N/A' }}</td>
+                                <td>
+                                    <span class="badge badge-success">{{ $decisionLabels[$soul->decision_type?->value] ?? 'Other' }}</span>
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            @endif
         </div>
     @endif
 

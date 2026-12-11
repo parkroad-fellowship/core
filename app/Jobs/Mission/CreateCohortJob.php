@@ -5,6 +5,7 @@ namespace App\Jobs\Mission;
 use App\Enums\PRFMissionStatus;
 use App\Models\Cohort;
 use App\Models\Mission;
+use App\Services\Souls\SoulTotals;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Support\Carbon;
 
@@ -22,7 +23,7 @@ class CreateCohortJob
         // Attach missions where souls were won to a cohort
         // Set the cohort start date to the Wednesday of the week after the mission ends
         // If the mission has been serviced, create a cohort for it
-        if ($mission->status->is(PRFMissionStatus::SERVICED) && $mission->souls()->count() > 0) {
+        if ($mission->status->is(PRFMissionStatus::SERVICED) && SoulTotals::forMission($mission)->total > 0) {
             $missionEndDate = $mission->end_date->copy();
             $dayOfWeek = $missionEndDate->dayOfWeek;
             $cohortStartDate = $missionEndDate->addDays(

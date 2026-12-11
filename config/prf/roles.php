@@ -62,12 +62,20 @@ return [
             'forceDelete school term',
 
             'viewAny soul',
+
+            'viewAny soul tally',
             'view soul',
+            'view soul tally',
             'create soul',
+            'create soul tally',
             'edit soul',
+            'edit soul tally',
             'delete soul',
+            'delete soul tally',
             'restore soul',
+            'restore soul tally',
             'forceDelete soul',
+            'forceDelete soul tally',
 
             'viewAny church',
             'view church',
@@ -674,7 +682,10 @@ return [
             'view school term',
 
             'viewAny soul',
+
+            'viewAny soul tally',
             'view soul',
+            'view soul tally',
 
             'viewAny church',
             'view church',
@@ -951,7 +962,10 @@ return [
             'view school term',
 
             'viewAny soul',
+
+            'viewAny soul tally',
             'view soul',
+            'view soul tally',
 
             'viewAny church',
             'view church',
@@ -1521,11 +1535,18 @@ return [
             'restore school term',
 
             'viewAny soul',
+
+            'viewAny soul tally',
             'view soul',
+            'view soul tally',
             'create soul',
+            'create soul tally',
             'edit soul',
+            'edit soul tally',
             'delete soul',
+            'delete soul tally',
             'restore soul',
+            'restore soul tally',
 
             'viewAny contact type',
             'view contact type',
@@ -1855,7 +1876,10 @@ return [
             'access tenant panel',
 
             'viewAny soul',
+
+            'viewAny soul tally',
             'view soul',
+            'view soul tally',
 
             'viewAny mission',
             'view mission',
@@ -2485,7 +2509,10 @@ return [
             'view school term',
 
             'viewAny soul',
+
+            'viewAny soul tally',
             'view soul',
+            'view soul tally',
 
             'viewAny church',
             'view church',
@@ -2716,9 +2743,14 @@ return [
             'view school term',
 
             'viewAny soul',
+
+            'viewAny soul tally',
             'view soul',
+            'view soul tally',
             'create soul',
+            'create soul tally',
             'edit soul',
+            'edit soul tally',
 
             'viewAny church',
             'view church',

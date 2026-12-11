@@ -8,6 +8,7 @@ use App\Models\Mission;
 use App\Models\Payment;
 use App\Models\Transcript;
 use App\Services\Finance\ReceiptDocument;
+use App\Services\Souls\SoulTotals;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Route;
@@ -131,13 +132,16 @@ Route::group([
 
         // For preview mode (HTML view)
         if ($request->has('preview')) {
-            return view('prf.reports.mission-pdf', ['mission' => $mission]);
+            return view('prf.reports.mission-pdf', [
+                'mission' => $mission,
+                'soulSummary' => SoulTotals::forMission($mission),
+            ]);
         }
 
         // Generate PDF
         return generatePdf(
             view: 'prf.reports.mission-pdf',
-            data: ['mission' => $mission],
+            data: ['mission' => $mission, 'soulSummary' => SoulTotals::forMission($mission)],
             filename: Utils::generateMissionFileName(mission: $mission, type: 'mission', extension: '.pdf'),
         );
     })->name('missions.export');

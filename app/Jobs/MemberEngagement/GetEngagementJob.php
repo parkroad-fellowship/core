@@ -4,6 +4,7 @@ namespace App\Jobs\MemberEngagement;
 
 use App\Enums\PRFCompletionStatus;
 use App\Enums\PRFMissionRole;
+use App\Enums\PRFMissionStatus;
 use App\Enums\PRFMissionSubscriptionStatus;
 use App\Enums\PRFSoulDecisionType;
 use App\Models\CourseMember;
@@ -11,7 +12,8 @@ use App\Models\LessonMember;
 use App\Models\Member;
 use App\Models\Mission;
 use App\Models\MissionSubscription;
-use App\Models\Soul;
+use App\Services\Souls\SoulSummary;
+use App\Services\Souls\SoulTotals;
 use Carbon\Carbon;
 use Illuminate\Foundation\Bus\Dispatchable;
 
@@ -197,40 +199,38 @@ class GetEngagementJob
      */
     private function calculateImpactStats(Member $member, ?int $year): array
     {
-        // Get souls from missions the member participated in
-        $missionIds = $member
-            ->missionSubscriptions()
-            ->where('status', PRFMissionSubscriptionStatus::APPROVED)
-            ->when($year, fn($q) => $q->whereYear('created_at', $year))
-            ->pluck('mission_id');
+        // Souls on the serviced missions the member went on, dated by when the mission happened
+        $missions = Mission::query()
+            ->whereIn(
+                'id',
+                $member
+                    ->missionSubscriptions()
+                    ->where('status', PRFMissionSubscriptionStatus::APPROVED)
+                    ->pluck('mission_id'),
+            )
+            ->where('status', PRFMissionStatus::SERVICED)
+            ->when($year, fn($query) => $query->whereYear('start_date', $year));
 
-        $soulsQuery = Soul::query()->whereIn('mission_id', $missionIds);
-
-        if ($year) {
-            $soulsQuery->whereYear('created_at', $year);
-        }
-
-        $souls = $soulsQuery->get();
-
-        $soulsTouched = $souls->count();
+        $souls = SoulTotals::forMissions($missions);
+        $soulsTouched = $souls->total;
 
         // Group by decision type
-        $decisionTypes = $souls
-            ->groupBy('decision_type')
-            ->map(function ($group, $type) {
-                return [
-                    'type' => PRFSoulDecisionType::fromValue($type)->getLabel(),
-                    'count' => $group->count(),
-                ];
-            })
+        $decisionTypes = collect($souls->byDecision)
+            ->map(fn(array $figures, int $type): array => [
+                'type' => PRFSoulDecisionType::from($type)->getLabel(),
+                'count' => $figures['total'],
+            ])
             ->values()
             ->toArray();
 
         // Find most impactful mission
         $mostImpactfulMission = null;
         if ($soulsTouched > 0) {
-            $missionSoulCounts = $souls->groupBy('mission_id')->map->count();
-            $topMissionId = $missionSoulCounts->sortDesc()->keys()->first();
+            $perMission = SoulTotals::perMission($missions);
+            $topMissionId = $perMission
+                ->sortByDesc(fn(SoulSummary $summary): int => $summary->total)
+                ->keys()
+                ->first();
 
             if ($topMissionId) {
                 $mission = Mission::query()->with('school')->where('id', $topMissionId)->first();
@@ -240,7 +240,7 @@ class GetEngagementJob
                         'ulid' => $mission->ulid,
                         'theme' => $mission->theme,
                         'name' => $mission->school?->name,
-                        'souls_count' => $missionSoulCounts[$topMissionId],
+                        'souls_count' => $perMission->get($topMissionId)?->total,
                     ];
                 }
             }

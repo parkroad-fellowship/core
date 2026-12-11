@@ -5,6 +5,7 @@ namespace App\Console\Commands\Reporting;
 use App\Enums\PRFMissionStatus;
 use App\Models\Mission;
 use App\Notifications\Mission\MissionExecutiveSummariesReportNotification;
+use App\Services\Souls\SoulTotals;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Notifications\Notifiable;
@@ -100,7 +101,7 @@ class ExportExecutiveSummariesToPDF extends Command
 
         // Eager load relationships
         $missions = $query
-            ->with(['school', 'missionType', 'schoolTerm', 'missionSubscriptions', 'souls'])
+            ->with(['school', 'missionType', 'schoolTerm', 'missionSubscriptions'])
             ->orderBy('start_date', 'asc')
             ->get();
 
@@ -148,6 +149,7 @@ class ExportExecutiveSummariesToPDF extends Command
                 })
                 ->view('prf.reports.mission-executive-summaries', [
                     'missions' => $missions,
+                    'soulSummaries' => SoulTotals::perMission(Mission::query()->whereKey($missions->modelKeys())),
                     'dateRange' => $dateRange,
                 ])
                 ->name(downloadName: $fileName);

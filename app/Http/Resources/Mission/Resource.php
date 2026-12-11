@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Mission;
 
+use App\Services\Souls\SoulSummary;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -14,6 +15,8 @@ class Resource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $mission = $this->resource;
+
         return [
             'entity' => 'mission',
 
@@ -61,6 +64,17 @@ class Resource extends JsonResource
             'offline_members' => \App\Http\Resources\MissionOfflineMember\Resource::collection($this->whenLoaded(
                 'offlineMembers',
             )),
+            'soul_tallies' => \App\Http\Resources\SoulTally\Resource::collection($this->whenLoaded('soulTallies')),
+            'souls_summary' => $this->when(
+                $mission instanceof \App\Models\Mission
+                && $mission->relationLoaded('souls')
+                && $mission->relationLoaded('soulTallies'),
+                function () use ($mission): ?array {
+                    return $mission instanceof \App\Models\Mission
+                        ? SoulSummary::fromLoaded($mission->souls, $mission->soulTallies)->toArray()
+                        : null;
+                },
+            ),
         ];
     }
 }

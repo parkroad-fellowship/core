@@ -45,7 +45,7 @@ class ExecutiveSummaryPrompt
                - Evaluate value for money in terms of ministry impact.
 
             6. **CLASSROOM-LEVEL IMPACT ANALYSIS**
-               - Analyze which class groups were most receptive (souls by class).
+               - Analyze which class groups were most receptive (`named_by_class_group`). It covers only the people recorded by name, while `total` and `by_decision` also include those not named.
                - Identify patterns in student engagement across different age groups or classes.
                - Highlight any classes with zero decisions and hypothesize why.
 

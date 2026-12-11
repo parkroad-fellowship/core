@@ -5,6 +5,7 @@ namespace App\AI\Prompts;
 use App\AI\AIPrompt;
 use App\Models\Mission;
 use App\Models\MissionSession;
+use App\Services\Souls\SoulTotals;
 
 class SocialMediaCaptionsPrompt
 {
@@ -27,7 +28,7 @@ class SocialMediaCaptionsPrompt
             'mission_type' => (string) $mission->missionType?->name,
             'start_date' => $mission->start_date->format('F j, Y'),
             'end_date' => $mission->end_date->format('F j, Y'),
-            'souls_count' => $mission->souls->count(),
+            'souls_count' => SoulTotals::forMission($mission)->total,
             'sessions_count' => $mission->missionSessions->count(),
             'sessions' => array_values(
                 $mission->missionSessions->map(fn(MissionSession $session) => $session->notes)->all(),

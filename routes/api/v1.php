@@ -68,6 +68,7 @@ use App\Http\Controllers\API\SchoolContactController;
 use App\Http\Controllers\API\SchoolController;
 use App\Http\Controllers\API\SchoolTermController;
 use App\Http\Controllers\API\SoulController;
+use App\Http\Controllers\API\SoulTallyController;
 use App\Http\Controllers\API\SpeakerController;
 use App\Http\Controllers\API\SpiritualYearController;
 use App\Http\Controllers\API\StudentEnquiryController;
@@ -233,6 +234,17 @@ Route::middleware([
         Route::get('/', [SoulController::class, 'index'])->name('index');
         Route::post('/', [SoulController::class, 'store'])->name('store');
         Route::match(['put', 'patch'], '/{ulid}', [SoulController::class, 'update'])->name('update');
+    });
+
+    Route::group([
+        'prefix' => 'v1/soul-tallies',
+        'as' => 'api.soul-tallies.',
+    ], function () {
+        Route::get('/', [SoulTallyController::class, 'index'])->name('index');
+        Route::get('/{ulid}', [SoulTallyController::class, 'show'])->name('show');
+        Route::post('/', [SoulTallyController::class, 'store'])->name('store');
+        Route::match(['put', 'patch'], '/{ulid}', [SoulTallyController::class, 'update'])->name('update');
+        Route::delete('/{ulid}', [SoulTallyController::class, 'destroy'])->name('destroy');
     });
 
     Route::group([
