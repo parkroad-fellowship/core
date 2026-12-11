@@ -9,6 +9,7 @@ use App\Models\Mission;
 use App\Models\MissionExpense;
 use App\Models\MissionQuestion;
 use App\Models\MissionSession;
+use App\Models\MissionWrapped;
 use App\Models\PRFEvent;
 use App\Models\ReportSummary;
 use App\Models\School;
@@ -41,6 +42,8 @@ enum PRFMorphType: int
 
     case TRANSCRIPT = 12;
 
+    case MISSION_WRAPPED = 13;
+
     public static function fromValue(int $value): self
     {
         return self::from($value);
@@ -61,6 +64,7 @@ enum PRFMorphType: int
             self::REPORT_SUMMARY => ReportSummary::class,
             self::FINANCIAL_REPORT => FinancialReport::class,
             self::TRANSCRIPT => Transcript::class,
+            self::MISSION_WRAPPED => MissionWrapped::class,
         };
     }
 
@@ -79,6 +83,7 @@ enum PRFMorphType: int
             self::REPORT_SUMMARY => 'Report Summary',
             self::FINANCIAL_REPORT => 'Financial Report',
             self::TRANSCRIPT => 'Transcript',
+            self::MISSION_WRAPPED => 'Mission Wrapped',
         };
     }
 }

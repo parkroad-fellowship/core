@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\ReportSummary\CreateRequest;
 use App\Http\Resources\ReportSummary\Resource;
 use App\Jobs\ReportSummary\CreateJob;
+use App\Models\MissionWrapped;
 use App\Models\ReportSummary;
 use App\Services\Tenancy\TenantIntegrations;
 use Illuminate\Http\JsonResponse;
@@ -22,7 +23,8 @@ class ReportSummaryController extends Controller
     protected ?string $resourceClass = Resource::class;
 
     /**
-     * Only summaries of records the user may list: a narrative says what its record says.
+     * Only summaries of records the user may list: a narrative says what its record says. Every
+     * member may list their own Wrapped, so its narratives need the right to see everyone's.
      */
     public function index(): AnonymousResourceCollection
     {
@@ -31,7 +33,11 @@ class ReportSummaryController extends Controller
         $types = [];
 
         foreach (PRFReportSummaryKind::cases() as $kind) {
-            if (Auth::user()?->can('viewAny', $kind->summarizableClass())) {
+            $allowed = $kind === PRFReportSummaryKind::MISSION_WRAPPED
+                ? Auth::user()?->can(MissionWrapped::permission('viewAll'))
+                : Auth::user()?->can('viewAny', $kind->summarizableClass());
+
+            if ($allowed) {
                 $types[] = $kind->morphType()->value;
             }
         }

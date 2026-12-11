@@ -2,21 +2,19 @@
 
 namespace App\Jobs\MemberEngagement;
 
-use App\Enums\PRFCompletionStatus;
-use App\Enums\PRFMissionRole;
-use App\Enums\PRFMissionStatus;
 use App\Enums\PRFMissionSubscriptionStatus;
-use App\Enums\PRFSoulDecisionType;
 use App\Models\CourseMember;
-use App\Models\LessonMember;
 use App\Models\Member;
-use App\Models\Mission;
 use App\Models\MissionSubscription;
-use App\Services\Souls\SoulSummary;
-use App\Services\Souls\SoulTotals;
+use App\Services\Wrapped\MemberMissions;
+use App\Services\Wrapped\WrappedData;
+use App\Services\Wrapped\WrappedStats;
 use Carbon\Carbon;
 use Illuminate\Foundation\Bus\Dispatchable;
 
+/**
+ * Serves the engagement endpoint's original shape from the Wrapped figures.
+ */
 class GetEngagementJob
 {
     use Dispatchable;
@@ -26,7 +24,10 @@ class GetEngagementJob
         public array $options = [],
     ) {}
 
-    public function handle(): array
+    /**
+     * @return array<string, mixed>
+     */
+    public function handle(WrappedStats $stats): array
     {
         $member = $this->member;
         $options = $this->options;
@@ -34,36 +35,16 @@ class GetEngagementJob
         $includeBadges = isset($options['include_badges']) && (bool) $options['include_badges'];
         $includeComparativeStats =
             isset($options['include_comparative_stats']) && (bool) $options['include_comparative_stats'];
-        $year = isset($options['year']) ? (int) $options['year'] : null;
+        $year = is_numeric($options['year'] ?? null) ? (int) $options['year'] : null;
 
-        // Build base query constraints for year filtering
-        $yearConstraints = $year ? fn($query) => $query->whereYear('created_at', $year) : fn($query) => $query;
+        $figures = $stats->for($member, $year);
 
-        // Load relationships
-        $member->load([
-            'missionSubscriptions' => $yearConstraints,
-            'missionSubscriptions.mission.school',
-            'missionSubscriptions.mission.missionType',
-            'courseMembers' => $yearConstraints,
-            'courseMembers.course',
-            'prayerResponses' => $yearConstraints,
-            'eventSubscriptions' => $yearConstraints,
-        ]);
-
-        // Calculate mission stats
-        $missionStats = $this->calculateMissionStats($member, $year);
-
-        // Calculate impact stats (souls touched)
-        $impactStats = $this->calculateImpactStats($member, $year);
-
-        // Calculate learning stats
-        $learningStats = $this->calculateLearningStats($member, $year);
-
-        // Calculate prayer stats
-        $prayerStats = $this->calculatePrayerStats($member, $year);
-
-        // Calculate event stats
-        $eventStats = $this->calculateEventStats($member, $year);
+        $missionStats = $this->missionStats($figures, $year);
+        $impactStats = $this->impactStats($figures);
+        /** @var array{learning: array<string, mixed>, prayer: array<string, mixed>, events: array<string, mixed>} $beyond */
+        $beyond = $figures->beyond;
+        $learningStats = $beyond['learning'];
+        $prayerStats = $beyond['prayer'];
 
         $result = [
             'member_ulid' => $member->ulid,
@@ -72,7 +53,7 @@ class GetEngagementJob
             'impact_stats' => $impactStats,
             'learning_stats' => $learningStats,
             'prayer_stats' => $prayerStats,
-            'event_stats' => $eventStats,
+            'event_stats' => $beyond['events'],
             'generated_at' => now()->toIso8601String(),
         ];
 
@@ -88,72 +69,89 @@ class GetEngagementJob
     }
 
     /**
-     * Calculate mission participation statistics.
+     * @return array{
+     *     total_missions: int,
+     *     approved_missions: int,
+     *     mission_streak: int,
+     *     favorite_mission_type: array{ulid: string, name: string}|null,
+     *     schools_reached: int,
+     *     mission_roles: list<array{role: string, count: int}>,
+     *     completion_rate: float|int,
+     * }
      */
-    private function calculateMissionStats(Member $member, ?int $year): array
+    private function missionStats(WrappedData $figures, ?int $year): array
     {
-        $missionSubscriptions = $member->missionSubscriptions;
+        /**
+         * @var array{
+         *     missions_count: int,
+         *     roles: list<array{role: int, label: string, count: int}>,
+         *     favourite_mission_type: array{ulid: string, name: string, count: int}|null,
+         * } $field
+         */
+        $field = $figures->field;
+        /** @var array{schools_count: int} $reach */
+        $reach = $figures->reach;
 
-        $approvedMissions = $missionSubscriptions->filter(function ($subscription) {
-            return $subscription->status === PRFMissionSubscriptionStatus::APPROVED;
-        });
-
-        // Count total and approved missions
-        $totalMissions = $missionSubscriptions->count();
-        $approvedCount = $approvedMissions->count();
-
-        // Calculate mission streak (consecutive missions)
-        $missionStreak = $this->calculateMissionStreak($member, $year);
-
-        // Find favorite mission type
-        $favoriteMissionType = $approvedMissions
-            ->groupBy('mission.mission_type_id')
-            ->map(fn($group) => $group->count())
-            ->sortDesc()
-            ->keys()
-            ->first();
-
-        if ($favoriteMissionType) {
-            $missionTypeModel = $approvedMissions->first(
-                fn($sub) => $sub->mission->mission_type_id == $favoriteMissionType,
-            )?->mission?->missionType;
-
-            $favoriteMissionType = $missionTypeModel
-                ? [
-                    'ulid' => $missionTypeModel->ulid,
-                    'name' => $missionTypeModel->name ?? 'Unknown',
-                ] : null;
-        }
-
-        // Count unique schools reached
-        $schoolsReached = $approvedMissions->pluck('mission.school_id')->unique()->count();
-
-        // Get mission role distribution
-        $missionRoles = $missionSubscriptions
-            ->groupBy('mission_role')
-            ->map(fn($group, $role) => [
-                'role' => PRFMissionRole::fromValue($role)->getLabel(),
-                'count' => $group->count(),
-            ])
-            ->values()
-            ->toArray();
-
-        // Calculate completion rate (approved / total)
-        $completionRate = $totalMissions > 0 ? round(($approvedCount / $totalMissions) * 100, 2) : 0;
+        $total = MemberMissions::subscribed($this->member, $year)->count();
+        $approved = $field['missions_count'];
+        $favourite = $field['favourite_mission_type'];
 
         return [
-            'total_missions' => $totalMissions,
-            'approved_missions' => $approvedCount,
-            'mission_streak' => $missionStreak,
-            'favorite_mission_type' => $favoriteMissionType,
-            'schools_reached' => $schoolsReached,
-            'mission_roles' => $missionRoles,
-            'completion_rate' => $completionRate,
+            'total_missions' => $total,
+            'approved_missions' => $approved,
+            'mission_streak' => $this->calculateMissionStreak($this->member, $year),
+            'favorite_mission_type' => $favourite === null
+                ? null
+                : ['ulid' => $favourite['ulid'], 'name' => $favourite['name']],
+            'schools_reached' => $reach['schools_count'],
+            'mission_roles' => array_map(fn(array $role): array => [
+                'role' => $role['label'],
+                'count' => $role['count'],
+            ], $field['roles']),
+            'completion_rate' => $total > 0 ? round(($approved / $total) * 100, 2) : 0,
+        ];
+    }
+
+    /**
+     * @return array{
+     *     souls_touched: int,
+     *     decision_types: list<array{type: string, count: int}>,
+     *     most_impactful_mission: array{ulid: string, theme: ?string, name: ?string, souls_count: int}|null,
+     * }
+     */
+    private function impactStats(WrappedData $figures): array
+    {
+        /**
+         * @var array{
+         *     decisions_total: int,
+         *     decisions_by_type: list<array{type: int, label: string, count: int}>,
+         *     standout_mission: array{ulid: string, school: ?string, theme: ?string, date: string, decisions: int}|null,
+         * } $impact
+         */
+        $impact = $figures->impact;
+        $standout = $impact['standout_mission'];
+
+        return [
+            'souls_touched' => $impact['decisions_total'],
+            'decision_types' => array_map(fn(array $decision): array => [
+                'type' => $decision['label'],
+                'count' => $decision['count'],
+            ], $impact['decisions_by_type']),
+            'most_impactful_mission' => $standout === null
+                ? null
+                : [
+                    'ulid' => $standout['ulid'],
+                    'theme' => $standout['theme'],
+                    'name' => $standout['school'],
+                    'souls_count' => $standout['decisions'],
+                ],
         ];
     }
 
     /**
      * Calculate mission streak (consecutive approved missions).
+     *
+     * @deprecated Serves released apps only.
      */
     private function calculateMissionStreak(Member $member, ?int $year): int
     {
@@ -181,7 +179,7 @@ class GetEngagementJob
             $nextDate = Carbon::parse($missions[$i]->start_date);
 
             // Check if missions are within reasonable consecutive timeframe (e.g., 90 days)
-            $daysDiff = $currentDate->diffInDays($nextDate);
+            $daysDiff = $currentDate->diffInDays($nextDate, absolute: true);
 
             if ($daysDiff <= 90) {
                 $streak++;
@@ -195,199 +193,9 @@ class GetEngagementJob
     }
 
     /**
-     * Calculate impact statistics (souls touched).
-     */
-    private function calculateImpactStats(Member $member, ?int $year): array
-    {
-        // Souls on the serviced missions the member went on, dated by when the mission happened
-        $missions = Mission::query()
-            ->whereIn(
-                'id',
-                $member
-                    ->missionSubscriptions()
-                    ->where('status', PRFMissionSubscriptionStatus::APPROVED)
-                    ->pluck('mission_id'),
-            )
-            ->where('status', PRFMissionStatus::SERVICED)
-            ->when($year, fn($query) => $query->whereYear('start_date', $year));
-
-        $souls = SoulTotals::forMissions($missions);
-        $soulsTouched = $souls->total;
-
-        // Group by decision type
-        $decisionTypes = collect($souls->byDecision)
-            ->map(fn(array $figures, int $type): array => [
-                'type' => PRFSoulDecisionType::from($type)->getLabel(),
-                'count' => $figures['total'],
-            ])
-            ->values()
-            ->toArray();
-
-        // Find most impactful mission
-        $mostImpactfulMission = null;
-        if ($soulsTouched > 0) {
-            $perMission = SoulTotals::perMission($missions);
-            $topMissionId = $perMission
-                ->sortByDesc(fn(SoulSummary $summary): int => $summary->total)
-                ->keys()
-                ->first();
-
-            if ($topMissionId) {
-                $mission = Mission::query()->with('school')->where('id', $topMissionId)->first();
-
-                if ($mission) {
-                    $mostImpactfulMission = [
-                        'ulid' => $mission->ulid,
-                        'theme' => $mission->theme,
-                        'name' => $mission->school?->name,
-                        'souls_count' => $perMission->get($topMissionId)?->total,
-                    ];
-                }
-            }
-        }
-
-        return [
-            'souls_touched' => $soulsTouched,
-            'decision_types' => $decisionTypes,
-            'most_impactful_mission' => $mostImpactfulMission,
-        ];
-    }
-
-    /**
-     * Calculate learning and development statistics.
-     */
-    private function calculateLearningStats(Member $member, ?int $year): array
-    {
-        $courseMembers = $member->courseMembers;
-
-        // Count completed courses
-        $coursesCompleted = $courseMembers->filter(function ($courseMember) {
-            return $courseMember->completion_status === PRFCompletionStatus::COMPLETE;
-        })->count();
-
-        $totalCoursesEnrolled = $courseMembers->count();
-
-        // Get lesson members
-        $lessonMembersQuery = $member->hasMany(LessonMember::class, 'member_id');
-        if ($year) {
-            $lessonMembersQuery->whereYear('created_at', $year);
-        }
-        $lessonsCompleted = $lessonMembersQuery->where('completion_status', PRFCompletionStatus::COMPLETE)->count();
-
-        // Calculate average learning progress
-        $learningProgressPercentage = $totalCoursesEnrolled > 0
-            ? round($courseMembers->avg('percent_complete') ?? 0, 2)
-            : 0;
-
-        // Calculate learning streak (consecutive days with lesson completions)
-        $learningStreak = $this->calculateLearningStreak($member, $year);
-
-        // Find favorite course (most progress or completed)
-        $favoriteCourse = $courseMembers->sortByDesc('percent_complete')->first();
-
-        $favoriteCourseData = null;
-        if ($favoriteCourse && $favoriteCourse->course) {
-            $favoriteCourseData = [
-                'ulid' => $favoriteCourse->course->ulid,
-                'name' => $favoriteCourse->course->name,
-                'progress_percentage' => $favoriteCourse->percent_complete,
-            ];
-        }
-
-        return [
-            'courses_completed' => $coursesCompleted,
-            'total_courses_enrolled' => $totalCoursesEnrolled,
-            'lessons_completed' => $lessonsCompleted,
-            'learning_progress_percentage' => $learningProgressPercentage,
-            'learning_streak' => $learningStreak,
-            'favorite_course' => $favoriteCourseData,
-        ];
-    }
-
-    /**
-     * Calculate learning streak (consecutive days with lesson completions).
-     */
-    private function calculateLearningStreak(Member $member, ?int $year): int
-    {
-        $query = LessonMember::query()
-            ->where('member_id', $member->id)
-            ->where('completion_status', PRFCompletionStatus::COMPLETE)
-            ->orderBy('completed_at', 'desc');
-
-        if ($year) {
-            $query->whereYear('completed_at', $year);
-        }
-
-        $completions = $query->pluck('completed_at');
-
-        if ($completions->isEmpty()) {
-            return 0;
-        }
-
-        $streak = 1;
-        $maxStreak = 1;
-
-        for ($i = 1; $i < $completions->count(); $i++) {
-            $currentDate = Carbon::parse($completions[$i - 1]);
-            $nextDate = Carbon::parse($completions[$i]);
-
-            $daysDiff = $currentDate->diffInDays($nextDate);
-
-            if ($daysDiff <= 2) { // Allow 1-2 day gaps
-                $streak++;
-                $maxStreak = max($maxStreak, $streak);
-            } else {
-                $streak = 1;
-            }
-        }
-
-        return $maxStreak;
-    }
-
-    /**
-     * Calculate prayer engagement statistics.
-     */
-    private function calculatePrayerStats(Member $member, ?int $year): array
-    {
-        $prayerResponses = $member->prayerResponses;
-
-        $prayerResponsesCount = $prayerResponses->count();
-
-        // Calculate prayer consistency (unique days with responses)
-        $uniqueDays = $prayerResponses
-            ->pluck('created_at')
-            ->map(fn($date) => $date->format('Y-m-d'))
-            ->unique()
-            ->count();
-
-        return [
-            'prayer_responses' => $prayerResponsesCount,
-            'prayer_consistency_days' => $uniqueDays,
-        ];
-    }
-
-    /**
-     * Calculate event participation statistics.
-     */
-    private function calculateEventStats(Member $member, ?int $year): array
-    {
-        $eventSubscriptions = $member->eventSubscriptions;
-
-        $totalEvents = $eventSubscriptions->count();
-
-        // Count upcoming events (load relationship if needed)
-        $upcomingEvents = $eventSubscriptions->filter(function ($subscription) {
-            return $subscription->prfEvent && $subscription->prfEvent->start_date >= now();
-        })->count();
-
-        return [
-            'events_attended' => $totalEvents,
-            'upcoming_events' => $upcomingEvents,
-        ];
-    }
-
-    /**
      * Calculate achievement badges based on engagement levels.
+     *
+     * @deprecated Serves released apps only.
      */
     private function calculateBadges(
         array $missionStats,
@@ -462,6 +270,8 @@ class GetEngagementJob
 
     /**
      * Calculate comparative statistics against community averages.
+     *
+     * @deprecated Serves released apps only.
      */
     private function calculateComparativeStats(Member $member, array $missionStats, array $learningStats): array
     {

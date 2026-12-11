@@ -14622,12 +14622,6 @@ parameters:
 			path: app/Jobs/Member/UpdateJob.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\PRFEvent\:\:\$start_date\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Jobs/MemberEngagement/GetEngagementJob.php
-
-		-
 			message: '#^Binary operation "\." between ''Completed '' and mixed results in an error\.$#'
 			identifier: binaryOp.invalid
 			count: 1
@@ -14664,33 +14658,9 @@ parameters:
 			path: app/Jobs/MemberEngagement/GetEngagementJob.php
 
 		-
-			message: '#^Cannot access property \$mission_type_id on App\\Models\\Mission\|null\.$#'
-			identifier: property.nonObject
-			count: 1
-			path: app/Jobs/MemberEngagement/GetEngagementJob.php
-
-		-
 			message: '#^Cannot access property \$start_date on App\\Models\\MissionSubscription\|null\.$#'
 			identifier: property.nonObject
 			count: 2
-			path: app/Jobs/MemberEngagement/GetEngagementJob.php
-
-		-
-			message: '#^Cannot call method format\(\) on mixed\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: app/Jobs/MemberEngagement/GetEngagementJob.php
-
-		-
-			message: '#^Cannot call method whereYear\(\) on mixed\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: app/Jobs/MemberEngagement/GetEngagementJob.php
-
-		-
-			message: '#^Cannot cast mixed to int\.$#'
-			identifier: cast.int
-			count: 1
 			path: app/Jobs/MemberEngagement/GetEngagementJob.php
 
 		-
@@ -14748,51 +14718,9 @@ parameters:
 			path: app/Jobs/MemberEngagement/GetEngagementJob.php
 
 		-
-			message: '#^Method App\\Jobs\\MemberEngagement\\GetEngagementJob\:\:calculateEventStats\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: app/Jobs/MemberEngagement/GetEngagementJob.php
-
-		-
-			message: '#^Method App\\Jobs\\MemberEngagement\\GetEngagementJob\:\:calculateImpactStats\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: app/Jobs/MemberEngagement/GetEngagementJob.php
-
-		-
-			message: '#^Method App\\Jobs\\MemberEngagement\\GetEngagementJob\:\:calculateLearningStats\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: app/Jobs/MemberEngagement/GetEngagementJob.php
-
-		-
-			message: '#^Method App\\Jobs\\MemberEngagement\\GetEngagementJob\:\:calculateMissionStats\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: app/Jobs/MemberEngagement/GetEngagementJob.php
-
-		-
-			message: '#^Method App\\Jobs\\MemberEngagement\\GetEngagementJob\:\:calculatePrayerStats\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: app/Jobs/MemberEngagement/GetEngagementJob.php
-
-		-
-			message: '#^Method App\\Jobs\\MemberEngagement\\GetEngagementJob\:\:handle\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: app/Jobs/MemberEngagement/GetEngagementJob.php
-
-		-
 			message: '#^Parameter \#1 \$time of static method Carbon\\Carbon\:\:parse\(\) expects Carbon\\Month\|Carbon\\WeekDay\|DateTimeInterface\|float\|int\|string\|null, mixed given\.$#'
 			identifier: argument.type
-			count: 4
-			path: app/Jobs/MemberEngagement/GetEngagementJob.php
-
-		-
-			message: '#^Strict comparison using \=\=\= between int and App\\Enums\\PRFCompletionStatus\:\:COMPLETE will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 1
+			count: 2
 			path: app/Jobs/MemberEngagement/GetEngagementJob.php
 
 		-

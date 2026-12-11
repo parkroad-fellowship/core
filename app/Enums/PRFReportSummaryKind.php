@@ -5,6 +5,7 @@ namespace App\Enums;
 use App\Enums\Concerns\HasEnumHelpers;
 use App\Models\FinancialReport;
 use App\Models\Mission;
+use App\Models\MissionWrapped;
 use App\Models\PRFEvent;
 use App\Models\Transcript;
 use Filament\Support\Contracts\HasColor;
@@ -22,6 +23,7 @@ enum PRFReportSummaryKind: int implements HasLabel, HasColor
     case EVENT_REPORT = 2;
     case FINANCE_NARRATIVE = 3;
     case TRANSCRIPT = 4;
+    case MISSION_WRAPPED = 5;
 
     /**
      * The AI feature name, for the `ai.models.{feature}` override.
@@ -33,6 +35,7 @@ enum PRFReportSummaryKind: int implements HasLabel, HasColor
             self::EVENT_REPORT => 'event_report',
             self::FINANCE_NARRATIVE => 'finance_narrative',
             self::TRANSCRIPT => 'transcript_summary',
+            self::MISSION_WRAPPED => 'mission_wrapped',
         };
     }
 
@@ -43,6 +46,7 @@ enum PRFReportSummaryKind: int implements HasLabel, HasColor
             self::EVENT_REPORT => 'Event report',
             self::FINANCE_NARRATIVE => 'Finance narrative',
             self::TRANSCRIPT => 'Recording summary',
+            self::MISSION_WRAPPED => 'Mission Wrapped narrative',
         };
     }
 
@@ -53,6 +57,7 @@ enum PRFReportSummaryKind: int implements HasLabel, HasColor
             self::EVENT_REPORT => 'info',
             self::FINANCE_NARRATIVE => 'success',
             self::TRANSCRIPT => 'gray',
+            self::MISSION_WRAPPED => 'warning',
         };
     }
 
@@ -83,6 +88,7 @@ enum PRFReportSummaryKind: int implements HasLabel, HasColor
             self::EVENT_REPORT => PRFMorphType::EVENT,
             self::FINANCE_NARRATIVE => PRFMorphType::FINANCIAL_REPORT,
             self::TRANSCRIPT => PRFMorphType::TRANSCRIPT,
+            self::MISSION_WRAPPED => PRFMorphType::MISSION_WRAPPED,
         };
     }
 
@@ -96,6 +102,7 @@ enum PRFReportSummaryKind: int implements HasLabel, HasColor
             self::EVENT_REPORT => PRFEvent::class,
             self::FINANCE_NARRATIVE => FinancialReport::class,
             self::TRANSCRIPT => Transcript::class,
+            self::MISSION_WRAPPED => MissionWrapped::class,
         };
     }
 
