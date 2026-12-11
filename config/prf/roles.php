@@ -639,6 +639,13 @@ return [
             'delete ledger import',
             'restore ledger import',
             'forceDelete ledger import',
+            'viewAny report summary',
+            'view report summary',
+            'create report summary',
+            'edit report summary',
+            'delete report summary',
+            'restore report summary',
+            'forceDelete report summary',
         ],
 
         'chairperson' => [
@@ -914,6 +921,9 @@ return [
             'viewAny financial report',
             'view financial report',
             'create financial report',
+            'viewAny report summary',
+            'view report summary',
+            'create report summary',
         ],
 
         'vice chairperson' => [
@@ -1167,6 +1177,9 @@ return [
             'viewAny financial report',
             'view financial report',
             'create financial report',
+            'viewAny report summary',
+            'view report summary',
+            'create report summary',
         ],
 
         'organising secretary' => [
@@ -1450,6 +1463,9 @@ return [
             'viewAny expense category',
             'view expense category',
             'create expense category',
+            'viewAny report summary',
+            'view report summary',
+            'create report summary',
         ],
 
         'missions secretary' => [
@@ -1830,6 +1846,9 @@ return [
             'view church',
             'create church',
             'edit church',
+            'viewAny report summary',
+            'view report summary',
+            'create report summary',
         ],
 
         'follow-up secretary' => [
@@ -2062,6 +2081,9 @@ return [
             'viewAny church',
             'view church',
             'create church',
+            'viewAny report summary',
+            'view report summary',
+            'create report summary',
         ],
 
         'treasurer' => [
@@ -2272,6 +2294,9 @@ return [
             'delete ledger import',
             'restore ledger import',
             'forceDelete ledger import',
+            'viewAny report summary',
+            'view report summary',
+            'create report summary',
         ],
 
         'prayer secretary' => [
@@ -2427,6 +2452,9 @@ return [
 
             'viewAny member',
             'viewAny member',
+            'viewAny report summary',
+            'view report summary',
+            'create report summary',
         ],
 
         'music secretary' => [
@@ -2658,6 +2686,9 @@ return [
 
             'viewAny member module',
             'view member module',
+            'viewAny report summary',
+            'view report summary',
+            'create report summary',
         ],
 
         'member' => [

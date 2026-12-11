@@ -33,6 +33,11 @@ class Resource extends JsonResource
             'dressing_recommendations' => $this->dressing_recommendations,
             'activity_recommendations' => $this->activity_recommendations,
 
+            'summary' => $this->when(
+                $request->user()?->can(\App\Models\ReportSummary::permission('view')) ?? false,
+                fn() => new \App\Http\Resources\ReportSummary\Resource($this->whenLoaded('latestReportSummary')),
+            ),
+
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
 

@@ -2,13 +2,18 @@
 
 namespace App\Console\Commands\Reporting;
 
+use App\Console\Concerns\RunsForEachTenant;
 use App\Enums\PRFMissionStatus;
-use App\Jobs\Mission\GenerateExecutiveSummaryJob;
+use App\Enums\PRFMorphType;
+use App\Enums\PRFReportSummaryKind;
+use App\Jobs\ReportSummary\CreateJob;
 use App\Models\Mission;
 use Illuminate\Console\Command;
 
 class GenerateExecutiveSummaries extends Command
 {
+    use RunsForEachTenant;
+
     /**
      * The name and signature of the console command.
      *
@@ -21,26 +26,28 @@ class GenerateExecutiveSummaries extends Command
      *
      * @var string
      */
-    protected $description = 'Command description';
+    protected $description = 'Write executive summaries for past missions, in every tenant';
 
-    /**
-     * Execute the console command.
-     */
     public function handle(): int
     {
-        $delayInSeconds = 0;
+        $this->forEachTenant(function (): void {
+            Mission::query()
+                ->whereIn('status', [
+                    PRFMissionStatus::SERVICED,
+                    PRFMissionStatus::CANCELLED,
+                    PRFMissionStatus::POSTPONED,
+                ])
+                ->orderBy('start_date')
+                ->lazyById()
+                ->each(function (Mission $mission): void {
+                    CreateJob::dispatchSync([
+                        'summarizable_type' => PRFMorphType::MISSION->value,
+                        'summarizable_ulid' => $mission->ulid,
+                        'kind' => PRFReportSummaryKind::MISSION_EXECUTIVE->value,
+                    ]);
+                });
+        });
 
-        Mission::query()
-            ->whereIn('status', [PRFMissionStatus::SERVICED, PRFMissionStatus::CANCELLED, PRFMissionStatus::POSTPONED])
-            ->orderBy('start_date')
-            ->chunkById(10, function ($missions) use (&$delayInSeconds) {
-                foreach ($missions as $mission) {
-                    GenerateExecutiveSummaryJob::dispatch($mission)->delay(now()->addSeconds($delayInSeconds));
-
-                    $delayInSeconds += 0; // Increase delay for next job
-                }
-            });
-
-        return self::SUCCESS;
+        return $this->tenantExitCode();
     }
 }

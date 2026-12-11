@@ -3,13 +3,14 @@
 namespace App\Filament\Resources\MissionPlanner;
 
 use App\Enums\PRFMissionStatus;
+use App\Enums\PRFMorphType;
+use App\Enums\PRFReportSummaryKind;
 use App\Filament\Actions\CompleteMissionAction;
 use App\Filament\Forms\Schemas\MediaSchema;
 use App\Jobs\AccountingEvent\EmailFinancialReportJob;
 use App\Jobs\AccountingEvent\MakeZeroRequisitionJob;
 use App\Jobs\Mission\ApproveJob;
 use App\Jobs\Mission\CancelJob;
-use App\Jobs\Mission\GenerateExecutiveSummaryJob;
 use App\Jobs\Mission\NotifySchoolOfMissionJob;
 use App\Jobs\Mission\NotifyWhatsAppGroupJob;
 use App\Jobs\Mission\PostponeJob;
@@ -17,6 +18,7 @@ use App\Jobs\Mission\RejectJob;
 use App\Jobs\Mission\RequestSchoolFeedbackJob;
 use App\Jobs\Mission\UpdateJob;
 use App\Jobs\Mission\UploadFilesToDriveJob;
+use App\Jobs\ReportSummary\CreateJob as CreateReportSummaryJob;
 use App\Models\Mission;
 use App\Models\User;
 use Filament\Actions\Action;
@@ -338,7 +340,12 @@ class MissionActions
                         'Drafts the executive summary from the debrief, souls and sessions. You can edit it afterwards.',
                     )
                     ->action(function (Mission $record): void {
-                        GenerateExecutiveSummaryJob::dispatch($record);
+                        CreateReportSummaryJob::dispatchSync([
+                            'summarizable_type' => PRFMorphType::MISSION->value,
+                            'summarizable_ulid' => $record->ulid,
+                            'kind' => PRFReportSummaryKind::MISSION_EXECUTIVE->value,
+                            'requested_by' => Auth::id(),
+                        ]);
                         Notification::make()
                             ->success()
                             ->title('Summary is being written')

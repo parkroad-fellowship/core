@@ -46,6 +46,12 @@
         </table>
     @endif
 
+    @if (! empty($narrative))
+        <div class="note">
+            {!! \Illuminate\Support\Str::markdown($narrative, ['html_input' => 'strip', 'allow_unsafe_links' => false]) !!}
+        </div>
+    @endif
+
     <p class="note">
         Thank you to every member, friend and partner of {{ $organisation }}. Your giving makes this ministry possible.
     </p>

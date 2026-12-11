@@ -9,6 +9,8 @@ use App\Notifications\BaseNotification;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification as PanelNotification;
 use Illuminate\Notifications\Messages\MailMessage;
+use Illuminate\Support\HtmlString;
+use Illuminate\Support\Str;
 
 /**
  * Panel users get it in the notification bell with a download button, so the report is reachable
@@ -22,6 +24,7 @@ class FinancialReportReadyNotification extends BaseNotification
     public function __construct(
         public FinancialReport $report,
         public bool $emailOnly = false,
+        public ?string $narrative = null,
     ) {}
 
     /**
@@ -60,13 +63,24 @@ class FinancialReportReadyNotification extends BaseNotification
     {
         $report = $this->report;
 
-        return new MailMessage()
+        $mail = new MailMessage()
             ->subject("{$report->type->getLabel()} is ready")
-            ->line("Your {$report->type->getLabel()} ({$this->period()}) is attached.")
-            ->line('You can also download it any time from Treasurer → Financial Reports.')
-            ->attachData((string) FinancialReport::disk()->get((string) $report->file_path), $report->downloadName(), [
+            ->line("Your {$report->type->getLabel()} ({$this->period()}) is attached.");
+
+        if ($this->narrative !== null) {
+            $mail->line(new HtmlString(Str::markdown($this->narrative, [
+                'html_input' => 'strip',
+                'allow_unsafe_links' => false,
+            ])));
+        }
+
+        return $mail->line('You can also download it any time from Treasurer → Financial Reports.')->attachData(
+            (string) FinancialReport::disk()->get((string) $report->file_path),
+            $report->downloadName(),
+            [
                 'mime' => $report->type->mimeType(),
-            ]);
+            ],
+        );
     }
 
     private function period(): string

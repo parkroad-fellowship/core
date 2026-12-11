@@ -39,7 +39,7 @@ parameters:
 		-
 			message: '#^Argument of an invalid type mixed supplied for foreach, only iterables are supported\.$#'
 			identifier: foreach.nonIterable
-			count: 3
+			count: 1
 			path: app/Filament/Resources/Missions/MissionResource.php
 
 		-
@@ -183,7 +183,7 @@ parameters:
 		-
 			message: '#^Cannot access property \$status on mixed\.$#'
 			identifier: property.nonObject
-			count: 11
+			count: 7
 			path: app/Filament/Resources/Missions/MissionResource.php
 
 		-
@@ -207,13 +207,7 @@ parameters:
 		-
 			message: '#^Cannot access property \$ulid on mixed\.$#'
 			identifier: property.nonObject
-			count: 6
-			path: app/Filament/Resources/Missions/MissionResource.php
-
-		-
-			message: '#^Cannot access property \$value on mixed\.$#'
-			identifier: property.nonObject
-			count: 2
+			count: 4
 			path: app/Filament/Resources/Missions/MissionResource.php
 
 		-
@@ -325,12 +319,6 @@ parameters:
 			path: app/Filament/Resources/Missions/MissionResource.php
 
 		-
-			message: '#^Parameter \#1 \$mission of job class App\\Jobs\\Mission\\GenerateExecutiveSummaryJob constructor expects App\\Models\\Mission in App\\Jobs\\Mission\\GenerateExecutiveSummaryJob\:\:dispatch\(\), mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Filament/Resources/Missions/MissionResource.php
-
-		-
 			message: '#^Parameter \#1 \$mission of job class App\\Jobs\\Mission\\NotifySchoolOfMissionJob constructor expects App\\Models\\Mission in App\\Jobs\\Mission\\NotifySchoolOfMissionJob\:\:dispatch\(\), mixed given\.$#'
 			identifier: argument.type
 			count: 1
@@ -361,12 +349,6 @@ parameters:
 			path: app/Filament/Resources/Missions/MissionResource.php
 
 		-
-			message: '#^Parameter \#1 \$options of method Filament\\Tables\\Filters\\SelectFilter\:\:options\(\) expects array\<array\<string\>\|string\>\|class\-string\|Closure\|Illuminate\\Contracts\\Support\\Arrayable\|null, array given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Filament/Resources/Missions/MissionResource.php
-
-		-
 			message: '#^Parameter \#1 \$school of static method App\\Filament\\Resources\\Missions\\MissionResource\:\:buildSchoolInfoHtml\(\) expects App\\Models\\School, App\\Models\\School\|Illuminate\\Database\\Eloquent\\Collection\<int, App\\Models\\School\> given\.$#'
 			identifier: argument.type
 			count: 1
@@ -392,18 +374,6 @@ parameters:
 
 		-
 			message: '#^Parameter \#1 \$ulid of job class App\\Jobs\\AccountingEvent\\EmailFinancialReportJob constructor expects string in App\\Jobs\\AccountingEvent\\EmailFinancialReportJob\:\:dispatch\(\), mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Filament/Resources/Missions/MissionResource.php
-
-		-
-			message: '#^Parameter \#1 \$ulid of job class App\\Jobs\\Mission\\ApproveJob constructor expects string in App\\Jobs\\Mission\\ApproveJob\:\:dispatchSync\(\), mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Filament/Resources/Missions/MissionResource.php
-
-		-
-			message: '#^Parameter \#1 \$ulid of job class App\\Jobs\\Mission\\RejectJob constructor expects string in App\\Jobs\\Mission\\RejectJob\:\:dispatchSync\(\), mixed given\.$#'
 			identifier: argument.type
 			count: 1
 			path: app/Filament/Resources/Missions/MissionResource.php
@@ -2159,12 +2129,6 @@ parameters:
 			identifier: argument.type
 			count: 1
 			path: app/Enums/PRFMissionSubscriptionStatus.php
-
-		-
-			message: '#^Match expression does not handle remaining values\: int\<min, 0\>\|int\<10, max\>$#'
-			identifier: match.unhandled
-			count: 1
-			path: app/Enums/PRFMorphType.php
 
 		-
 			message: '#^Method App\\Enums\\PRFPaymentMethod\:\:getFilterOptions\(\) return type has no value type specified in iterable type array\.$#'
@@ -15067,102 +15031,6 @@ parameters:
 			path: app/Jobs/Mission/CreateVideoSlideshowJob.php
 
 		-
-			message: '#^Binary operation "\-" between mixed and \(float\|int\) results in an error\.$#'
-			identifier: binaryOp.invalid
-			count: 1
-			path: app/Jobs/Mission/GenerateExecutiveSummaryJob.php
-
-		-
-			message: '#^Binary operation "\-" between mixed and mixed results in an error\.$#'
-			identifier: binaryOp.invalid
-			count: 2
-			path: app/Jobs/Mission/GenerateExecutiveSummaryJob.php
-
-		-
-			message: '#^Binary operation "/" between \(float\|int\) and mixed results in an error\.$#'
-			identifier: binaryOp.invalid
-			count: 2
-			path: app/Jobs/Mission/GenerateExecutiveSummaryJob.php
-
-		-
-			message: '#^Binary operation "/" between mixed and int\<0, max\> results in an error\.$#'
-			identifier: binaryOp.invalid
-			count: 3
-			path: app/Jobs/Mission/GenerateExecutiveSummaryJob.php
-
-		-
-			message: '#^Call to function is_array\(\) with string will always evaluate to false\.$#'
-			identifier: function.impossibleType
-			count: 1
-			path: app/Jobs/Mission/GenerateExecutiveSummaryJob.php
-
-		-
-			message: '#^Cannot access property \$executive_summary on mixed\.$#'
-			identifier: property.nonObject
-			count: 2
-			path: app/Jobs/Mission/GenerateExecutiveSummaryJob.php
-
-		-
-			message: '#^Parameter \#1 \$callback of method Illuminate\\Support\\Collection\<\(int\|string\),mixed\>\:\:map\(\) expects callable\(mixed, int\|string\)\: non\-falsy\-string, Closure\(App\\Models\\Mission\)\: non\-falsy\-string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Jobs/Mission/GenerateExecutiveSummaryJob.php
-
-		-
-			message: '#^Parameter \#1 \$num of function number_format expects float, mixed given\.$#'
-			identifier: argument.type
-			count: 3
-			path: app/Jobs/Mission/GenerateExecutiveSummaryJob.php
-
-		-
-			message: '#^Part \$count \(mixed\) of encapsed string cannot be cast to string\.$#'
-			identifier: encapsedStringPart.nonString
-			count: 3
-			path: app/Jobs/Mission/GenerateExecutiveSummaryJob.php
-
-		-
-			message: '#^Part \$previousExecutiveSummary \(mixed\) of encapsed string cannot be cast to string\.$#'
-			identifier: encapsedStringPart.nonString
-			count: 1
-			path: app/Jobs/Mission/GenerateExecutiveSummaryJob.php
-
-		-
-			message: '#^Part \$totalHistoricalSouls \(mixed\) of encapsed string cannot be cast to string\.$#'
-			identifier: encapsedStringPart.nonString
-			count: 1
-			path: app/Jobs/Mission/GenerateExecutiveSummaryJob.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>address" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Jobs/Mission/GenerateExecutiveSummaryJob.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>full_name" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 3
-			path: app/Jobs/Mission/GenerateExecutiveSummaryJob.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>institution_type" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Jobs/Mission/GenerateExecutiveSummaryJob.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>name" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 3
-			path: app/Jobs/Mission/GenerateExecutiveSummaryJob.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>total_students" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Jobs/Mission/GenerateExecutiveSummaryJob.php
-
-		-
 			message: '#^Binary operation "\." between mixed and ''/weather/forecast'' results in an error\.$#'
 			identifier: binaryOp.invalid
 			count: 1
@@ -15259,66 +15127,6 @@ parameters:
 			path: app/Jobs/Mission/GenerateWeatherForecastJob.php
 
 		-
-			message: '#^Binary operation "\." between ''\{"weather_forecasts…'' and mixed results in an error\.$#'
-			identifier: binaryOp.invalid
-			count: 1
-			path: app/Jobs/Mission/GenerateWeatherRecommendationsJob.php
-
-		-
-			message: '#^Cannot access offset ''activities'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 2
-			path: app/Jobs/Mission/GenerateWeatherRecommendationsJob.php
-
-		-
-			message: '#^Cannot access offset ''date'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: app/Jobs/Mission/GenerateWeatherRecommendationsJob.php
-
-		-
-			message: '#^Cannot access offset ''dressing'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 2
-			path: app/Jobs/Mission/GenerateWeatherRecommendationsJob.php
-
-		-
-			message: '#^Cannot access offset 0 on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 3
-			path: app/Jobs/Mission/GenerateWeatherRecommendationsJob.php
-
-		-
-			message: '#^Parameter \#1 \$value of function collect expects Illuminate\\Contracts\\Support\\Arrayable\<\(int\|string\), mixed\>\|iterable\<\(int\|string\), mixed\>\|null, mixed given\.$#'
-			identifier: argument.type
-			count: 5
-			path: app/Jobs/Mission/GenerateWeatherRecommendationsJob.php
-
-		-
-			message: '#^Parameter \#2 \$operator of method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\WeatherForecast\>\:\:whereDate\(\) expects DateTimeInterface\|string\|null, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Jobs/Mission/GenerateWeatherRecommendationsJob.php
-
-		-
-			message: '#^Parameter \$userPrompt of method App\\Jobs\\Mission\\GenerateWeatherRecommendationsJob\:\:runPrompt\(\) expects string, string\|false given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Jobs/Mission/GenerateWeatherRecommendationsJob.php
-
-		-
-			message: '#^Unable to resolve the template type TKey in call to function collect$#'
-			identifier: argument.templateType
-			count: 5
-			path: app/Jobs/Mission/GenerateWeatherRecommendationsJob.php
-
-		-
-			message: '#^Unable to resolve the template type TValue in call to function collect$#'
-			identifier: argument.templateType
-			count: 5
-			path: app/Jobs/Mission/GenerateWeatherRecommendationsJob.php
-
-		-
 			message: '#^Parameter \#1 \$json of function json_decode expects string, mixed given\.$#'
 			identifier: argument.type
 			count: 1
@@ -15410,12 +15218,6 @@ parameters:
 			path: app/Jobs/Mission/RequestSchoolFeedbackJob.php
 
 		-
-			message: '#^Argument of an invalid type mixed supplied for foreach, only iterables are supported\.$#'
-			identifier: foreach.nonIterable
-			count: 1
-			path: app/Jobs/Mission/SendToSocialMediaJob.php
-
-		-
 			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:getTemporaryUrl\(\)\.$#'
 			identifier: method.notFound
 			count: 1
@@ -15452,12 +15254,6 @@ parameters:
 			path: app/Jobs/Mission/SendToSocialMediaJob.php
 
 		-
-			message: '#^Cannot access offset ''notes'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: app/Jobs/Mission/SendToSocialMediaJob.php
-
-		-
 			message: '#^Cannot access offset ''tags'' on mixed\.$#'
 			identifier: offsetAccess.nonOffsetAccessible
 			count: 1
@@ -15472,19 +15268,13 @@ parameters:
 		-
 			message: '#^Cannot access property \$name on App\\Models\\MissionType\|null\.$#'
 			identifier: property.nonObject
-			count: 5
+			count: 4
 			path: app/Jobs/Mission/SendToSocialMediaJob.php
 
 		-
 			message: '#^Cannot access property \$name on App\\Models\\School\|null\.$#'
 			identifier: property.nonObject
-			count: 10
-			path: app/Jobs/Mission/SendToSocialMediaJob.php
-
-		-
-			message: '#^Method App\\Jobs\\Mission\\SendToSocialMediaJob\:\:buildCaptionGenerationUserPrompt\(\) has parameter \$missionData with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
+			count: 9
 			path: app/Jobs/Mission/SendToSocialMediaJob.php
 
 		-
@@ -15506,12 +15296,6 @@ parameters:
 			path: app/Jobs/Mission/SendToSocialMediaJob.php
 
 		-
-			message: '#^Method App\\Jobs\\Mission\\SendToSocialMediaJob\:\:prepareMissionDataForPrompt\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: app/Jobs/Mission/SendToSocialMediaJob.php
-
-		-
 			message: '#^Parameter \#1 \$array of function array_keys expects array, mixed given\.$#'
 			identifier: argument.type
 			count: 3
@@ -15526,60 +15310,6 @@ parameters:
 		-
 			message: '#^Parameter \#1 \$haystack of function str_starts_with expects string, mixed given\.$#'
 			identifier: argument.type
-			count: 1
-			path: app/Jobs/Mission/SendToSocialMediaJob.php
-
-		-
-			message: '#^Part \$missionData\[''end_date''\] \(mixed\) of encapsed string cannot be cast to string\.$#'
-			identifier: encapsedStringPart.nonString
-			count: 1
-			path: app/Jobs/Mission/SendToSocialMediaJob.php
-
-		-
-			message: '#^Part \$missionData\[''mission_type''\] \(mixed\) of encapsed string cannot be cast to string\.$#'
-			identifier: encapsedStringPart.nonString
-			count: 1
-			path: app/Jobs/Mission/SendToSocialMediaJob.php
-
-		-
-			message: '#^Part \$missionData\[''school_name''\] \(mixed\) of encapsed string cannot be cast to string\.$#'
-			identifier: encapsedStringPart.nonString
-			count: 1
-			path: app/Jobs/Mission/SendToSocialMediaJob.php
-
-		-
-			message: '#^Part \$missionData\[''sessions_count''\] \(mixed\) of encapsed string cannot be cast to string\.$#'
-			identifier: encapsedStringPart.nonString
-			count: 1
-			path: app/Jobs/Mission/SendToSocialMediaJob.php
-
-		-
-			message: '#^Part \$missionData\[''souls_count''\] \(mixed\) of encapsed string cannot be cast to string\.$#'
-			identifier: encapsedStringPart.nonString
-			count: 1
-			path: app/Jobs/Mission/SendToSocialMediaJob.php
-
-		-
-			message: '#^Part \$missionData\[''start_date''\] \(mixed\) of encapsed string cannot be cast to string\.$#'
-			identifier: encapsedStringPart.nonString
-			count: 1
-			path: app/Jobs/Mission/SendToSocialMediaJob.php
-
-		-
-			message: '#^Part \$session\[''notes''\] \(mixed\) of encapsed string cannot be cast to string\.$#'
-			identifier: encapsedStringPart.nonString
-			count: 1
-			path: app/Jobs/Mission/SendToSocialMediaJob.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>full_name" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 2
-			path: app/Jobs/Mission/SendToSocialMediaJob.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>name" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
 			count: 1
 			path: app/Jobs/Mission/SendToSocialMediaJob.php
 
@@ -15996,60 +15726,6 @@ parameters:
 			identifier: argument.templateType
 			count: 2
 			path: app/Jobs/PRFEvent/GenerateWeatherForecastJob.php
-
-		-
-			message: '#^Binary operation "\." between ''\{"weather_forecasts…'' and mixed results in an error\.$#'
-			identifier: binaryOp.invalid
-			count: 1
-			path: app/Jobs/PRFEvent/GenerateWeatherRecommendationsJob.php
-
-		-
-			message: '#^Cannot access offset ''date'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: app/Jobs/PRFEvent/GenerateWeatherRecommendationsJob.php
-
-		-
-			message: '#^Cannot access offset ''dressing'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 2
-			path: app/Jobs/PRFEvent/GenerateWeatherRecommendationsJob.php
-
-		-
-			message: '#^Cannot access offset 0 on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 2
-			path: app/Jobs/PRFEvent/GenerateWeatherRecommendationsJob.php
-
-		-
-			message: '#^Parameter \#1 \$value of function collect expects Illuminate\\Contracts\\Support\\Arrayable\<\(int\|string\), mixed\>\|iterable\<\(int\|string\), mixed\>\|null, mixed given\.$#'
-			identifier: argument.type
-			count: 3
-			path: app/Jobs/PRFEvent/GenerateWeatherRecommendationsJob.php
-
-		-
-			message: '#^Parameter \#2 \$operator of method Illuminate\\Database\\Eloquent\\Builder\<App\\Models\\WeatherForecast\>\:\:whereDate\(\) expects DateTimeInterface\|string\|null, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Jobs/PRFEvent/GenerateWeatherRecommendationsJob.php
-
-		-
-			message: '#^Parameter \#2 \$userPrompt of class App\\AI\\AIPrompt constructor expects string, string\|false given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Jobs/PRFEvent/GenerateWeatherRecommendationsJob.php
-
-		-
-			message: '#^Unable to resolve the template type TKey in call to function collect$#'
-			identifier: argument.templateType
-			count: 3
-			path: app/Jobs/PRFEvent/GenerateWeatherRecommendationsJob.php
-
-		-
-			message: '#^Unable to resolve the template type TValue in call to function collect$#'
-			identifier: argument.templateType
-			count: 3
-			path: app/Jobs/PRFEvent/GenerateWeatherRecommendationsJob.php
 
 		-
 			message: '#^Parameter \#1 \$json of function json_decode expects string, mixed given\.$#'

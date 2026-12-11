@@ -2,13 +2,18 @@
 
 namespace App\Models;
 
+use App\AI\AIPrompt;
+use App\AI\Prompts\Summaries\ExecutiveSummaryPrompt;
+use App\Contracts\HasAISummaryContext;
 use App\Contracts\HasQueryBuilderCapabilities;
 use App\Enums\PRFMissionStatus;
 use App\Enums\PRFMissionSubscriptionStatus;
 use App\Enums\PRFMorphType;
+use App\Enums\PRFReportSummaryKind;
 use App\Models\Concerns\HasModelPermissions;
 use App\Models\Concerns\HasULID;
 use App\Observers\MissionObserver;
+use App\Services\AI\Context\MissionSummaryContext;
 use App\States\Mission\MissionState;
 use Database\Factories\MissionFactory;
 use Illuminate\Database\Eloquent\Attributes\Appends;
@@ -72,7 +77,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
     'location',
 ])]
 #[ObservedBy(MissionObserver::class)]
-class Mission extends Model implements HasMedia, HasQueryBuilderCapabilities
+class Mission extends Model implements HasMedia, HasQueryBuilderCapabilities, HasAISummaryContext
 {
     use BelongsToTenant;
     /** @use HasFactory<MissionFactory> */
@@ -125,6 +130,7 @@ class Mission extends Model implements HasMedia, HasQueryBuilderCapabilities
         'requisitions.requisitionItems',
         'requisitions.requisitionItems.expenseCategory',
         'offlineMembers',
+        'latestReportSummary',
     ];
 
     public const SORTS = ['created_at', 'updated_at', 'start_date'];
@@ -268,6 +274,32 @@ class Mission extends Model implements HasMedia, HasQueryBuilderCapabilities
     public function missionQuestions(): HasMany
     {
         return $this->hasMany(MissionQuestion::class);
+    }
+
+    /**
+     * @return MorphMany<ReportSummary, $this>
+     */
+    public function reportSummaries(): MorphMany
+    {
+        return $this->morphMany(ReportSummary::class, 'summarizable');
+    }
+
+    /**
+     * @return MorphOne<ReportSummary, $this>
+     */
+    public function latestReportSummary(): MorphOne
+    {
+        return $this->morphOne(ReportSummary::class, 'summarizable')->latestOfMany();
+    }
+
+    public function summaryContext(PRFReportSummaryKind $kind): array
+    {
+        return MissionSummaryContext::for($this);
+    }
+
+    public function summaryPrompt(PRFReportSummaryKind $kind, array $context): AIPrompt
+    {
+        return ExecutiveSummaryPrompt::for($context);
     }
 
     public function weatherForecasts(): MorphMany

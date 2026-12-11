@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\API;
 
 use App\Enums\PRFMissionStatus;
+use App\Enums\PRFMorphType;
+use App\Enums\PRFReportSummaryKind;
 use App\Helpers\Utils;
 use App\Http\Controllers\Concerns\HandlesMedia;
 use App\Http\Controllers\Controller;
@@ -20,7 +22,6 @@ use App\Jobs\Mission\ApproveJob;
 use App\Jobs\Mission\CancelJob;
 use App\Jobs\Mission\CompleteJob;
 use App\Jobs\Mission\CreateJob;
-use App\Jobs\Mission\GenerateExecutiveSummaryJob;
 use App\Jobs\Mission\NotifySchoolOfMissionJob;
 use App\Jobs\Mission\NotifyWhatsAppGroupJob;
 use App\Jobs\Mission\PostponeJob;
@@ -28,11 +29,13 @@ use App\Jobs\Mission\RejectJob;
 use App\Jobs\Mission\RequestSchoolFeedbackJob;
 use App\Jobs\Mission\UpdateJob;
 use App\Jobs\Mission\UploadFilesToDriveJob;
+use App\Jobs\ReportSummary\CreateJob as CreateReportSummaryJob;
 use App\Models\Mission;
 use App\Models\User;
 use App\Services\MissionCompletionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Spatie\LaravelPdf\PdfBuilder;
 use Spatie\QueryBuilder\QueryBuilder;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -203,7 +206,12 @@ class MissionController extends Controller
         $mission = Mission::query()->where('ulid', $ulid)->firstOrFail();
         $this->authorize('update', $mission);
 
-        GenerateExecutiveSummaryJob::dispatch($mission);
+        CreateReportSummaryJob::dispatchSync([
+            'summarizable_type' => PRFMorphType::MISSION->value,
+            'summarizable_ulid' => $mission->ulid,
+            'kind' => PRFReportSummaryKind::MISSION_EXECUTIVE->value,
+            'requested_by' => $request->user()?->id,
+        ]);
 
         return response()->json([
             'message' => 'Executive summary generation queued',

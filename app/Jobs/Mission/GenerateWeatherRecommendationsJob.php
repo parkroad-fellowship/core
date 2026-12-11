@@ -2,25 +2,28 @@
 
 namespace App\Jobs\Mission;
 
-use App\AI\AIPrompt;
+use App\AI\Prompts\WeatherRecommendationsPrompt;
 use App\Contracts\Services\AIServiceInterface;
 use App\Enums\PRFMorphType;
 use App\Jobs\Middleware\SkipWhenIntegrationMissing;
 use App\Models\Mission;
 use App\Models\WeatherForecast;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\Attributes\MaxExceptions;
 use Illuminate\Queue\Attributes\Queue;
 use Illuminate\Queue\Attributes\Tries;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Log;
 
 #[Queue('long')]
-#[Tries(3)]
+// Releases while AI is paused count as attempts; only thrown errors are capped at 3.
+#[Tries(30)]
+#[MaxExceptions(3)]
 class GenerateWeatherRecommendationsJob implements ShouldQueue
 {
     use Queueable;
-
-    private AIServiceInterface $ai;
 
     /**
      * @return array<int, object>
@@ -36,8 +39,6 @@ class GenerateWeatherRecommendationsJob implements ShouldQueue
 
     public function handle(AIServiceInterface $ai): void
     {
-        $this->ai = $ai;
-
         $mission = $this->mission;
 
         $forecasts = WeatherForecast::query()->where([
@@ -51,112 +52,38 @@ class GenerateWeatherRecommendationsJob implements ShouldQueue
             return;
         }
 
-        /**
-         * 1. DAILY RECOMMENDATION PROMPT
-         * Following PTCF Guidelines and Mission Policy Section H
-         */
-        $systemPrompt = <<<'EOT'
-            **PERSONA:**
-            You are the Senior Mission Logistics Coordinator and Spiritual Advisor for Parkroad Fellowship (PRF). You specialize in preparing interdenominational lay teams for high school gospel missions, balancing practical safety with spiritual intentionality.
+        $daily = $ai->structured(WeatherRecommendationsPrompt::daily($mission, $forecasts));
+        $days = is_array($daily['days'] ?? null) ? $daily['days'] : [];
 
-            **CONTEXT & POLICY ALIGNMENT:**
-            PRF is a lay ministry that uses "marketplace acquired skills" to instruct youth on "holistic living, values, and career choices." According to our Mission Policy (Section H):
-            - All attire must be clean, modest, and practical.
-            - "Shoulders and knees must be covered" at all times.
-            - Men: T-shirts/shirts, long pants, and closed-toe shoes.
-            - Women: Dresses/skirts (below the knee), blouses (covering shoulders), and closed-toe shoes or dress sandals.
-            - Practicality: Layering is required for varying weather; rain gear is mandatory if precipitation is forecasted.
+        // Save the daily recommendations
+        collect($days)->each(function ($recommendation) use ($forecasts) {
+            if (!is_array($recommendation) || !is_string($recommendation['date'] ?? null)) {
+                return;
+            }
 
-            **TASK:**
-            Analyze the provided JSON weather data and generate dressing and activity recommendations for each day.
-
-            **OUTPUT FORMAT (Strict JSON):**
-            Return a JSON object with a "recommendations" key containing an array of objects:
-            * `date`: (YYYY-MM-DD)
-            * `weather_description`: (e.g., "Partly Cloudy")
-            * `temperature_range`: (e.g., "14°C to 26°C")
-            * `precipitation_probability`: (e.g., "High (70%)")
-            * `dressing`: (Array of strings. Include a justification in parentheses referencing Section H and the weather).
-            * `activities`: (Array of strings. Focus on "gospel-related opportunities" and "marketplace skills").
-
-            **REQUIREMENT:** Every recommendation MUST include a justification in parentheses.
-            EOT;
-
-        $forecastEntries = collect([]);
-        foreach ($forecasts as $forecast) {
-            $forecastEntries->push(json_encode([
-                'entity' => 'weather-forecast',
-                'forecast_date' => $forecast->forecast_date,
-                'weather_code_description' => $forecast->weather_code_description,
-                'precipitation_probability' => $forecast->precipitation_probability,
-                'temperature' => $forecast->temperature,
-                'uv' => $forecast->uv,
-                'wind' => $forecast->wind,
-                'humidity' => $forecast->humidity,
-            ]));
-        }
-
-        $userPrompt = '{"weather_forecasts": [' . $forecastEntries->join(',') . ']}';
-
-        $dailyResults = $this->runPrompt(systemPrompt: $systemPrompt, userPrompt: $userPrompt);
-
-        // Save daily recommendations
-        collect($dailyResults['recommendations'])->each(function ($recommendation) {
-            WeatherForecast::query()
-                ->where([
-                    'weather_forecastable_id' => $this->mission->id,
-                    'weather_forecastable_type' => PRFMorphType::MISSION,
-                ])
-                ->whereDate('forecast_date', $recommendation['date'])
-                ->get()
+            // Matched here, not in SQL: the model's date may not be a date at all.
+            $forecasts
+                ->filter(fn(WeatherForecast $forecast): bool => self::isOn($forecast, $recommendation['date']))
                 ->each(fn(WeatherForecast $forecast) => $forecast->update([
-                    'dressing_recommendations' => collect($recommendation['dressing'])->join("\n"),
-                    'activity_recommendations' => collect($recommendation['activities'])->join("\n"),
+                    'dressing_recommendations' => collect(Arr::wrap($recommendation['dressing'] ?? []))->join("\n"),
+                    'activity_recommendations' => collect(Arr::wrap($recommendation['activities'] ?? []))->join("\n"),
                     'weather_recommendations' => $recommendation,
                 ]));
         });
 
-        /**
-         * 2. MISSION SUMMARY PROMPT
-         * Summarizes all days into a single executive logistics overview
-         */
-        $summarySystemPrompt = <<<'EOT'
-            **PERSONA:** You are the Senior Mission Logistics Coordinator for Parkroad Fellowship.
+        $overview = $ai->structured(WeatherRecommendationsPrompt::overview($days));
 
-            **TASK:**
-            Summarize the daily weather recommendations into a single mission-level overview for the Mission Leader.
-
-            **REQUIREMENTS:**
-            - Consolidate dressing advice into a "Mission-Ready" standard based on Section H.
-            - Highlight the primary weather risk (e.g., extreme heat or heavy rain).
-            - Suggest a high-level gospel outreach strategy that fits the overall climate.
-
-            **FORMAT:**
-            Return a JSON object with a "recommendations" key containing an array with a single summary object:
-            * `temperature_range`: (Overall range)
-            * `precipitation_probability`: (Highest risk noted)
-            * `dressing`: (Consolidated array focusing on layering and modesty)
-            * `activities`: (High-level activity strategy)
-            EOT;
-
-        $summaryResults = $this->runPrompt(
-            systemPrompt: $summarySystemPrompt,
-            userPrompt: json_encode($dailyResults['recommendations']),
-        );
-
-        // Update the main Mission record with the summary
         $mission->update([
-            'dressing_recommendations' => collect($summaryResults['recommendations'][0]['dressing'])->join("\n"),
-            'activity_recommendations' => collect($summaryResults['recommendations'][0]['activities'])->join("\n"),
-            'weather_recommendations' => $summaryResults['recommendations'][0],
+            'dressing_recommendations' => collect(Arr::wrap($overview['dressing'] ?? []))->join("\n"),
+            'activity_recommendations' => collect(Arr::wrap($overview['activities'] ?? []))->join("\n"),
+            'weather_recommendations' => $overview,
         ]);
     }
 
-    /**
-     * @return array<array-key, mixed>
-     */
-    private function runPrompt(string $systemPrompt, string $userPrompt): array
+    private static function isOn(WeatherForecast $forecast, string $date): bool
     {
-        return $this->ai->structured(new AIPrompt($systemPrompt, $userPrompt, feature: 'weather_recommendations'));
+        $day = $forecast->getAttribute('forecast_date');
+
+        return $day instanceof CarbonInterface && $day->toDateString() === $date;
     }
 }

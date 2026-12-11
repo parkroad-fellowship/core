@@ -11,5 +11,7 @@ return [
     'endpoint' => null,
     'model' => null,
     'api_key' => null,
+    // PRF's own Foundry account. Only its "public access is disabled" refusal means AI is paused.
+    'platform_endpoint' => 'https://prf-core-foundry.services.ai.azure.com',
     'max_output_tokens' => 16384,
 ];
