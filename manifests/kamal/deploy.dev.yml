@@ -52,6 +52,7 @@ drain_timeout: 30
 #
 env:
   clear:
+    AZURE_SPEECH_REGION: westeurope
     APP_NAME: "[DEV] Mission Control"
     APP_ENV: development
     APP_DEBUG: false

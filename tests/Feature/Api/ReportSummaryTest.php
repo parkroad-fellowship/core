@@ -7,8 +7,11 @@ use App\Jobs\ReportSummary\GenerateJob;
 use App\Models\FinancialReport;
 use App\Models\Mission;
 use App\Models\ReportSummary;
+use App\Models\Transcript;
+use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 
 beforeEach(function () {
     Http::preventStrayRequests();
@@ -81,6 +84,18 @@ describe('store', function () {
 
         expect(ReportSummary::query()->sole()->requested_by)->not->toBeNull();
         Queue::assertPushed(GenerateJob::class, 1);
+    });
+
+    it('creates a pending summary for a transcript', function () {
+        Storage::fake(config()->string('media-library.disk_name'));
+        new RolesAndPermissionsSeeder()->run();
+        $transcript = Transcript::factory()->succeeded()->create();
+
+        actingAsTenantUser()->postJson(route('api.report-summaries.store'), [
+            'summarizable_type' => 'transcript',
+            'summarizable_ulid' => $transcript->ulid,
+            'kind' => PRFReportSummaryKind::TRANSCRIPT->value,
+        ])->assertCreated();
     });
 
     it('validates input', function (array $overrides, string $field) {

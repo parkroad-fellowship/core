@@ -307,6 +307,9 @@ class PRFEvent extends Model implements HasMedia, HasQueryBuilderCapabilities, H
         return $this->morphOne(related: AccountingEvent::class, name: 'accounting_eventable');
     }
 
+    /**
+     * @return MorphMany<Transcript, $this>
+     */
     public function transcripts(): MorphMany
     {
         return $this->morphMany(related: Transcript::class, name: 'transcriptable');

@@ -4,6 +4,8 @@ use App\Contracts\Services\MapsServiceInterface;
 use App\Contracts\Services\NLPServiceInterface;
 use App\Contracts\Services\SpeechToTextServiceInterface;
 use App\Contracts\Services\WeatherServiceInterface;
+use App\Exceptions\AIUnavailableException;
+use App\Exceptions\SpeechRequestException;
 use App\Jobs\NLP\EmbedContentJob;
 use App\Services\Maps\GoogleMapsService;
 use App\Services\NLP\DefaultNLPService;
@@ -87,6 +89,25 @@ it('computes a route via Google Maps', function () {
     expect($result['routes'][0]['localizedValues']['distance']['text'])->toBe('10 km');
 });
 
+dataset('speech calls', [
+    'submit' => [fn(AzureSpeechService $stt) => $stt->transcribe(['https://example.com/audio.wav'], 'Test Audio')],
+    'status' => [
+        fn(AzureSpeechService $stt) => $stt->getTranscriptionStatus(
+            'https://test-region.api.cognitive.microsoft.com/transcriptions/123',
+        ),
+    ],
+    'files' => [
+        fn(AzureSpeechService $stt) => $stt->getTranscriptionFiles(
+            'https://test-region.api.cognitive.microsoft.com/transcriptions/123/files',
+        ),
+    ],
+    'delete' => [
+        fn(AzureSpeechService $stt) => $stt->deleteTranscription(
+            'https://test-region.api.cognitive.microsoft.com/transcriptions/123',
+        ),
+    ],
+]);
+
 describe('Azure speech', function () {
     it('submits a transcription', function () {
         Http::fake(['test-region.api.cognitive.microsoft.com/*' => Http::response([
@@ -111,18 +132,59 @@ describe('Azure speech', function () {
         expect($result['status'])->toBe('Succeeded');
     });
 
-    it('returns empty results when Azure fails', function () {
-        Http::fake(['test-region.api.cognitive.microsoft.com/*' => Http::response([], 500)]);
+    it('submits with Kenyan locales, language identification and speaker separation', function () {
+        Http::fake(['test-region.api.cognitive.microsoft.com/*' => Http::response(['self' => 'x'], 201)]);
 
-        $stt = new AzureSpeechService();
+        new AzureSpeechService()->transcribe(['https://example.com/audio.wav'], 'Test Audio');
 
-        expect($stt->transcribe(['https://example.com/audio.wav'], 'Test Audio'))
-            ->toBe([])
-            ->and($stt->getTranscriptionStatus('https://test-region.api.cognitive.microsoft.com/transcriptions/123'))
-            ->toBe(['status' => 'failed'])
-            ->and($stt->getTranscriptionFiles(
-                'https://test-region.api.cognitive.microsoft.com/transcriptions/123/files',
-            ))
-            ->toBe([]);
+        Http::assertSent(
+            fn($request) => (
+                $request['locale'] === 'en-KE'
+                && $request['properties']['languageIdentification']['candidateLocales'] === [
+                    'en-KE',
+                    'sw-KE',
+                    'en-US',
+                    'en-GB',
+                ]
+                && $request['properties']['diarizationEnabled'] === true
+                && $request['properties']['diarization']['speakers'] === ['minCount' => 1, 'maxCount' => 6]
+                && $request['properties']['wordLevelTimestampsEnabled'] === false
+                && $request['properties']['timeToLive'] === 'PT720H'
+            ),
+        );
+    });
+
+    it('throws when Azure refuses a request', function (Closure $call) {
+        Http::fake(['test-region.api.cognitive.microsoft.com/*' => Http::response(['error' => [
+            'code' => 'InternalServerError',
+            'message' => 'Boom',
+        ]], 500)]);
+
+        expect(fn() => $call(new AzureSpeechService()))
+            ->toThrow(SpeechRequestException::class, 'status 500 (InternalServerError)');
+    })->with('speech calls');
+
+    it('reports a paused Speech resource as AI unavailable', function (Closure $call) {
+        Http::fake(['test-region.api.cognitive.microsoft.com/*' => Http::response(['error' => [
+            'code' => 'Forbidden',
+            'message' => 'Public access is disabled. Please configure private endpoint.',
+        ]], 403)]);
+
+        expect(fn() => $call(new AzureSpeechService()))->toThrow(AIUnavailableException::class);
+    })->with('speech calls');
+
+    it('deletes a finished transcription', function () {
+        Http::fake(['test-region.api.cognitive.microsoft.com/*' => Http::response(status: 204)]);
+
+        new AzureSpeechService()->deleteTranscription(
+            'https://test-region.api.cognitive.microsoft.com/transcriptions/123',
+        );
+
+        Http::assertSent(
+            fn($request) => (
+                $request->method() === 'DELETE'
+                && $request->url() === 'https://test-region.api.cognitive.microsoft.com/transcriptions/123'
+            ),
+        );
     });
 });

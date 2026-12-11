@@ -304,10 +304,10 @@ resource "azurerm_storage_container" "blob_container" {
 # Speech to Text Services
 resource "azurerm_cognitive_account" "speech_service" {
   name                = "prf-core-speech-service"
-  location            = azurerm_resource_group.rg.location
+  location            = "westeurope" # batch transcription is $0.18/h here; South Africa North bills it at the $1.00 standard rate
   resource_group_name = azurerm_resource_group.rg.name
   kind                = "SpeechServices"
-  sku_name            = "S0" # Standard tier, adjust based on your needs
+  sku_name            = "S0" # Standard: no fixed fee, billed per audio hour
 
   tags = {
     environment = "production"
@@ -546,6 +546,11 @@ resource "azurerm_role_assignment" "cost_guard" {
   scope                = each.value
   role_definition_name = "Cognitive Services Contributor"
   principal_id         = azurerm_automation_account.cost_guard[0].identity[0].principal_id
+
+  # A replaced account keeps its resource ID, so the assignment would otherwise not be re-created.
+  lifecycle {
+    replace_triggered_by = [azurerm_cognitive_account.speech_service]
+  }
 }
 
 resource "azurerm_automation_runbook" "foundry_cost_guard" {

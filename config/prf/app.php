@@ -35,7 +35,9 @@ return [
     ],
     'azure_speech' => [
         'subscription_key' => env('AZURE_SPEECH_SUBSCRIPTION_KEY'),
-        'region' => env('AZURE_SPEECH_REGION', 'southafricanorth'),
+        'region' => env('AZURE_SPEECH_REGION', 'westeurope'),
+        // Languages batch transcription chooses between, for each recording.
+        'candidate_locales' => ['en-KE', 'sw-KE', 'en-US', 'en-GB'],
     ],
     'africas_talking' => [
         'callback_url' => '',

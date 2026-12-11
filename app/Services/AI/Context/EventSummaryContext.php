@@ -2,10 +2,12 @@
 
 namespace App\Services\AI\Context;
 
+use App\Enums\PRFTranscriptionStatus;
 use App\Models\EventSpeaker;
 use App\Models\PRFEvent;
 use App\Models\PRFEventHandler;
 use App\Models\PRFEventParticipant;
+use App\Models\Transcript;
 use Carbon\CarbonInterface;
 
 /**
@@ -58,7 +60,18 @@ class EventSummaryContext
                 ])
                 ->values()
                 ->all(),
-            'recordings' => $event->getMedia(PRFEvent::EVENT_RECORDINGS)->pluck('name')->all(),
+            // One per transcript: the collection also holds the originals the audio was converted from.
+            'recordings' => $event
+                ->transcripts()
+                ->where('status', PRFTranscriptionStatus::SUCCEEDED)
+                ->with(['media', 'latestCompletedSummary'])
+                ->orderBy('id')
+                ->get()
+                ->map(fn(Transcript $transcript): array => [
+                    'title' => (string) $transcript->media?->name,
+                    'summary' => $transcript->latestCompletedSummary?->content,
+                ])
+                ->all(),
         ];
     }
 

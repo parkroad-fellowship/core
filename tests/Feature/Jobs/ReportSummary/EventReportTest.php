@@ -12,10 +12,12 @@ use App\Models\Member;
 use App\Models\PRFEvent;
 use App\Models\ReportSummary;
 use App\Models\Speaker;
+use App\Models\Transcript;
 use App\Services\AI\Context\EventSummaryContext;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 
 function eventEnding(string $date): PRFEvent
@@ -102,4 +104,26 @@ it('queues an event report from the event page', function () {
 
     expect(ReportSummary::query()->sole()->requested_by)->not->toBeNull();
     Queue::assertPushed(GenerateJob::class, 1);
+});
+
+it("gives the event report its recordings' summaries", function () {
+    new RolesAndPermissionsSeeder()->run();
+    Storage::fake(config()->string('media-library.disk_name'));
+    $event = eventEnding('2026-12-09');
+    $transcript = Transcript::factory()->forEvent($event)->succeeded()->create();
+    Transcript::factory()->forEvent($event)->create();
+    ReportSummary::factory()->create([
+        'summarizable_type' => PRFMorphType::TRANSCRIPT->value,
+        'summarizable_id' => $transcript->id,
+        'kind' => PRFReportSummaryKind::TRANSCRIPT,
+        'status' => PRFProcessingStatus::COMPLETED,
+        'content' => 'They taught on purity.',
+    ]);
+
+    $context = EventSummaryContext::for($event);
+
+    expect($context['recordings'])->toBe([[
+        'title' => $transcript->media?->name,
+        'summary' => 'They taught on purity.',
+    ]]);
 });

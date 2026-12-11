@@ -30,7 +30,7 @@ trait RunsForEachTenant
 
         Tenant::query()
             ->lazyById()
-            ->filter(fn(Tenant $tenant): bool => !$activeOnly || $tenant->is_active !== false)
+            ->filter(fn(Tenant $tenant): bool => !$activeOnly || $tenant->getAttribute('is_active') !== false)
             ->each(function (Tenant $tenant) use ($callback): void {
                 try {
                     tenancy()->initialize($tenant);

@@ -24,6 +24,10 @@ it('resolves new morph types for transcript owners', function () {
         ->toBe('Mission Question');
 });
 
+it('resolves the transcript morph type', function () {
+    expect(PRFMorphType::TRANSCRIPT->getModel())->toBe(Transcript::class);
+});
+
 it('defines transcript polymorphic relations across supported models', function () {
     $transcript = new Transcript();
     $missionSession = new MissionSession();

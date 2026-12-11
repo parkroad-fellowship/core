@@ -13,6 +13,7 @@ use App\Models\PRFEvent;
 use App\Models\ReportSummary;
 use App\Models\School;
 use App\Models\Student;
+use App\Models\Transcript;
 use Deprecated;
 
 enum PRFMorphType: int
@@ -38,6 +39,8 @@ enum PRFMorphType: int
 
     case FINANCIAL_REPORT = 11;
 
+    case TRANSCRIPT = 12;
+
     public static function fromValue(int $value): self
     {
         return self::from($value);
@@ -57,6 +60,7 @@ enum PRFMorphType: int
             self::MISSION_QUESTION => MissionQuestion::class,
             self::REPORT_SUMMARY => ReportSummary::class,
             self::FINANCIAL_REPORT => FinancialReport::class,
+            self::TRANSCRIPT => Transcript::class,
         };
     }
 
@@ -74,6 +78,7 @@ enum PRFMorphType: int
             self::MISSION_QUESTION => 'Mission Question',
             self::REPORT_SUMMARY => 'Report Summary',
             self::FINANCIAL_REPORT => 'Financial Report',
+            self::TRANSCRIPT => 'Transcript',
         };
     }
 }

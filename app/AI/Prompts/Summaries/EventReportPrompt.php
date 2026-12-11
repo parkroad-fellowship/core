@@ -28,7 +28,7 @@ class EventReportPrompt
             **RULES:**
             - Never invent numbers, names or outcomes. Say plainly when the data does not cover something.
             - `attended: null` means attendance was not recorded: report registrations, not turnout.
-            - `recordings` are titles only; do not describe what was said in them.
+            - `recordings[].summary` is a summary of what was said; use it in Ministry and Teaching; a null summary means it was not transcribed.
             - Each `body` is Markdown without `#` or `##` headings or ``` fences.
             EOT;
 
@@ -38,7 +38,7 @@ class EventReportPrompt
             feature: 'event_report',
             timeout: 480,
             schema: fn(JsonSchema $schema): array => SummarySections::schema($schema),
-            version: 'event-report@1',
+            version: 'event-report@2',
         );
     }
 }

@@ -2,24 +2,37 @@
 
 namespace App\Jobs\Transcript;
 
-use App\Contracts\Services\SpeechToTextServiceInterface;
+use App\Contracts\Services\AudioConverterInterface;
 use App\Enums\PRFMorphType;
 use App\Enums\PRFTranscriptionStatus;
+use App\Jobs\Middleware\SkipWhenIntegrationMissing;
 use App\Models\MissionQuestion;
 use App\Models\MissionSession;
 use App\Models\PRFEvent;
 use App\Models\Transcript;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\Attributes\Backoff;
+use Illuminate\Queue\Attributes\MaxExceptions;
 use Illuminate\Queue\Attributes\Queue;
+use Illuminate\Queue\Attributes\Timeout;
 use Illuminate\Queue\Attributes\Tries;
-use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Spatie\MediaLibrary\MediaCollections\Models\Media;
+use Throwable;
 
+/**
+ * Converts an uploaded recording to the audio speech recognition expects, then queues it.
+ */
 #[Queue('long')]
-#[Tries(3)]
+#[Tries(30)]
+#[MaxExceptions(3)]
+#[Backoff([30, 120, 300])]
+#[Timeout(540)]
 class ProcessAudioTranscriptJob implements ShouldQueue
 {
     use Queueable;
@@ -29,103 +42,77 @@ class ProcessAudioTranscriptJob implements ShouldQueue
         public MissionSession|MissionQuestion|PRFEvent $transcriptable,
     ) {}
 
-    public function handle(SpeechToTextServiceInterface $stt): void
+    /**
+     * @return array<int, object>
+     */
+    public function middleware(): array
     {
-        $media = $this->media;
+        return [new SkipWhenIntegrationMissing()];
+    }
+
+    public function handle(AudioConverterInterface $converter): void
+    {
+        if (!Str::of((string) $this->media->mime_type)->contains('audio')) {
+            return;
+        }
+
         $transcriptable = $this->transcriptable;
-
-        if (!Str::of($media->mime_type)->contains('audio')) {
-            return;
-        }
-
-        if (!file_exists(storage_path('app/temp'))) {
-            mkdir(storage_path('app/temp'), 0755, true);
-        }
-
-        $tempOriginalFile = storage_path('app/temp/' . basename($media->file_name));
-        $processedPath = storage_path('app/temp/processed_' . basename($media->file_name) . '.wav');
-
-        Log::info('Downloading audio file to: ' . $tempOriginalFile);
-
-        $this->downloadFile(url: $media->getUrl(), path: $tempOriginalFile);
-
-        $command = "ffmpeg -i \"{$tempOriginalFile}\" -ar 16000 -ac 1 \"{$processedPath}\"";
-        exec($command, $output, $returnCode);
-
-        if ($returnCode !== 0) {
-            Log::error('Failed to process audio file');
-
-            return;
-        }
-
-        Log::info('Audio file processed successfully');
-        Log::info('Adding processed audio file', [
-            'processed_path' => $processedPath,
-            'transcriptable_model' => $transcriptable::class,
-            'transcriptable_ulid' => $transcriptable->ulid,
-        ]);
-
-        set_time_limit(0);
-        $media = $transcriptable
-            ->addMedia($processedPath)
-            ->toMediaCollection($this->resolveTargetCollection($transcriptable));
-        set_time_limit(30);
-
-        $responseBody = $stt->transcribe(
-            contentUrls: [$media->getUrl()],
-            displayName: "{$this->resolveTranscriptableName($transcriptable)} Audio: {$transcriptable->ulid}",
-        );
-
-        if (empty($responseBody)) {
-            return;
-        }
+        $audio = $this->convert($converter);
 
         $transcript = Transcript::create([
             'mission_session_id' => $transcriptable instanceof MissionSession ? $transcriptable->id : null,
             'transcriptable_id' => $transcriptable->id,
-            'transcriptable_type' => $this->resolveMorphType($transcriptable),
-            'media_id' => $media->id,
-            'transcription_status_url' => $responseBody['self'],
-            'status' => PRFTranscriptionStatus::fromValue($responseBody['status']),
-            'transcription_request_meta' => $responseBody,
+            'transcriptable_type' => match (true) {
+                $transcriptable instanceof MissionSession => PRFMorphType::MISSION_SESSION,
+                $transcriptable instanceof MissionQuestion => PRFMorphType::MISSION_QUESTION,
+                default => PRFMorphType::EVENT,
+            },
+            'media_id' => $audio->id,
+            'status' => PRFTranscriptionStatus::NOT_STARTED,
         ]);
 
-        PollTranscriptStatusJob::dispatch($transcript)->delay(now()->addMinutes(2));
+        SubmitTranscriptionJob::dispatch($transcript);
     }
 
-    private function resolveMorphType(MissionSession|MissionQuestion|PRFEvent $transcriptable): PRFMorphType
+    public function failed(Throwable $exception): void
     {
-        return match ($transcriptable::class) {
-            MissionSession::class => PRFMorphType::MISSION_SESSION,
-            MissionQuestion::class => PRFMorphType::MISSION_QUESTION,
-            PRFEvent::class => PRFMorphType::EVENT,
-        };
+        Log::error('Audio conversion failed', [
+            'media' => $this->media->id,
+            'transcriptable' => $this->transcriptable->ulid,
+            'error' => $exception->getMessage(),
+        ]);
     }
 
-    private function resolveTranscriptableName(MissionSession|MissionQuestion|PRFEvent $transcriptable): string
+    /**
+     * Two uploads often share a file name, so each run works in its own directory.
+     */
+    private function convert(AudioConverterInterface $converter): Media
     {
-        return match ($transcriptable::class) {
-            MissionSession::class => 'Mission Session',
-            MissionQuestion::class => 'Mission Question',
-            PRFEvent::class => 'Event',
-        };
-    }
+        $directory = storage_path('app/temp/' . Str::ulid());
+        File::ensureDirectoryExists($directory);
 
-    private function resolveTargetCollection(MissionSession|MissionQuestion|PRFEvent $transcriptable): string
-    {
-        return match ($transcriptable::class) {
-            MissionSession::class => MissionSession::SESSION_AUDIOS,
-            MissionQuestion::class => MissionQuestion::QUESTION_ANSWERS,
-            PRFEvent::class => PRFEvent::EVENT_RECORDINGS,
-        };
-    }
+        try {
+            $name = pathinfo($this->media->file_name, PATHINFO_FILENAME);
+            $source = "{$directory}/source." . pathinfo($this->media->file_name, PATHINFO_EXTENSION);
+            $target = "{$directory}/processed_{$name}.wav";
 
-    private function downloadFile(string $url, string $path): void
-    {
-        $response = Http::timeout(60)->connectTimeout(10)->withOptions(['sink' => $path])->get($url);
+            $stream = Storage::disk($this->media->disk)->readStream($this->media->getPathRelativeToRoot());
 
-        if (!$response->successful()) {
-            throw new \RuntimeException("Failed to download file from: {$url}");
+            if ($stream === null || file_put_contents($source, $stream) === false) {
+                throw new RuntimeException("Could not read the recording of media {$this->media->id}.");
+            }
+
+            $converter->toSpeechWav($source, $target);
+
+            return $this->transcriptable
+                ->addMedia($target)
+                ->toMediaCollection(match (true) {
+                    $this->transcriptable instanceof MissionSession => MissionSession::SESSION_AUDIOS,
+                    $this->transcriptable instanceof MissionQuestion => MissionQuestion::QUESTION_ANSWERS,
+                    default => PRFEvent::EVENT_RECORDINGS,
+                });
+        } finally {
+            File::deleteDirectory($directory);
         }
     }
 }
