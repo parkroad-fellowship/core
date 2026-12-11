@@ -55,7 +55,6 @@ drain_timeout: 30
 #
 env:
   clear:
-    AZURE_SPEECH_REGION: westeurope
     APP_NAME: Parkroad Fellowship
     APP_ENV: production
     APP_DEBUG: false

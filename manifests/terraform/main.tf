@@ -304,7 +304,7 @@ resource "azurerm_storage_container" "blob_container" {
 # Speech to Text Services
 resource "azurerm_cognitive_account" "speech_service" {
   name                = "prf-core-speech-service"
-  location            = "westeurope" # batch transcription is $0.18/h here; South Africa North bills it at the $1.00 standard rate
+  location            = azurerm_resource_group.rg.location
   resource_group_name = azurerm_resource_group.rg.name
   kind                = "SpeechServices"
   sku_name            = "S0" # Standard: no fixed fee, billed per audio hour
