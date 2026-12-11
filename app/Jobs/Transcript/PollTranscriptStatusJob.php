@@ -5,6 +5,7 @@ namespace App\Jobs\Transcript;
 use App\Contracts\Services\SpeechToTextServiceInterface;
 use App\Enums\PRFTranscriptionStatus;
 use App\Jobs\Middleware\SkipWhenIntegrationMissing;
+use App\Jobs\Transcript\Concerns\StoresTranscriptText;
 use App\Models\Transcript;
 use App\Services\SpeechToText\SpeechTranscriptParser;
 use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
@@ -19,7 +20,6 @@ use Illuminate\Queue\Attributes\UniqueFor;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
-use Spatie\MediaLibrary\HasMedia;
 use Throwable;
 
 /**
@@ -36,6 +36,7 @@ use Throwable;
 class PollTranscriptStatusJob implements ShouldQueue, ShouldBeUniqueUntilProcessing
 {
     use Queueable;
+    use StoresTranscriptText;
 
     private const MAX_WAIT_HOURS = 6;
 
@@ -135,7 +136,7 @@ class PollTranscriptStatusJob implements ShouldQueue, ShouldBeUniqueUntilProcess
 
         // The status changes together with the content, so listeners see the whole transcript.
         $this->transcript->update([
-            'text_media_id' => $this->storeTextFile($speech->text),
+            'text_media_id' => $this->storeTextFile($this->transcript, $speech->text),
             'transcription_content' => $speech->text,
             'transcription_content_url' => null,
             'phrases' => $speech->phrases,
@@ -157,30 +158,5 @@ class PollTranscriptStatusJob implements ShouldQueue, ShouldBeUniqueUntilProcess
                 'error' => $exception->getMessage(),
             ]);
         }
-    }
-
-    private function storeTextFile(string $text): ?int
-    {
-        $owner = $this->transcript->transcriptable;
-
-        if (!$owner instanceof HasMedia) {
-            return null;
-        }
-
-        $fileName = "{$this->transcript->ulid}.txt";
-
-        // A retried run must not leave a second copy behind.
-        $owner
-            ->media()
-            ->where('collection_name', Transcript::TRANSCRIPT_TEXT)
-            ->where('file_name', $fileName)
-            ->get()
-            ->each(fn($media) => $media->delete());
-
-        return $owner
-            ->addMediaFromString($text)
-            ->usingFileName($fileName)
-            ->toMediaCollection(Transcript::TRANSCRIPT_TEXT)
-            ->id;
     }
 }
