@@ -10,6 +10,14 @@ class SpeechTranscriptParser
 {
     private const TICKS_PER_SECOND = 10_000_000;
 
+    /** A pause this long starts a new paragraph, once there is enough text for one. */
+    private const PAUSE_SECONDS = 2.0;
+
+    private const MINIMUM_PARAGRAPH = 200;
+
+    /** Someone who never pauses still gets paragraphs. */
+    private const MAXIMUM_PARAGRAPH = 700;
+
     /**
      * @param  array<array-key, mixed>  $result
      */
@@ -69,26 +77,43 @@ class SpeechTranscriptParser
     }
 
     /**
-     * One paragraph per turn. A phrase with no speaker continues the current turn.
+     * A labelled paragraph for each turn, with long turns split further. A phrase with no speaker
+     * continues the current turn.
      *
      * @param  list<array{speaker: ?int, offset: float, duration: float, locale: ?string, text: string}>  $phrases
      */
     private function text(array $phrases): string
     {
         $paragraphs = [];
+        $paragraph = '';
         $current = null;
+        $spokenUntil = 0.0;
 
         foreach ($phrases as $phrase) {
             $speaker = $phrase['speaker'];
+            $newTurn = $speaker !== null && $speaker !== $current;
+            $length = mb_strlen($paragraph);
+            $full =
+                $length >= self::MAXIMUM_PARAGRAPH
+                || $length >= self::MINIMUM_PARAGRAPH && ($phrase['offset'] - $spokenUntil) >= self::PAUSE_SECONDS;
+            $spokenUntil = $phrase['offset'] + $phrase['duration'];
 
-            if ($paragraphs !== [] && ($speaker === null || $speaker === $current)) {
-                $paragraphs[array_key_last($paragraphs)] .= " {$phrase['text']}";
+            if ($paragraph !== '' && !$newTurn && !$full) {
+                $paragraph .= " {$phrase['text']}";
 
                 continue;
             }
 
-            $current = $speaker;
-            $paragraphs[] = $speaker === null ? $phrase['text'] : "Speaker {$speaker}: {$phrase['text']}";
+            if ($paragraph !== '') {
+                $paragraphs[] = $paragraph;
+            }
+
+            $paragraph = $newTurn ? "Speaker {$speaker}: {$phrase['text']}" : $phrase['text'];
+            $current = $speaker ?? $current;
+        }
+
+        if ($paragraph !== '') {
+            $paragraphs[] = $paragraph;
         }
 
         return implode("\n\n", $paragraphs);

@@ -67,3 +67,47 @@ it('treats a result with no phrases as empty', function () {
 
     expect($transcript->isEmpty())->toBeTrue()->and($transcript->text)->toBe('');
 });
+
+/**
+ * One speaker's phrases of $length characters each, $pause seconds apart, as Azure reports them.
+ */
+function speechFromOneSpeaker(int $count, int $length, float $pause): SpeechTranscript
+{
+    $phrases = [];
+
+    for ($index = 0; $index < $count; $index++) {
+        $phrases[] = [
+            'speaker' => 1,
+            'offsetInTicks' => (int) ($index * (5 + $pause) * 10_000_000),
+            'durationInTicks' => 5 * 10_000_000,
+            'nBest' => [['display' => str_repeat(chr(ord('a') + $index), $length - 1) . '.']],
+        ];
+    }
+
+    return new SpeechTranscriptParser()->parse(['recognizedPhrases' => $phrases]);
+}
+
+it('starts a new paragraph at a pause in a long turn', function () {
+    $paragraphs = explode("\n\n", speechFromOneSpeaker(count: 2, length: 250, pause: 3)->text);
+
+    expect($paragraphs)
+        ->toHaveCount(2)
+        ->and($paragraphs[0])
+        ->toStartWith('Speaker 1: a')
+        // The same speaker carries on, so there is no second label.
+        ->and($paragraphs[1])
+        ->toStartWith('b');
+});
+
+it('keeps a short turn together across a pause', function () {
+    expect(speechFromOneSpeaker(count: 3, length: 40, pause: 3)->text)->not->toContain("\n");
+});
+
+it('breaks up a long turn that has no pauses', function () {
+    $paragraphs = explode("\n\n", speechFromOneSpeaker(count: 20, length: 100, pause: 0.2)->text);
+
+    expect(count($paragraphs))
+        ->toBeGreaterThan(1)
+        ->and(max(array_map(strlen(...), $paragraphs)))
+        ->toBeLessThanOrEqual(820);
+});
