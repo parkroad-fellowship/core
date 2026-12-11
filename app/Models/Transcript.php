@@ -39,6 +39,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property PRFTranscriptionStatus $status
  * @property string|null $transcription_status_url
  * @property string|null $transcription_content
+ * @property list<array{speaker: ?int, offset: float, duration: float, locale: ?string, text: string}>|null $phrases
  * @property string|null $locale
  * @property int|null $duration_seconds
  * @property int|null $speaker_count

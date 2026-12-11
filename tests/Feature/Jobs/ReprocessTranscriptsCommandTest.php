@@ -82,20 +82,22 @@ function unbrokenTranscript(): Transcript
     $first = str_repeat('a', 249) . '.';
     $second = str_repeat('b', 249) . '.';
 
-    return Transcript::factory()->succeeded()->create([
-        'transcription_content' => "Speaker 1: {$first} {$second}",
-        'phrases' => [
-            ['speaker' => 1, 'offset' => 0, 'duration' => 5, 'locale' => 'en-KE', 'text' => $first],
-            ['speaker' => 1, 'offset' => 8, 'duration' => 5, 'locale' => 'en-KE', 'text' => $second],
-        ],
-    ]);
+    return Transcript::factory()
+        ->succeeded()
+        ->create([
+            'transcription_content' => "Speaker 1: {$first} {$second}",
+            'phrases' => [
+                ['speaker' => 1, 'offset' => 0, 'duration' => 5, 'locale' => 'en-KE', 'text' => $first],
+                ['speaker' => 1, 'offset' => 8, 'duration' => 5, 'locale' => 'en-KE', 'text' => $second],
+            ],
+        ]);
 }
 
 it('queues reformatting from the stored phrases without transcribing again', function () {
     unbrokenTranscript();
     Transcript::factory()->create();
 
-    expect(reprocess(['--reformat' => true]))->toContain('1 queued');
+    expect(reprocess(['--reformat' => true]))->toContain('1 queued for reformatting');
 
     Queue::assertPushed(ReformatTranscriptJob::class, 1);
     Queue::assertNotPushed(SubmitTranscriptionJob::class);

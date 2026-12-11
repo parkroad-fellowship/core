@@ -28,7 +28,7 @@ class SpeechTranscriptParser
         arsort($locales);
 
         return new SpeechTranscript(
-            text: $this->text($phrases),
+            text: $this->format($phrases),
             phrases: $phrases,
             locale: array_key_first($locales),
             durationSeconds: (int) round($this->number($result['durationInTicks'] ?? null) / self::TICKS_PER_SECOND),
@@ -37,6 +37,49 @@ class SpeechTranscriptParser
                 fn(?int $speaker): bool => $speaker !== null,
             ))),
         );
+    }
+
+    /**
+     * A labelled paragraph for each turn, with long turns split further. A phrase with no speaker
+     * continues the current turn.
+     *
+     * @param  list<array{speaker: ?int, offset: float, duration: float, locale: ?string, text: string}>  $phrases
+     */
+    public function format(array $phrases): string
+    {
+        $paragraphs = [];
+        $paragraph = '';
+        $current = null;
+        $spokenUntil = 0.0;
+
+        foreach ($phrases as $phrase) {
+            $speaker = $phrase['speaker'];
+            $newTurn = $speaker !== null && $speaker !== $current;
+            $length = mb_strlen($paragraph);
+            $full =
+                $length >= self::MAXIMUM_PARAGRAPH
+                || $length >= self::MINIMUM_PARAGRAPH && ($phrase['offset'] - $spokenUntil) >= self::PAUSE_SECONDS;
+            $spokenUntil = $phrase['offset'] + $phrase['duration'];
+
+            if ($paragraph !== '' && !$newTurn && !$full) {
+                $paragraph .= " {$phrase['text']}";
+
+                continue;
+            }
+
+            if ($paragraph !== '') {
+                $paragraphs[] = $paragraph;
+            }
+
+            $paragraph = $newTurn ? "Speaker {$speaker}: {$phrase['text']}" : $phrase['text'];
+            $current = $speaker ?? $current;
+        }
+
+        if ($paragraph !== '') {
+            $paragraphs[] = $paragraph;
+        }
+
+        return implode("\n\n", $paragraphs);
     }
 
     /**
@@ -74,49 +117,6 @@ class SpeechTranscriptParser
         usort($phrases, fn(array $a, array $b): int => $a['offset'] <=> $b['offset']);
 
         return $phrases;
-    }
-
-    /**
-     * A labelled paragraph for each turn, with long turns split further. A phrase with no speaker
-     * continues the current turn.
-     *
-     * @param  list<array{speaker: ?int, offset: float, duration: float, locale: ?string, text: string}>  $phrases
-     */
-    private function text(array $phrases): string
-    {
-        $paragraphs = [];
-        $paragraph = '';
-        $current = null;
-        $spokenUntil = 0.0;
-
-        foreach ($phrases as $phrase) {
-            $speaker = $phrase['speaker'];
-            $newTurn = $speaker !== null && $speaker !== $current;
-            $length = mb_strlen($paragraph);
-            $full =
-                $length >= self::MAXIMUM_PARAGRAPH
-                || $length >= self::MINIMUM_PARAGRAPH && ($phrase['offset'] - $spokenUntil) >= self::PAUSE_SECONDS;
-            $spokenUntil = $phrase['offset'] + $phrase['duration'];
-
-            if ($paragraph !== '' && !$newTurn && !$full) {
-                $paragraph .= " {$phrase['text']}";
-
-                continue;
-            }
-
-            if ($paragraph !== '') {
-                $paragraphs[] = $paragraph;
-            }
-
-            $paragraph = $newTurn ? "Speaker {$speaker}: {$phrase['text']}" : $phrase['text'];
-            $current = $speaker ?? $current;
-        }
-
-        if ($paragraph !== '') {
-            $paragraphs[] = $paragraph;
-        }
-
-        return implode("\n\n", $paragraphs);
     }
 
     private function number(mixed $value): float
