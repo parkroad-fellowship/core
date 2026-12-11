@@ -5,8 +5,12 @@ namespace App\Filament\Resources\Missions\RelationManagers;
 use App\Enums\PRFActiveStatus;
 use App\Enums\PRFSoulDecisionType;
 use App\Jobs\Soul\UpdateJob;
+use App\Jobs\SoulTally\RecordJob;
 use App\Models\ClassGroup;
+use App\Models\Mission;
 use App\Models\Soul;
+use App\Models\SoulTally;
+use App\Services\Souls\SoulTotals;
 use Carbon\Carbon;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -50,16 +54,19 @@ class SoulsRelationManager extends RelationManager
 
     public static function getBadge(Model $ownerRecord, string $pageClass): ?string
     {
-        $count = $ownerRecord->souls()->count();
+        $count = self::totalFor($ownerRecord);
 
         return $count > 0 ? (string) $count : null;
     }
 
     public static function getBadgeColor(Model $ownerRecord, string $pageClass): ?string
     {
-        $count = $ownerRecord->souls()->count();
+        return self::totalFor($ownerRecord) > 0 ? 'success' : 'gray';
+    }
 
-        return $count > 0 ? 'success' : 'gray';
+    private static function totalFor(Model $ownerRecord): int
+    {
+        return $ownerRecord instanceof Mission ? SoulTotals::forMission($ownerRecord)->total : 0;
     }
 
     public function form(Schema $schema): Schema
@@ -115,6 +122,7 @@ class SoulsRelationManager extends RelationManager
     {
         return $table
             ->recordTitleAttribute('full_name')
+            ->description(fn(): ?string => $this->summaryLine())
             ->columns([
                 TextColumn::make('full_name')
                     ->label('Name')
@@ -231,6 +239,7 @@ class SoulsRelationManager extends RelationManager
             ])
             ->filtersFormColumns(2)
             ->headerActions([
+                $this->recordTotalsAction(),
                 CreateAction::make()
                     ->icon('heroicon-o-plus-circle')
                     ->color(Color::Green)
@@ -336,6 +345,75 @@ class SoulsRelationManager extends RelationManager
             ->defaultSort('created_at', 'desc')
             ->striped()
             ->modifyQueryUsing(fn($query) => $query->with(['classGroup']));
+    }
+
+    private function recordTotalsAction(): Action
+    {
+        $fields = array_map(fn(PRFSoulDecisionType $type): TextInput => TextInput::make("counts.{$type->value}")
+            ->label($type->getLabel())
+            ->helperText('Total for this mission, including the people already named.')
+            ->numeric()
+            ->integer()
+            ->minValue(0)
+            ->maxValue(2147483647), PRFSoulDecisionType::cases());
+
+        return Action::make('record_totals')
+            ->label('Record totals')
+            ->icon('heroicon-o-calculator')
+            ->color(Color::Blue)
+            // Saving creates, changes and (for a cleared field) deletes tallies.
+            ->visible(
+                fn(): bool => (
+                    !$this->isReadOnly()
+                    && userCan(SoulTally::permission('create'))
+                    && userCan(SoulTally::permission('edit'))
+                    && userCan(SoulTally::permission('delete'))
+                ),
+            )
+            ->schema($fields)
+            ->fillForm(fn(): array => [
+                'counts' => $this
+                    ->mission()
+                    ->soulTallies()
+                    ->get()
+                    ->mapWithKeys(fn(SoulTally $tally): array => [$tally->decision_type->value => $tally->count])
+                    ->all(),
+            ])
+            ->action(function (array $data): void {
+                /** @var array{counts: array<int, int|string|null>} $data */
+                RecordJob::dispatchSync($this->mission(), array_map(fn(int|string|null $count): ?int => blank($count)
+                    ? null
+                    : (int) $count, $data['counts']));
+
+                Notification::make()->title('Totals saved')->success()->send();
+            });
+    }
+
+    /**
+     * For example "Salvation 120 (15 named) · Total 120", or nothing when no souls are recorded.
+     */
+    private function summaryLine(): ?string
+    {
+        $summary = SoulTotals::forMission($this->mission());
+
+        if ($summary->total === 0) {
+            return null;
+        }
+
+        $parts = array_map(
+            fn(array $decision): string => "{$decision['label']} {$decision['total']} ({$decision['named']} named)",
+            $summary->toArray()['by_decision'],
+        );
+
+        return implode(' · ', [...$parts, "Total {$summary->total}"]);
+    }
+
+    private function mission(): Mission
+    {
+        $mission = $this->getOwnerRecord();
+        assert($mission instanceof Mission);
+
+        return $mission;
     }
 
     protected function canCreate(): bool

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\PRFEntryType;
 use App\Enums\PRFMissionStatus;
 use App\Models\Mission;
+use App\Services\Souls\SoulTotals;
 
 class MissionCompletionService
 {
@@ -126,15 +127,15 @@ class MissionCompletionService
             'count' => $noteCount,
         ];
 
-        $soulCount = $mission->souls()->count();
+        $souls = SoulTotals::forMission($mission);
         $checks['souls'] = [
-            'passed' => $soulCount >= 1,
+            'passed' => $souls->total >= 1,
             'required' => false,
             'label' => 'Souls / Students',
-            'description' => $soulCount >= 1
-                ? "{$soulCount} soul(s) recorded"
+            'description' => $souls->total >= 1
+                ? "{$souls->total} soul(s) recorded ({$souls->named} named)"
                 : 'Optional: record the souls / students reached',
-            'count' => $soulCount,
+            'count' => $souls->total,
         ];
 
         $accountingEvent = $mission->accountingEvent;

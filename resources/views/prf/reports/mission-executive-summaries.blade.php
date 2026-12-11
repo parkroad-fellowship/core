@@ -57,7 +57,7 @@
                     <strong>Team Size:</strong> {{ $mission->missionSubscriptions->count() }} missionaries
                 </div>
                 <div class="detail-row">
-                    <strong>Souls Reached:</strong> {{ $mission->souls->count() }}
+                    <strong>Souls Reached:</strong> {{ $soulSummaries->get($mission->id)?->total ?? 0 }}
                 </div>
             </div>
 

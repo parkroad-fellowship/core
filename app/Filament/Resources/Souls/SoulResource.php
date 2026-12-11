@@ -13,6 +13,7 @@ use App\Filament\Resources\Souls\Pages\ListSouls;
 use App\Filament\Resources\Souls\Pages\ViewSoul;
 use App\Models\Mission;
 use App\Models\Soul;
+use App\Services\Souls\SoulTotals;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
@@ -62,7 +63,7 @@ class SoulResource extends Resource
 
     public static function getNavigationBadge(): ?string
     {
-        return static::getModel()::count();
+        return (string) SoulTotals::forServiced()->total;
     }
 
     public static function getNavigationBadgeColor(): ?string

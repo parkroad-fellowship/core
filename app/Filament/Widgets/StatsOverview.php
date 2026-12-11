@@ -11,7 +11,7 @@ use App\Models\Course;
 use App\Models\Member;
 use App\Models\Mission;
 use App\Models\PRFEvent;
-use App\Models\Soul;
+use App\Services\Souls\SoulTotals;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 
@@ -35,7 +35,7 @@ class StatsOverview extends BaseWidget
         ])
             ->whereYear('start_date', $currentYear)
             ->count();
-        $totalSouls = Soul::whereYear('created_at', $currentYear)->count();
+        $totalSouls = SoulTotals::forServiced(now()->startOfYear(), now()->endOfYear())->total;
         $activeCourses = Course::where('is_active', PRFActiveStatus::ACTIVE)->count();
         $upcomingEvents = PRFEvent::where('start_date', '>=', now())->count();
         $monthlyExpenses =
