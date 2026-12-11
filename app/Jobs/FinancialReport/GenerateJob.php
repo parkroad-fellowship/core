@@ -2,8 +2,12 @@
 
 namespace App\Jobs\FinancialReport;
 
+use App\Contracts\Services\AIServiceInterface;
 use App\Enums\PRFFinancialReportType;
+use App\Enums\PRFIntegration;
+use App\Enums\PRFMorphType;
 use App\Enums\PRFProcessingStatus;
+use App\Enums\PRFReportSummaryKind;
 use App\Enums\PRFResponsibleDesk;
 use App\Exports\Finance\CashbookExport;
 use App\Exports\Finance\IncomeDistributionExport;
@@ -11,8 +15,11 @@ use App\Exports\Finance\MonthlyAccountabilityExport;
 use App\Helpers\Utils;
 use App\Models\FinancialReport;
 use App\Models\Member;
+use App\Models\ReportSummary;
 use App\Notifications\FinancialReport\FinancialReportReadyNotification;
+use App\Services\AI\ReportSummarizer;
 use App\Services\Finance\ImpactSummaryService;
+use App\Services\Tenancy\TenantIntegrations;
 use App\Settings\TenantSettings;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -31,7 +38,7 @@ use function Spatie\LaravelPdf\Support\pdf;
 
 #[Queue('long')]
 #[Tries(2)]
-#[Timeout(300)]
+#[Timeout(480)]
 class GenerateJob implements ShouldQueue, ShouldBeUnique
 {
     use Queueable;
@@ -45,14 +52,20 @@ class GenerateJob implements ShouldQueue, ShouldBeUnique
         return $this->report->ulid;
     }
 
-    public function handle(ImpactSummaryService $impact): void
-    {
+    public function handle(
+        ImpactSummaryService $impact,
+        ReportSummarizer $summarizer,
+        AIServiceInterface $ai,
+        TenantIntegrations $integrations,
+    ): void {
         $report = $this->report;
         $report->update(['status' => PRFProcessingStatus::PROCESSING, 'error' => null]);
 
         $from = $report->period_start->copy()->startOfDay();
         $to = $report->period_end->copy()->endOfDay();
         $organisation = TenantSettings::fromCurrentTenant()->organizationName;
+
+        $narrative = $integrations->isConfigured(PRFIntegration::AI) ? $this->narrative($summarizer, $ai) : null;
 
         $contents = match ($report->type) {
             PRFFinancialReportType::CASHBOOK => Excel::raw(
@@ -71,6 +84,7 @@ class GenerateJob implements ShouldQueue, ShouldBeUnique
                 ->view('prf.finance.impact-summary-pdf', [
                     'impact' => $impact->for($from, $to),
                     'organisation' => $organisation,
+                    'narrative' => $narrative,
                 ])
                 ->generatePdfContent(),
         };
@@ -93,7 +107,54 @@ class GenerateJob implements ShouldQueue, ShouldBeUnique
                     ? $recipient::class . ':' . $recipient->getKey()
                     : spl_object_hash($recipient));
 
-        Notification::send($recipients, new FinancialReportReadyNotification($report));
+        Notification::send($recipients, new FinancialReportReadyNotification($report, narrative: $narrative));
+    }
+
+    /**
+     * The AI text that accompanies the report. It is a nice-to-have: the report goes out without it
+     * when anything goes wrong, and nothing retries it.
+     */
+    private function narrative(ReportSummarizer $summarizer, AIServiceInterface $ai): ?string
+    {
+        $attributes = [
+            'summarizable_type' => PRFMorphType::FINANCIAL_REPORT->value,
+            'summarizable_id' => $this->report->id,
+            'kind' => PRFReportSummaryKind::FINANCE_NARRATIVE->value,
+        ];
+
+        // A retry of this job must not pay for the same narrative twice.
+        $written = ReportSummary::query()
+            ->where($attributes)
+            ->where('status', PRFProcessingStatus::COMPLETED)
+            ->latest('id')
+            ->first();
+
+        if ($written !== null) {
+            return $written->content;
+        }
+
+        // Always a row of its own: an unfinished one belongs to whoever queued it.
+        $summary = null;
+
+        try {
+            $summary = ReportSummary::create([
+                ...$attributes,
+                'status' => PRFProcessingStatus::PENDING,
+                'requested_by' => $this->report->requested_by,
+            ]);
+
+            return $summarizer->summarize($summary, $ai)->content;
+        } catch (Throwable $exception) {
+            // A paused summary is left pending by the summarizer; here it will never be picked up.
+            $summary?->update(['status' => PRFProcessingStatus::FAILED]);
+
+            Log::warning('Finance narrative skipped', [
+                'report' => $this->report->ulid,
+                'error' => $exception->getMessage(),
+            ]);
+
+            return null;
+        }
     }
 
     public function failed(Throwable $exception): void

@@ -2,8 +2,9 @@
 
 namespace App\Jobs\Mission;
 
-use App\AI\AIPrompt;
+use App\AI\Prompts\SocialMediaCaptionsPrompt;
 use App\Contracts\Services\AIServiceInterface;
+use App\Exceptions\AIUnavailableException;
 use App\Helpers\Utils;
 use App\Jobs\Middleware\SkipWhenIntegrationMissing;
 use App\Models\Mission;
@@ -13,6 +14,7 @@ use Exception;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Attributes\Backoff;
+use Illuminate\Queue\Attributes\MaxExceptions;
 use Illuminate\Queue\Attributes\Queue;
 use Illuminate\Queue\Attributes\Timeout;
 use Illuminate\Queue\Attributes\Tries;
@@ -21,7 +23,9 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 #[Queue('long')]
-#[Tries(3)]
+// Releases while AI is paused count as attempts; only thrown errors are capped at 3.
+#[Tries(30)]
+#[MaxExceptions(3)]
 #[Backoff([60, 180, 300])]
 #[Timeout(120)]
 class SendToSocialMediaJob implements ShouldQueue
@@ -89,6 +93,8 @@ class SendToSocialMediaJob implements ShouldQueue
             throw new Exception('No media URL found in database');
         }
 
+        $readyStatus = $socialMediaPost->status;
+
         // Update status to sending
         $socialMediaPost->updateStatus('sending_to_social');
 
@@ -107,6 +113,10 @@ class SendToSocialMediaJob implements ShouldQueue
             Log::info('Media data sent to Google Sheets successfully', [
                 'mission_id' => $this->missionId,
             ]);
+        } catch (AIUnavailableException $e) {
+            // Not a failure: the job is released and must find the post as it left it.
+            $socialMediaPost->updateStatus($readyStatus);
+            throw $e;
         } catch (Exception $e) {
             Log::error('Failed to send media data to Google Sheets', [
                 'mission_id' => $this->missionId,
@@ -247,19 +257,13 @@ class SendToSocialMediaJob implements ShouldQueue
      */
     private function generatePlatformCaptions(Mission $mission): array
     {
-        // Prepare mission data for the prompt
-        $missionData = $this->prepareMissionDataForPrompt($mission);
-
-        $systemPrompt = $this->buildCaptionGenerationSystemPrompt();
-        $userPrompt = $this->buildCaptionGenerationUserPrompt($missionData);
-
         Log::info('Generating platform-specific captions', [
             'mission_id' => $mission->id,
             'souls_count' => $mission->souls->count(),
             'sessions_count' => $mission->missionSessions->count(),
         ]);
 
-        $response = $this->runPrompt($systemPrompt, $userPrompt);
+        $response = $this->ai->text(SocialMediaCaptionsPrompt::for($mission));
 
         // Parse the JSON response
         try {
@@ -348,113 +352,6 @@ class SendToSocialMediaJob implements ShouldQueue
     }
 
     /**
-     * Prepare mission data for the AI prompt
-     */
-    private function prepareMissionDataForPrompt(Mission $mission): array
-    {
-        // Prepare sessions data
-        $sessionsData = $mission->missionSessions->map(function ($session) {
-            return [
-                'class_group' => $session->classGroup?->name ?? 'General',
-                'facilitator' => $session->facilitator?->full_name ?? 'Unknown',
-                'speaker' => $session->speaker?->full_name ?? null,
-                'notes' => $session->notes,
-            ];
-        });
-
-        return [
-            'school_name' => $mission->school->name,
-            'mission_type' => $mission->missionType->name,
-            'start_date' => $mission->start_date->format('F j, Y'),
-            'end_date' => $mission->end_date->format('F j, Y'),
-            'souls_count' => $mission->souls->count(),
-            'sessions_count' => $mission->missionSessions->count(),
-            'sessions' => $sessionsData->toArray(),
-        ];
-    }
-
-    /**
-     * Build the system prompt for caption generation
-     */
-    private function buildCaptionGenerationSystemPrompt(): string
-    {
-        return 'You are a Christian social media content creator specializing in mission outreach content. 
-        Your task is to create engaging, authentic, and inspiring social media captions based on mission data from Parkroad Fellowship.
-        
-        IMPORTANT GUIDELINES:
-        - Keep content appropriate for public sharing
-        - Focus on positive impact and community transformation
-        - Use inclusive, welcoming language
-        - Include references to Jesus, Gospel, and Christ naturally
-        - Make content engaging but authentic
-        - Each platform has different audiences and tone requirements
-        - Add our contact information for school bookings: 
-          Phone/WhatsApp: +254 728 788 000
-        
-        REQUIRED HASHTAGS TO INCLUDE: #Jesus #Christ #Gospel
-        
-        RESPONSE FORMAT: Return ONLY a valid JSON object with this exact structure. Do NOT wrap the response in markdown code blocks or any other formatting:
-        {
-            "instagram": {
-                "caption": "caption text here",
-                "hashtags": "#Jesus #Christ #Gospel #additional #hashtags"
-            },
-            "facebook": {
-                "message": "message text here"
-            },
-            "youtube": {
-                "description": "description text here",
-                "tags": "Jesus,Christ,Gospel,additional,tags"
-            },
-            "tiktok": {
-                "caption": "caption text here",
-                "hashtags": "#Jesus #Christ #Gospel #additional #hashtags"
-            },
-            "threads": {
-                "text": "text here"
-            }
-        }';
-    }
-
-    /**
-     * Build the user prompt with mission data
-     */
-    private function buildCaptionGenerationUserPrompt(array $missionData): string
-    {
-        $prompt = "Create social media captions for this mission outreach with a focus on looking back:\n\n";
-
-        $prompt .= "MISSION DETAILS:\n";
-        $prompt .= "School: {$missionData['school_name']}\n";
-        $prompt .= "Mission Type: {$missionData['mission_type']}\n";
-
-        if ($missionData['start_date']) {
-            $prompt .= "Date: {$missionData['start_date']}";
-            if ($missionData['end_date'] && $missionData['end_date'] !== $missionData['start_date']) {
-                $prompt .= " - {$missionData['end_date']}";
-            }
-            $prompt .= "\n";
-        }
-
-        $prompt .= "\nSTUDENT COMMITMENTS ({$missionData['souls_count']} souls):\n";
-
-        $prompt .= "\nSESSIONS CONDUCTED ({$missionData['sessions_count']} sessions):\n";
-        if ($missionData['sessions_count'] > 0) {
-            foreach ($missionData['sessions'] as $session) {
-                if ($session['notes']) {
-                    $prompt .= " - {$session['notes']}";
-                }
-                $prompt .= "\n";
-            }
-        } else {
-            $prompt .= "- General outreach activities\n";
-        }
-
-        $prompt .= "\nCreate engaging captions that celebrate God's work, the students who made commitments, and the sessions that took place. Make it inspiring and suitable for public sharing.";
-
-        return $prompt;
-    }
-
-    /**
      * Get fallback captions if AI generation fails
      */
     private function getFallbackCaptions(Mission $mission): array
@@ -537,10 +434,5 @@ class SendToSocialMediaJob implements ShouldQueue
         if ($socialMediaPost) {
             $socialMediaPost->markAsFailed($exception->getMessage());
         }
-    }
-
-    private function runPrompt(string $systemPrompt, string $userPrompt): string
-    {
-        return $this->ai->text(new AIPrompt($systemPrompt, $userPrompt, feature: 'social_media_captions'));
     }
 }

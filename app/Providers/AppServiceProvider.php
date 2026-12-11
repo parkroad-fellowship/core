@@ -16,6 +16,7 @@ use App\Enums\PRFMorphType;
 use App\Enums\PRFRole;
 use App\Models\CentralSetting;
 use App\Models\ChatBot;
+use App\Models\FinancialReport;
 use App\Models\Member;
 use App\Models\Mission;
 use App\Models\MissionExpense;
@@ -23,6 +24,7 @@ use App\Models\MissionQuestion;
 use App\Models\MissionSession;
 use App\Models\PersonalAccessToken;
 use App\Models\PRFEvent;
+use App\Models\ReportSummary;
 use App\Models\School;
 use App\Models\Student;
 use App\Models\User;
@@ -160,6 +162,9 @@ class AppServiceProvider extends ServiceProvider
 
             PRFMorphType::MISSION_SESSION->value => MissionSession::class,
             PRFMorphType::MISSION_QUESTION->value => MissionQuestion::class,
+
+            PRFMorphType::REPORT_SUMMARY->value => ReportSummary::class,
+            PRFMorphType::FINANCIAL_REPORT->value => FinancialReport::class,
         ]);
 
         $this->loadCentralDefaults();

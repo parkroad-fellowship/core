@@ -15,12 +15,12 @@ use Laravel\Ai\Promptable;
  * and expects `max_completion_tokens`, which laravel/ai's openai-compatible driver does not
  * send. With $sendsCompletionTokens the budget goes out as a provider option instead.
  */
-final class PromptAgent implements Agent, HasProviderOptions
+class PromptAgent implements Agent, HasProviderOptions
 {
     use Promptable;
 
     public function __construct(
-        private readonly AIPrompt $prompt,
+        protected readonly AIPrompt $prompt,
         private readonly int $defaultMaxTokens,
         private readonly bool $sendsCompletionTokens = false,
     ) {}

@@ -3,13 +3,19 @@
 namespace App\Services\AI;
 
 use App\AI\Agents\PromptAgent;
+use App\AI\Agents\StructuredPromptAgent;
 use App\AI\AIPrompt;
 use App\Contracts\Services\AIServiceInterface;
 use App\Enums\PRFIntegration;
+use App\Exceptions\AIUnavailableException;
 use App\Models\AppSetting;
 use App\Services\Tenancy\TenantIntegrations;
+use Illuminate\Http\Client\RequestException;
+use Illuminate\Support\Str;
 use Laravel\Ai\Ai;
 use Laravel\Ai\Enums\Lab;
+use Laravel\Ai\Responses\AgentResponse;
+use Laravel\Ai\Responses\StructuredAgentResponse;
 use RuntimeException;
 
 /**
@@ -26,26 +32,21 @@ class LaravelAIService implements AIServiceInterface
 
     public function text(AIPrompt $prompt): string
     {
-        $this->integrations->require(PRFIntegration::AI);
-
-        $this->registerTenantProvider();
-
-        $response = new PromptAgent(
-            $prompt,
-            (int) config('prf.ai.max_output_tokens', 16384),
-            sendsCompletionTokens: config('prf.ai.provider') === self::AZURE_FOUNDRY,
-        )->prompt(
-            $prompt->userPrompt,
-            provider: self::PROVIDER_INSTANCE,
-            model: $this->modelFor($prompt->feature),
-            timeout: $prompt->timeout,
-        );
-
-        return $response->text;
+        return $this->ask(PromptAgent::class, $prompt)->text;
     }
 
     public function structured(AIPrompt $prompt): array
     {
+        if ($prompt->schema !== null) {
+            $response = $this->ask(StructuredPromptAgent::class, $prompt);
+
+            if (!$response instanceof StructuredAgentResponse || $response->structured === []) {
+                throw new RuntimeException("The AI response for [{$prompt->feature}] was not structured output.");
+            }
+
+            return $response->structured;
+        }
+
         $text = $this->text(new AIPrompt(
             systemPrompt: $prompt->systemPrompt . "\n\nRespond with valid JSON only, without markdown fences.",
             userPrompt: $prompt->userPrompt,
@@ -85,6 +86,54 @@ class LaravelAIService implements AIServiceInterface
         return [self::AZURE_FOUNDRY, ...array_map(fn(Lab $lab) => $lab->value, Lab::cases())];
     }
 
+    /**
+     * @param  class-string<PromptAgent>  $agent
+     */
+    private function ask(string $agent, AIPrompt $prompt): AgentResponse
+    {
+        $this->integrations->require(PRFIntegration::AI);
+
+        $this->registerTenantProvider();
+
+        try {
+            return new $agent(
+                $prompt,
+                (int) config('prf.ai.max_output_tokens', 16384),
+                sendsCompletionTokens: config('prf.ai.provider') === self::AZURE_FOUNDRY,
+            )->prompt(
+                $prompt->userPrompt,
+                provider: self::PROVIDER_INSTANCE,
+                model: $this->modelFor($prompt->feature),
+                timeout: $prompt->timeout,
+            );
+        } catch (RequestException $exception) {
+            if ($this->isPausedByCostGuard($exception)) {
+                throw new AIUnavailableException($exception);
+            }
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * The cost guard switches public access off on PRF's own Foundry. The same refusal from a
+     * tenant's own provider is a misconfiguration, not a pause.
+     */
+    private function isPausedByCostGuard(RequestException $exception): bool
+    {
+        $endpoint = config('prf.ai.endpoint');
+
+        return (
+            $exception->response->status() === 403
+            && Str::contains($exception->response->body(), 'public access is disabled', ignoreCase: true)
+            && is_string($endpoint)
+            && parse_url($endpoint, PHP_URL_HOST) === parse_url(
+                config()->string('prf.ai.platform_endpoint'),
+                PHP_URL_HOST,
+            )
+        );
+    }
+
     private function registerTenantProvider(): void
     {
         $provider = (string) config('prf.ai.provider');
@@ -114,7 +163,7 @@ class LaravelAIService implements AIServiceInterface
         self::forgetTenantProvider();
     }
 
-    private function modelFor(string $feature): string
+    public function modelFor(string $feature): string
     {
         $featureModel = AppSetting::get("ai.models.{$feature}");
 

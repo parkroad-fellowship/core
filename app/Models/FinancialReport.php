@@ -2,17 +2,24 @@
 
 namespace App\Models;
 
+use App\AI\AIPrompt;
+use App\AI\Prompts\Summaries\FinanceNarrativePrompt;
+use App\Contracts\HasAISummaryContext;
 use App\Contracts\HasQueryBuilderCapabilities;
 use App\Enums\PRFFinancialReportType;
 use App\Enums\PRFProcessingStatus;
+use App\Enums\PRFReportSummaryKind;
 use App\Models\Concerns\HasModelPermissions;
 use App\Models\Concerns\HasULID;
+use App\Services\AI\Context\FinanceSummaryContext;
 use Database\Factories\FinancialReportFactory;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
+use Illuminate\Database\Eloquent\Relations\MorphOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\Storage;
 use Spatie\QueryBuilder\AllowedFilter;
@@ -21,6 +28,11 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
 /**
  * A generated finance workbook or PDF. Creating one queues the generation; the file lives on the
  * app's default disk (not the container's local disk, which a redeploy wipes).
+ *
+ * @property PRFFinancialReportType $type
+ * @property PRFProcessingStatus $status
+ * @property \Illuminate\Support\Carbon $period_start
+ * @property \Illuminate\Support\Carbon $period_end
  */
 #[Fillable([
     'type',
@@ -32,7 +44,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
     'completed_at',
     'requested_by',
 ])]
-class FinancialReport extends Model implements HasQueryBuilderCapabilities
+class FinancialReport extends Model implements HasQueryBuilderCapabilities, HasAISummaryContext
 {
     use BelongsToTenant;
     /** @use HasFactory<FinancialReportFactory> */
@@ -41,7 +53,7 @@ class FinancialReport extends Model implements HasQueryBuilderCapabilities
     use HasULID;
     use SoftDeletes;
 
-    public const INCLUDES = ['requestedBy'];
+    public const INCLUDES = ['requestedBy', 'latestReportSummary'];
 
     public const SORTS = ['created_at', 'updated_at', 'period_start'];
 
@@ -73,6 +85,32 @@ class FinancialReport extends Model implements HasQueryBuilderCapabilities
     public function requestedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'requested_by');
+    }
+
+    /**
+     * @return MorphMany<ReportSummary, $this>
+     */
+    public function reportSummaries(): MorphMany
+    {
+        return $this->morphMany(ReportSummary::class, 'summarizable');
+    }
+
+    /**
+     * @return MorphOne<ReportSummary, $this>
+     */
+    public function latestReportSummary(): MorphOne
+    {
+        return $this->morphOne(ReportSummary::class, 'summarizable')->latestOfMany();
+    }
+
+    public function summaryContext(PRFReportSummaryKind $kind): array
+    {
+        return FinanceSummaryContext::for($this);
+    }
+
+    public function summaryPrompt(PRFReportSummaryKind $kind, array $context): AIPrompt
+    {
+        return FinanceNarrativePrompt::for($context);
     }
 
     public static function disk(): Filesystem

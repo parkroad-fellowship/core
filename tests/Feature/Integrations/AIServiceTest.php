@@ -1,9 +1,16 @@
 <?php
 
 use App\AI\Agents\PromptAgent;
+use App\AI\Agents\StructuredPromptAgent;
 use App\AI\AIPrompt;
 use App\Contracts\Services\AIServiceInterface;
+use App\Exceptions\AIUnavailableException;
 use App\Exceptions\IntegrationNotConfiguredException;
+use GuzzleHttp\Psr7\Response as Psr7Response;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Http\Client\RequestException;
+use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Http;
 
 beforeEach(function () {
     configureIntegration([
@@ -53,3 +60,55 @@ it('refuses to run when the tenant has not configured AI', function () {
 
     app(AIServiceInterface::class)->text(new AIPrompt('system', 'user'));
 })->throws(IntegrationNotConfiguredException::class);
+
+it('sends the prompt schema as structured output', function () {
+    StructuredPromptAgent::fake([['days' => [['date' => '2026-12-11']]]]);
+
+    $result = app(AIServiceInterface::class)->structured(new AIPrompt('sys', 'user', schema: fn(JsonSchema $s) => [
+        'days' => $s
+            ->array()
+            ->items($s->object(['date' => $s->string()->required()]))
+            ->required(),
+    ]));
+
+    expect($result['days'][0]['date'])->toBe('2026-12-11');
+    StructuredPromptAgent::assertPrompted('user');
+});
+
+function fakeForbiddenResponse(string $message): void
+{
+    $body = json_encode(['error' => ['code' => 'AuthenticationTypeDisabled', 'message' => $message]]);
+
+    PromptAgent::fake(fn() => throw new RequestException(new Response(new Psr7Response(403, [], (string) $body))));
+}
+
+it('reports AI as paused when Foundry refuses public access', function () {
+    configureIntegration(['ai.endpoint' => 'https://prf-core-foundry.services.ai.azure.com/']);
+    fakeForbiddenResponse('Public access is disabled. Please configure private endpoint.');
+
+    app(AIServiceInterface::class)->text(new AIPrompt('s', 'u'));
+})->throws(AIUnavailableException::class);
+
+it('does not report a tenant\'s own provider as paused', function () {
+    fakeForbiddenResponse('Public access is disabled. Please configure private endpoint.');
+
+    app(AIServiceInterface::class)->text(new AIPrompt('s', 'u'));
+})->throws(RequestException::class);
+
+it('does not report other refusals from Foundry as paused', function () {
+    configureIntegration(['ai.endpoint' => 'https://prf-core-foundry.services.ai.azure.com/']);
+    fakeForbiddenResponse('Principal does not have access.');
+
+    app(AIServiceInterface::class)->text(new AIPrompt('s', 'u'));
+})->throws(RequestException::class);
+
+it('reports AI as paused for a real 403 from Foundry', function () {
+    Http::fake([
+        '*' => Http::response(['error' => [
+            'message' => 'Public access is disabled. Please configure private endpoint.',
+        ]], 403),
+    ]);
+    configureIntegration(['ai.endpoint' => 'https://prf-core-foundry.services.ai.azure.com/']);
+
+    app(AIServiceInterface::class)->text(new AIPrompt('s', 'u'));
+})->throws(AIUnavailableException::class);

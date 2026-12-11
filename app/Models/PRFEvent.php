@@ -2,14 +2,19 @@
 
 namespace App\Models;
 
+use App\AI\AIPrompt;
+use App\AI\Prompts\Summaries\EventReportPrompt;
+use App\Contracts\HasAISummaryContext;
 use App\Contracts\HasQueryBuilderCapabilities;
 use App\Enums\PRFActiveStatus;
 use App\Enums\PRFEventType;
+use App\Enums\PRFReportSummaryKind;
 use App\Enums\PRFResponsibleDesk;
 use App\Models\Concerns\HasModelPermissions;
 use App\Models\Concerns\HasULID;
 use App\Observers\PRFEventObserver;
 use App\Policies\EventPolicy;
+use App\Services\AI\Context\EventSummaryContext;
 use Database\Factories\PRFEventFactory;
 use Illuminate\Database\Eloquent\Attributes\Appends;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -55,7 +60,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
 #[Table('prf_events')]
 #[ObservedBy(PRFEventObserver::class)]
 #[UsePolicy(EventPolicy::class)]
-class PRFEvent extends Model implements HasMedia, HasQueryBuilderCapabilities
+class PRFEvent extends Model implements HasMedia, HasQueryBuilderCapabilities, HasAISummaryContext
 {
     use BelongsToTenant;
     /** @use HasFactory<PRFEventFactory> */
@@ -96,6 +101,7 @@ class PRFEvent extends Model implements HasMedia, HasQueryBuilderCapabilities
         'participants',
         'participants.member',
         'requisitions',
+        'latestReportSummary',
     ];
 
     public const SORTS = ['created_at', 'updated_at', 'start_date'];
@@ -209,6 +215,40 @@ class PRFEvent extends Model implements HasMedia, HasQueryBuilderCapabilities
     public function eventSubscriptions(): HasMany
     {
         return $this->hasMany(related: EventSubscription::class, foreignKey: 'prf_event_id');
+    }
+
+    /**
+     * @return HasMany<EventSpeaker, $this>
+     */
+    public function eventSpeakers(): HasMany
+    {
+        return $this->hasMany(EventSpeaker::class, 'prf_event_id');
+    }
+
+    /**
+     * @return MorphMany<ReportSummary, $this>
+     */
+    public function reportSummaries(): MorphMany
+    {
+        return $this->morphMany(ReportSummary::class, 'summarizable');
+    }
+
+    /**
+     * @return MorphOne<ReportSummary, $this>
+     */
+    public function latestReportSummary(): MorphOne
+    {
+        return $this->morphOne(ReportSummary::class, 'summarizable')->latestOfMany();
+    }
+
+    public function summaryContext(PRFReportSummaryKind $kind): array
+    {
+        return EventSummaryContext::for($this);
+    }
+
+    public function summaryPrompt(PRFReportSummaryKind $kind, array $context): AIPrompt
+    {
+        return EventReportPrompt::for($context);
     }
 
     public function weatherForecasts(): MorphMany

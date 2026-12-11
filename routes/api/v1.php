@@ -61,6 +61,7 @@ use App\Http\Controllers\API\PRFEventParticipantController;
 use App\Http\Controllers\API\ProfessionController;
 use App\Http\Controllers\API\ReceiptDeliveryController;
 use App\Http\Controllers\API\RefundController;
+use App\Http\Controllers\API\ReportSummaryController;
 use App\Http\Controllers\API\RequisitionController;
 use App\Http\Controllers\API\RequisitionItemController;
 use App\Http\Controllers\API\SchoolContactController;
@@ -390,6 +391,15 @@ Route::middleware([
         Route::post('/', [ReceiptDeliveryController::class, 'store'])->name('store');
         Route::get('/{ulid}', [ReceiptDeliveryController::class, 'show'])->name('show');
         Route::delete('/{ulid}', [ReceiptDeliveryController::class, 'destroy'])->name('destroy');
+    });
+
+    Route::group([
+        'prefix' => 'v1/report-summaries',
+        'as' => 'api.report-summaries.',
+    ], function () {
+        Route::get('/', [ReportSummaryController::class, 'index'])->name('index');
+        Route::post('/', [ReportSummaryController::class, 'store'])->name('store');
+        Route::get('/{ulid}', [ReportSummaryController::class, 'show'])->name('show');
     });
 
     Route::group([

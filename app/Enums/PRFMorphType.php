@@ -3,12 +3,14 @@
 namespace App\Enums;
 
 use App\Models\ChatBot;
+use App\Models\FinancialReport;
 use App\Models\Member;
 use App\Models\Mission;
 use App\Models\MissionExpense;
 use App\Models\MissionQuestion;
 use App\Models\MissionSession;
 use App\Models\PRFEvent;
+use App\Models\ReportSummary;
 use App\Models\School;
 use App\Models\Student;
 use Deprecated;
@@ -32,19 +34,13 @@ enum PRFMorphType: int
 
     case MISSION_QUESTION = 9;
 
+    case REPORT_SUMMARY = 10;
+
+    case FINANCIAL_REPORT = 11;
+
     public static function fromValue(int $value): self
     {
-        return match ($value) {
-            self::MEMBER->value => self::MEMBER,
-            self::STUDENT->value => self::STUDENT,
-            self::MISSION_EXPENSE->value => self::MISSION_EXPENSE,
-            self::EVENT->value => self::EVENT,
-            self::MISSION->value => self::MISSION,
-            self::CHAT_BOT->value => self::CHAT_BOT,
-            self::SCHOOL->value => self::SCHOOL,
-            self::MISSION_SESSION->value => self::MISSION_SESSION,
-            self::MISSION_QUESTION->value => self::MISSION_QUESTION,
-        };
+        return self::from($value);
     }
 
     public function getModel(): string
@@ -59,6 +55,8 @@ enum PRFMorphType: int
             self::SCHOOL => School::class,
             self::MISSION_SESSION => MissionSession::class,
             self::MISSION_QUESTION => MissionQuestion::class,
+            self::REPORT_SUMMARY => ReportSummary::class,
+            self::FINANCIAL_REPORT => FinancialReport::class,
         };
     }
 
@@ -74,6 +72,8 @@ enum PRFMorphType: int
             self::SCHOOL => 'School',
             self::MISSION_SESSION => 'Mission Session',
             self::MISSION_QUESTION => 'Mission Question',
+            self::REPORT_SUMMARY => 'Report Summary',
+            self::FINANCIAL_REPORT => 'Financial Report',
         };
     }
 }

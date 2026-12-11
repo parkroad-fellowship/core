@@ -82,7 +82,7 @@ resource "azurerm_linux_virtual_machine" "vm" {
   location              = azurerm_resource_group.rg.location
   resource_group_name   = azurerm_resource_group.rg.name
   network_interface_ids = [azurerm_network_interface.nic.id]
-  size                  = "Standard_B2as_v2"
+  size                  = "Standard_B2als_v2" # 2 vCPU, 4 GB: the server uses ~2 GB
   custom_data           = base64encode(file("${path.module}/cloud-init.yaml"))
 
   admin_username = "azureuser"
@@ -327,34 +327,37 @@ output "speech_service_endpoint" {
 # Azure AI Foundry: the app's `azure-foundry` AI provider (App Settings → AI) calls
 # {ai.endpoint}/openai/v1/chat/completions with the `api-key` header, using the deployment
 # name as the model. Enter the three outputs below in the tenant's AI settings.
-variable "foundry_model_name" {
-  description = "Foundry catalogue model to deploy for the AI features"
-  type        = string
-  default     = "gpt-5.4-nano"
+# Model deployments in prf-core-foundry. Each key is the deployment name the app uses: the tenant
+# setting `ai.model` picks the default and `ai.models.{feature}` overrides it per feature
+# (for example ai.models.leadership_insights = gpt-5.4). GlobalStandard bills per token;
+# capacity is only a rate limit, in thousands of tokens per minute.
+variable "foundry_deployments" {
+  description = "Deployment name => model, version and capacity (K tokens/minute)"
+  type = map(object({
+    model    = string
+    version  = string
+    format   = optional(string, "OpenAI")
+    capacity = number
+  }))
+  default = {
+    # Summaries, weather recommendations, social captions: $0.75 in / $4.50 out per 1M tokens.
+    "gpt-5.4-mini" = { model = "gpt-5.4-mini", version = "2026-03-17", capacity = 100 }
+    # Leadership insights across the system: multi-step reasoning over tool results,
+    # $2.50 in / $15 out per 1M tokens. gpt-5.5 is twice that.
+    "gpt-5.4" = { model = "gpt-5.4", version = "2026-03-05", capacity = 50 }
+  }
 }
 
-variable "foundry_model_version" {
-  description = "Version of foundry_model_name"
+variable "foundry_default_deployment" {
+  description = "Deployment the tenants' ai.model points at"
   type        = string
-  default     = "2026-03-17"
-}
-
-variable "foundry_model_format" {
-  description = "Publisher format of the model (OpenAI, Microsoft, Meta, DeepSeek, Mistral AI…)"
-  type        = string
-  default     = "OpenAI"
-}
-
-variable "foundry_capacity" {
-  description = "Deployment capacity in thousands of tokens per minute"
-  type        = number
-  default     = 10
+  default     = "gpt-5.4-mini"
 }
 
 variable "enable_ai_foundry" {
-  description = "Create prf-core-foundry and its chat deployment (billed per token)"
+  description = "Create prf-core-foundry and its chat deployment (billed per token to this subscription)"
   type        = bool
-  default     = false
+  default     = true
 }
 
 resource "azurerm_ai_services" "ai_foundry" {
@@ -370,20 +373,20 @@ resource "azurerm_ai_services" "ai_foundry" {
   }
 }
 
-resource "azurerm_cognitive_deployment" "ai_foundry_chat" {
-  count                = var.enable_ai_foundry ? 1 : 0
-  name                 = var.foundry_model_name # This is the app's ai.model value
+resource "azurerm_cognitive_deployment" "ai_foundry" {
+  for_each             = var.enable_ai_foundry ? var.foundry_deployments : {}
+  name                 = each.key
   cognitive_account_id = azurerm_ai_services.ai_foundry[0].id
 
   model {
-    format  = var.foundry_model_format
-    name    = var.foundry_model_name
-    version = var.foundry_model_version
+    format  = each.value.format
+    name    = each.value.model
+    version = each.value.version
   }
 
   sku {
     name     = "GlobalStandard"
-    capacity = var.foundry_capacity
+    capacity = each.value.capacity
   }
 }
 
@@ -393,8 +396,13 @@ output "ai_foundry_endpoint" {
 }
 
 output "ai_foundry_model" {
-  description = "ai.model for the tenant's AI settings"
-  value       = var.enable_ai_foundry ? azurerm_cognitive_deployment.ai_foundry_chat[0].name : null
+  description = "Default deployment for the tenants' ai.model setting"
+  value       = var.enable_ai_foundry ? azurerm_cognitive_deployment.ai_foundry[var.foundry_default_deployment].name : null
+}
+
+output "ai_foundry_deployments" {
+  description = "Every deployment name, for ai.models.{feature} overrides"
+  value       = [for name, deployment in azurerm_cognitive_deployment.ai_foundry : name]
 }
 
 output "ai_foundry_key" {
@@ -410,18 +418,25 @@ output "storage_account_primary_key" {
 }
 
 
-# Budgets: email at 50/80/100% of actual spend. Nov-Dec 2026 was ~$147/month; after the move to
-# prf-core-server it should be ~$60-75.
+# Cost cap. The whole project must stay under $150/month. Azure budgets only alert, so:
+#  - the subscription budget emails at 50/80/100% of actual spend and when the month is
+#    forecast to pass the cap;
+#  - fixed costs (VM, disk, IP, registry, storage) are known, so the only open-ended costs are
+#    usage-billed AI: Foundry tokens and Speech transcription. When the AI budget or the whole
+#    subscription reaches 100%, the ai-cost-guard runbook turns off public network access to
+#    both (AI and transcription jobs then log and skip), and a schedule turns it back on at
+#    00:10 UTC on the 1st of each month.
+#  Cost data reaches budgets with a delay of up to a day, so the cap can be passed by a little.
 variable "monthly_budget_usd" {
-  description = "Monthly spend alert threshold for the resource group"
+  description = "Hard monthly cap for the whole subscription"
   type        = number
-  default     = 100
+  default     = 150
 }
 
 variable "foundry_monthly_budget_usd" {
-  description = "Monthly spend alert threshold for the AI Foundry account alone"
+  description = "Monthly cap for AI (Foundry tokens + Speech); both are switched off when it is reached"
   type        = number
-  default     = 20
+  default     = 50
 }
 
 variable "budget_alert_emails" {
@@ -432,17 +447,24 @@ variable "budget_alert_emails" {
 
 locals {
   budget_thresholds = { "50pct" = 50, "80pct" = 80, "100pct" = 100 }
+  budget_start      = formatdate("YYYY-MM-01'T'00:00:00Z", timestamp())
+  # Usage-billed AI resources the cost guard switches off and on.
+  ai_guarded_resource_ids = var.enable_ai_foundry ? {
+    foundry = azurerm_ai_services.ai_foundry[0].id
+    speech  = azurerm_cognitive_account.speech_service.id
+  } : {}
 }
 
-resource "azurerm_consumption_budget_resource_group" "monthly" {
-  count             = length(var.budget_alert_emails) > 0 ? 1 : 0
-  name              = "prf-core-monthly"
-  resource_group_id = azurerm_resource_group.rg.id
-  amount            = var.monthly_budget_usd
-  time_grain        = "Monthly"
+data "azurerm_subscription" "current" {}
+
+resource "azurerm_consumption_budget_subscription" "monthly" {
+  name            = "prf-monthly-cap"
+  subscription_id = data.azurerm_subscription.current.id
+  amount          = var.monthly_budget_usd
+  time_grain      = "Monthly"
 
   time_period {
-    start_date = formatdate("YYYY-MM-01'T'00:00:00Z", timestamp())
+    start_date = local.budget_start
   }
 
   dynamic "notification" {
@@ -453,7 +475,16 @@ resource "azurerm_consumption_budget_resource_group" "monthly" {
       operator       = "GreaterThanOrEqualTo"
       threshold_type = "Actual"
       contact_emails = var.budget_alert_emails
+      contact_groups = notification.value == 100 && var.enable_ai_foundry ? [azurerm_monitor_action_group.foundry_cost_guard[0].id] : []
     }
+  }
+
+  notification {
+    enabled        = true
+    threshold      = 100
+    operator       = "GreaterThanOrEqualTo"
+    threshold_type = "Forecasted"
+    contact_emails = var.budget_alert_emails
   }
 
   lifecycle {
@@ -462,21 +493,21 @@ resource "azurerm_consumption_budget_resource_group" "monthly" {
 }
 
 resource "azurerm_consumption_budget_resource_group" "foundry_monthly" {
-  count             = var.enable_ai_foundry && length(var.budget_alert_emails) > 0 ? 1 : 0
-  name              = "prf-core-foundry-monthly"
+  count             = var.enable_ai_foundry ? 1 : 0
+  name              = "prf-core-ai-monthly"
   resource_group_id = azurerm_resource_group.rg.id
   amount            = var.foundry_monthly_budget_usd
   time_grain        = "Monthly"
 
   time_period {
-    start_date = formatdate("YYYY-MM-01'T'00:00:00Z", timestamp())
+    start_date = local.budget_start
   }
 
   filter {
     dimension {
       name     = "ResourceId"
       operator = "In"
-      values   = [lower(azurerm_ai_services.ai_foundry[0].id)]
+      values   = [for id in values(local.ai_guarded_resource_ids) : lower(id)]
     }
   }
 
@@ -488,11 +519,125 @@ resource "azurerm_consumption_budget_resource_group" "foundry_monthly" {
       operator       = "GreaterThanOrEqualTo"
       threshold_type = "Actual"
       contact_emails = var.budget_alert_emails
+      contact_groups = notification.value == 100 ? [azurerm_monitor_action_group.foundry_cost_guard[0].id] : []
     }
   }
 
   lifecycle {
     ignore_changes = [time_period]
+  }
+}
+
+# The runbook that switches Foundry off (budget reached) and on (new month).
+resource "azurerm_automation_account" "cost_guard" {
+  count               = var.enable_ai_foundry ? 1 : 0
+  name                = "prf-core-cost-guard"
+  location            = azurerm_resource_group.rg.location
+  resource_group_name = azurerm_resource_group.rg.name
+  sku_name            = "Basic" # first 500 job minutes a month are free
+
+  identity {
+    type = "SystemAssigned"
+  }
+}
+
+resource "azurerm_role_assignment" "cost_guard" {
+  for_each             = local.ai_guarded_resource_ids
+  scope                = each.value
+  role_definition_name = "Cognitive Services Contributor"
+  principal_id         = azurerm_automation_account.cost_guard[0].identity[0].principal_id
+}
+
+resource "azurerm_automation_runbook" "foundry_cost_guard" {
+  count                   = var.enable_ai_foundry ? 1 : 0
+  name                    = "ai-cost-guard"
+  location                = azurerm_resource_group.rg.location
+  resource_group_name     = azurerm_resource_group.rg.name
+  automation_account_name = azurerm_automation_account.cost_guard[0].name
+  runbook_type            = "PowerShell72"
+  log_progress            = false
+  log_verbose             = false
+  description             = "Disables (budget reached) or enables (new month) public access to Foundry and Speech"
+
+  lifecycle {
+    # Azure reads PowerShell72 back as "PowerShell" (runtime 7.2), which would force a replacement.
+    ignore_changes = [runbook_type]
+  }
+
+  content = <<-POWERSHELL
+    param(
+      [object] $WebhookData,
+      [string] $Action = "disable"
+    )
+    $ErrorActionPreference = "Stop"
+    Connect-AzAccount -Identity | Out-Null
+    $access = if ($Action -eq "enable") { "Enabled" } else { "Disabled" }
+    $body = @{ properties = @{ publicNetworkAccess = $access } } | ConvertTo-Json -Depth 5
+    foreach ($id in @(${join(", ", [for id in values(local.ai_guarded_resource_ids) : "\"${id}\""])})) {
+      $response = Invoke-AzRestMethod -Method PATCH -Payload $body -Path "$id`?api-version=2024-10-01"
+      if ($response.StatusCode -ge 300) { throw "Update of $id failed: $($response.StatusCode) $($response.Content)" }
+      Write-Output "$(Split-Path $id -Leaf) public network access: $access"
+    }
+  POWERSHELL
+}
+
+resource "azurerm_automation_webhook" "foundry_disable" {
+  count                   = var.enable_ai_foundry ? 1 : 0
+  name                    = "ai-disable"
+  resource_group_name     = azurerm_resource_group.rg.name
+  automation_account_name = azurerm_automation_account.cost_guard[0].name
+  runbook_name            = azurerm_automation_runbook.foundry_cost_guard[0].name
+  expiry_time             = timeadd(local.budget_start, "87600h") # 10 years
+  parameters = {
+    action = "disable"
+  }
+
+  lifecycle {
+    ignore_changes = [expiry_time]
+  }
+}
+
+resource "azurerm_monitor_action_group" "foundry_cost_guard" {
+  count               = var.enable_ai_foundry ? 1 : 0
+  name                = "prf-ai-cost-guard"
+  resource_group_name = azurerm_resource_group.rg.name
+  short_name          = "aicostcap"
+
+  automation_runbook_receiver {
+    name                    = "disable-ai"
+    automation_account_id   = azurerm_automation_account.cost_guard[0].id
+    runbook_name            = azurerm_automation_runbook.foundry_cost_guard[0].name
+    webhook_resource_id     = azurerm_automation_webhook.foundry_disable[0].id
+    is_global_runbook       = false
+    service_uri             = azurerm_automation_webhook.foundry_disable[0].uri
+    use_common_alert_schema = true
+  }
+}
+
+resource "azurerm_automation_schedule" "monthly_reenable" {
+  count                   = var.enable_ai_foundry ? 1 : 0
+  name                    = "first-of-month"
+  resource_group_name     = azurerm_resource_group.rg.name
+  automation_account_name = azurerm_automation_account.cost_guard[0].name
+  frequency               = "Month"
+  interval                = 1
+  month_days              = [1]
+  timezone                = "Etc/UTC"
+  start_time              = timeadd(formatdate("YYYY-MM-01'T'00:10:00Z", timeadd(timestamp(), "744h")), "0h")
+
+  lifecycle {
+    ignore_changes = [start_time]
+  }
+}
+
+resource "azurerm_automation_job_schedule" "monthly_reenable" {
+  count                   = var.enable_ai_foundry ? 1 : 0
+  resource_group_name     = azurerm_resource_group.rg.name
+  automation_account_name = azurerm_automation_account.cost_guard[0].name
+  schedule_name           = azurerm_automation_schedule.monthly_reenable[0].name
+  runbook_name            = azurerm_automation_runbook.foundry_cost_guard[0].name
+  parameters = {
+    action = "enable"
   }
 }
 

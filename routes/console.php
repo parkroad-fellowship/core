@@ -26,6 +26,12 @@ Schedule::command(\App\Console\Commands\PRFEvent\GenerateMissingWeatherRecommend
     ->withoutOverlapping()
     ->onOneServer();
 
+// AI report for every event that ended yesterday, daily at 06:00.
+Schedule::command(\App\Console\Commands\PRFEvent\SummarizeEndedEventsCommand::class)
+    ->dailyAt('06:00')
+    ->withoutOverlapping()
+    ->onOneServer();
+
 // Webhooks are the primary signal; polling is a bounded fallback (see PollPaymentStatusCommand).
 Schedule::command(PollPaymentStatusCommand::class)->everyFiveMinutes()->withoutOverlapping()->onOneServer();
 

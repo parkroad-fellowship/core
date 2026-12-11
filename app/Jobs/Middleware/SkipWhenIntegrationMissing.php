@@ -2,13 +2,15 @@
 
 namespace App\Jobs\Middleware;
 
+use App\Exceptions\AIUnavailableException;
 use App\Exceptions\IntegrationNotConfiguredException;
 use Closure;
 use Illuminate\Support\Facades\Log;
 
 /**
  * Fail closed without retrying: when the tenant has not configured an integration the job
- * needs, log it once and drop the job instead of burning retries.
+ * needs, log it once and drop the job instead of burning retries. When AI is paused by the
+ * monthly budget, hold the job until the budget resets.
  */
 class SkipWhenIntegrationMissing
 {
@@ -24,6 +26,19 @@ class SkipWhenIntegrationMissing
 
             if (method_exists($job, 'delete')) {
                 $job->delete();
+            }
+
+            return null;
+        } catch (AIUnavailableException $exception) {
+            $resumesAt = $exception->pausedUntil();
+
+            Log::info('Job released: AI is paused', [
+                'job' => $job::class,
+                'resumes_at' => $resumesAt->toIso8601String(),
+            ]);
+
+            if (method_exists($job, 'release')) {
+                $job->release((int) now()->diffInSeconds($resumesAt, absolute: true));
             }
 
             return null;

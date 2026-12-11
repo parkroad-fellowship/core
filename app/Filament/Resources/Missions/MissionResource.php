@@ -5,6 +5,8 @@ namespace App\Filament\Resources\Missions;
 use App\Enums\PRFActiveStatus;
 use App\Enums\PRFMissionStatus;
 use App\Enums\PRFMissionSubscriptionStatus;
+use App\Enums\PRFMorphType;
+use App\Enums\PRFReportSummaryKind;
 use App\Filament\Forms\Schemas\AIRecommendationsSchema;
 use App\Filament\Forms\Schemas\ContactSchema;
 use App\Filament\Forms\Schemas\DateTimeSchema;
@@ -26,12 +28,12 @@ use App\Filament\Resources\Missions\RelationManagers\WeatherForecastsRelationMan
 use App\Jobs\AccountingEvent\EmailFinancialReportJob;
 use App\Jobs\AccountingEvent\MakeZeroRequisitionJob;
 use App\Jobs\Mission\ApproveJob;
-use App\Jobs\Mission\GenerateExecutiveSummaryJob;
 use App\Jobs\Mission\NotifySchoolOfMissionJob;
 use App\Jobs\Mission\NotifyWhatsAppGroupJob;
 use App\Jobs\Mission\RejectJob;
 use App\Jobs\Mission\RequestSchoolFeedbackJob;
 use App\Jobs\Mission\UploadFilesToDriveJob;
+use App\Jobs\ReportSummary\CreateJob as CreateReportSummaryJob;
 use App\Models\Mission;
 use App\Models\School;
 use App\Models\User;
@@ -428,8 +430,13 @@ class MissionResource extends Resource
                 ->requiresConfirmation()
                 ->label('Generate Executive Summary')
                 ->modalDescription('AI will generate an executive summary based on mission data.')
-                ->action(function ($record) {
-                    GenerateExecutiveSummaryJob::dispatch($record);
+                ->action(function (Mission $record) {
+                    CreateReportSummaryJob::dispatchSync([
+                        'summarizable_type' => PRFMorphType::MISSION->value,
+                        'summarizable_ulid' => $record->ulid,
+                        'kind' => PRFReportSummaryKind::MISSION_EXECUTIVE->value,
+                        'requested_by' => Auth::id(),
+                    ]);
                     Notification::make()
                         ->title('Generating Summary')
                         ->body('Executive summary generation has been queued.')

@@ -17,4 +17,9 @@ interface AIServiceInterface
      * @return array<array-key, mixed>
      */
     public function structured(AIPrompt $prompt): array;
+
+    /**
+     * The model a feature runs on, for recording with its output.
+     */
+    public function modelFor(string $feature): string;
 }
