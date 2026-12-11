@@ -48,6 +48,7 @@ use App\Http\Controllers\API\MissionQuestionController;
 use App\Http\Controllers\API\MissionSessionController;
 use App\Http\Controllers\API\MissionSubscriptionController;
 use App\Http\Controllers\API\MissionTypeController;
+use App\Http\Controllers\API\MissionWrappedController;
 use App\Http\Controllers\API\ModuleController;
 use App\Http\Controllers\API\PaymentController;
 use App\Http\Controllers\API\PaymentInstructionController;
@@ -425,6 +426,16 @@ Route::middleware([
     });
 
     Route::group([
+        'prefix' => 'v1/mission-wrappeds',
+        'as' => 'api.mission-wrappeds.',
+    ], function () {
+        Route::get('/', [MissionWrappedController::class, 'index'])->name('index');
+        Route::post('/', [MissionWrappedController::class, 'store'])->name('store');
+        Route::get('/{ulid}', [MissionWrappedController::class, 'show'])->name('show');
+        Route::delete('/{ulid}', [MissionWrappedController::class, 'destroy'])->name('destroy');
+    });
+
+    Route::group([
         'prefix' => 'v1/expense-categories',
         'as' => 'api.expense-categories.',
     ], function () {
@@ -509,6 +520,7 @@ Route::middleware([
         Route::match(['put', 'patch'], '/{ulid}', [MemberController::class, 'update'])->name('update');
         Route::post('/{ulid}/media', [MemberController::class, 'attachMedia'])->name('attach-media');
         Route::get('/{ulid}/engagement', [MemberController::class, 'getEngagement'])->name('engagement');
+        Route::get('/{ulid}/wrapped', [MemberController::class, 'getWrapped'])->name('wrapped');
     });
 
     Route::group([

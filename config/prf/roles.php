@@ -654,6 +654,15 @@ return [
             'delete report summary',
             'restore report summary',
             'forceDelete report summary',
+
+            'viewAny mission wrapped',
+            'view mission wrapped',
+            'create mission wrapped',
+            'edit mission wrapped',
+            'delete mission wrapped',
+            'restore mission wrapped',
+            'forceDelete mission wrapped',
+            'viewAll mission wrapped',
         ],
 
         'chairperson' => [
@@ -935,6 +944,12 @@ return [
             'viewAny report summary',
             'view report summary',
             'create report summary',
+
+            'viewAny mission wrapped',
+            'view mission wrapped',
+            'create mission wrapped',
+            'delete mission wrapped',
+            'viewAll mission wrapped',
         ],
 
         'vice chairperson' => [
@@ -1870,6 +1885,12 @@ return [
             'viewAny report summary',
             'view report summary',
             'create report summary',
+
+            'viewAny mission wrapped',
+            'view mission wrapped',
+            'create mission wrapped',
+            'delete mission wrapped',
+            'viewAll mission wrapped',
         ],
 
         'follow-up secretary' => [
@@ -2968,6 +2989,11 @@ return [
             'viewAny lesson member',
             'view lesson member',
             'create lesson member',
+
+            'viewAny mission wrapped',
+            'view mission wrapped',
+            'create mission wrapped',
+            'delete mission wrapped',
         ],
 
         'student' => [

@@ -5,10 +5,12 @@ use App\Helpers\Utils;
 use App\Models\FinancialReport;
 use App\Models\LedgerEntry;
 use App\Models\Mission;
+use App\Models\MissionWrapped;
 use App\Models\Payment;
 use App\Models\Transcript;
 use App\Services\Finance\ReceiptDocument;
 use App\Services\Souls\SoulTotals;
+use App\Settings\TenantSettings;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Route;
@@ -87,6 +89,41 @@ Route::get('/financial-reports/{tenant}/{ulid}', function (string $ulid) {
 
     return FinancialReport::disk()->download((string) $report->file_path, $report->downloadName());
 })->middleware([InitializeTenancyByPath::class, 'signed', 'throttle:60,1'])->name('financial-reports.download');
+
+// A member's Wrapped, shared with supporters. Signed without expiry, no sign-in; only the stored version is read.
+Route::get('/wrapped/{tenant}/{ulid}', function (string $ulid) {
+    $wrapped = MissionWrapped::query()->where('ulid', $ulid)->firstOrFail();
+    $data = $wrapped->wrappedData();
+
+    abort_unless($wrapped->isReady() && $data !== null, 404);
+
+    $settings = TenantSettings::fromCurrentTenant();
+
+    return response()->view(
+        'prf.wrapped.show',
+        [
+            'story' => $data->supporterSafe(),
+            'narrative' => $wrapped->narrative,
+            'organisation' => $settings->organizationName,
+            'logo' => $settings->embeddableLogo(),
+            'pdfURL' => $wrapped->pdfURL(),
+        ],
+        // The URL carries the signature, so it is not passed on to whoever hosts the logo.
+        headers: ['X-Robots-Tag' => 'noindex, nofollow', 'Referrer-Policy' => 'no-referrer'],
+    );
+})->middleware([InitializeTenancyByPath::class, 'signed', 'throttle:60,1'])->name('wrapped.show');
+
+Route::get('/wrapped/{tenant}/{ulid}/pdf', function (string $ulid) {
+    $wrapped = MissionWrapped::query()->where('ulid', $ulid)->firstOrFail();
+
+    abort_unless($wrapped->isReady() && MissionWrapped::disk()->exists((string) $wrapped->file_path), 404);
+
+    return response((string) MissionWrapped::disk()->get((string) $wrapped->file_path), 200, [
+        'Content-Type' => 'application/pdf',
+        'Content-Disposition' => 'inline; filename="missions-wrapped-' . $wrapped->year . '.pdf"',
+        'X-Robots-Tag' => 'noindex, nofollow',
+    ]);
+})->middleware([InitializeTenancyByPath::class, 'signed', 'throttle:60,1'])->name('wrapped.pdf');
 
 require __DIR__ . '/socialstream.php';
 

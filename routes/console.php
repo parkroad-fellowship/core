@@ -5,6 +5,7 @@ use App\Console\Commands\Finance\SendMonthlyReportsCommand;
 use App\Console\Commands\Payment\PollPaymentStatusCommand;
 use App\Console\Commands\Pledge\DispatchDueRemindersCommand;
 use App\Console\Commands\Pledge\ReconcilePaymentsCommand;
+use App\Console\Commands\Wrapped\ReleaseWrappedCommand;
 use Illuminate\Support\Facades\Schedule;
 
 // Every command below that touches tenant data runs once per tenant (RunsForEachTenant).
@@ -40,6 +41,16 @@ Schedule::command(SendMonthlyReportsCommand::class)->monthlyOn(1, '06:00')->with
 
 // Treasurer: delete abandoned workbook uploads and fail their stale pending imports, daily.
 Schedule::command(PruneImportsCommand::class)->daily()->withoutOverlapping()->onOneServer();
+
+// Missions Wrapped: every participating member's year, once a year (date in config/prf/wrapped.php).
+Schedule::command(ReleaseWrappedCommand::class)
+    ->yearlyOn(
+        config()->integer('prf.wrapped.release.month'),
+        config()->integer('prf.wrapped.release.day'),
+        config()->string('prf.wrapped.release.time'),
+    )
+    ->withoutOverlapping()
+    ->onOneServer();
 
 Schedule::command('telescope:prune --hours=48')->daily()->environments(['production']);
 Schedule::command('telescope:prune --hours=12')->daily()->environments(['staging', 'development']);

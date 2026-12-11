@@ -23,6 +23,7 @@ use App\Models\Mission;
 use App\Models\MissionExpense;
 use App\Models\MissionQuestion;
 use App\Models\MissionSession;
+use App\Models\MissionWrapped;
 use App\Models\PersonalAccessToken;
 use App\Models\PRFEvent;
 use App\Models\ReportSummary;
@@ -170,6 +171,7 @@ class AppServiceProvider extends ServiceProvider
             PRFMorphType::REPORT_SUMMARY->value => ReportSummary::class,
             PRFMorphType::FINANCIAL_REPORT->value => FinancialReport::class,
             PRFMorphType::TRANSCRIPT->value => Transcript::class,
+            PRFMorphType::MISSION_WRAPPED->value => MissionWrapped::class,
         ]);
 
         $this->loadCentralDefaults();
