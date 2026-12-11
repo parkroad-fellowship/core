@@ -166,13 +166,11 @@ class MissionSessionsRelationManager extends RelationManager
                 ->columnSpanFull(),
 
             Section::make('Transcript')
-                ->description('Recording transcript for this session')
+                ->description('Recording transcripts for this session')
                 ->schema([
                     View::make('filament.schemas.components.transcript'),
                 ])
-                ->visible(fn(
-                    ?Model $record,
-                ) => $record?->transcripts->contains(fn($t) => filled($t->transcription_content)))
+                ->visible(fn(?Model $record) => $record instanceof MissionSession && $record->transcripts->isNotEmpty())
                 ->collapsible()
                 ->columnSpanFull()
                 ->hiddenOn(['create', 'edit']),

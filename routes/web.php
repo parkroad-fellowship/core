@@ -6,6 +6,7 @@ use App\Models\FinancialReport;
 use App\Models\LedgerEntry;
 use App\Models\Mission;
 use App\Models\Payment;
+use App\Models\Transcript;
 use App\Services\Finance\ReceiptDocument;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -58,6 +59,24 @@ Route::get('/receipts/{tenant}/{ulid}', function (string $ulid, ReceiptDocument 
         'Content-Disposition' => 'inline; filename="' . $receipts->filename($entry) . '"',
     ]);
 })->middleware([InitializeTenancyByPath::class, 'signed', 'throttle:60,1'])->name('receipts.show');
+
+// Share links for a recording and its transcript. Signed without expiry; each visit gets a short-lived file link.
+Route::get('/transcripts/{tenant}/{ulid}/{file}', function (string $ulid, string $file) {
+    $transcript = Transcript::query()->where('ulid', $ulid)->firstOrFail();
+    $media = $file === 'audio' ? $transcript->media : $transcript->textFile;
+
+    // Deleting the session, question or event revokes its links.
+    abort_if($media === null || $transcript->transcriptable === null, 404);
+
+    return redirect()->away(
+        $media->disk === 'azure'
+            ? Utils::convertAzureURLToMediaURL($media->getTemporaryUrl(now()->addMinutes(30)))
+            : $media->getUrl(),
+    );
+})
+    ->whereIn('file', ['audio', 'text'])
+    ->middleware([InitializeTenancyByPath::class, 'signed', 'throttle:60,1'])
+    ->name('transcripts.file');
 
 // Generated finance workbooks, linked from the API and the ready notification. Short-lived signature.
 Route::get('/financial-reports/{tenant}/{ulid}', function (string $ulid) {

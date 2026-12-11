@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Contracts\Services\AIServiceInterface;
+use App\Contracts\Services\AudioConverterInterface;
 use App\Contracts\Services\FirebaseManagerInterface;
 use App\Contracts\Services\GoogleDriveInterface;
 use App\Contracts\Services\GoogleSheetsInterface;
@@ -27,6 +28,7 @@ use App\Models\PRFEvent;
 use App\Models\ReportSummary;
 use App\Models\School;
 use App\Models\Student;
+use App\Models\Transcript;
 use App\Models\User;
 use App\Services\AI\LaravelAIService;
 use App\Services\Firebase\TenantFirebaseFactory;
@@ -37,6 +39,7 @@ use App\Services\NLP\DefaultNLPService;
 use App\Services\Payments\PaystackGateway;
 use App\Services\SMS\SMSManager;
 use App\Services\SpeechToText\AzureSpeechService;
+use App\Services\SpeechToText\FFmpegAudioConverter;
 use App\Services\Weather\TomorrowIOWeatherService;
 use Filament\Actions\ExportAction;
 use Filament\Forms\Components\DatePicker;
@@ -79,6 +82,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(AIServiceInterface::class, LaravelAIService::class);
         $this->app->bind(MapsServiceInterface::class, GoogleMapsService::class);
         $this->app->bind(SpeechToTextServiceInterface::class, AzureSpeechService::class);
+        $this->app->bind(AudioConverterInterface::class, FFmpegAudioConverter::class);
         $this->app->bind(GoogleSheetsInterface::class, GoogleSheetsService::class);
         $this->app->bind(GoogleDriveInterface::class, GoogleDriveService::class);
         $this->app->singleton(FirebaseManagerInterface::class, TenantFirebaseFactory::class);
@@ -165,6 +169,7 @@ class AppServiceProvider extends ServiceProvider
 
             PRFMorphType::REPORT_SUMMARY->value => ReportSummary::class,
             PRFMorphType::FINANCIAL_REPORT->value => FinancialReport::class,
+            PRFMorphType::TRANSCRIPT->value => Transcript::class,
         ]);
 
         $this->loadCentralDefaults();

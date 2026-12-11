@@ -1,0 +1,157 @@
+{
+  "source": "https://example.com/audio.wav",
+  "timestamp": "2026-12-11T08:00:00Z",
+  "durationInTicks": 1234500000,
+  "duration": "PT2M3.45S",
+  "combinedRecognizedPhrases": [
+    {
+      "channel": 0,
+      "display": "Good morning students. Today we read John chapter three. Asante sana. Habari zenu. Let us pray."
+    }
+  ],
+  "recognizedPhrases": [
+    {
+      "recognitionStatus": "Success",
+      "channel": 0,
+      "offset": "PT8.0S",
+      "duration": "PT2.0S",
+      "offsetInTicks": 80000000,
+      "durationInTicks": 20000000,
+      "locale": "sw-KE",
+      "nBest": [
+        {
+          "confidence": 0.9,
+          "display": "Asante sana."
+        },
+        {
+          "confidence": 0.5,
+          "display": "Alternative two of: Asante sana."
+        },
+        {
+          "confidence": 0.3,
+          "display": "Alternative three of: Asante sana."
+        }
+      ],
+      "speaker": 2
+    },
+    {
+      "recognitionStatus": "Success",
+      "channel": 0,
+      "offset": "PT0.5S",
+      "duration": "PT1.5S",
+      "offsetInTicks": 5000000,
+      "durationInTicks": 15000000,
+      "locale": "en-KE",
+      "nBest": [
+        {
+          "confidence": 0.9,
+          "display": "Good morning students."
+        },
+        {
+          "confidence": 0.5,
+          "display": "Alternative two of: Good morning students."
+        },
+        {
+          "confidence": 0.3,
+          "display": "Alternative three of: Good morning students."
+        }
+      ],
+      "speaker": 1
+    },
+    {
+      "recognitionStatus": "Success",
+      "channel": 0,
+      "offset": "PT3.0S",
+      "duration": "PT4.0S",
+      "offsetInTicks": 30000000,
+      "durationInTicks": 40000000,
+      "locale": "en-KE",
+      "nBest": [
+        {
+          "confidence": 0.9,
+          "display": "Today we read John chapter three."
+        },
+        {
+          "confidence": 0.5,
+          "display": "Alternative two of: Today we read John chapter three."
+        },
+        {
+          "confidence": 0.3,
+          "display": "Alternative three of: Today we read John chapter three."
+        }
+      ],
+      "speaker": 1
+    },
+    {
+      "recognitionStatus": "Success",
+      "channel": 1,
+      "offset": "PT4.0S",
+      "duration": "PT1.0S",
+      "offsetInTicks": 40000000,
+      "durationInTicks": 10000000,
+      "locale": "en-KE",
+      "nBest": [
+        {
+          "confidence": 0.9,
+          "display": "Second channel noise."
+        },
+        {
+          "confidence": 0.5,
+          "display": "Alternative two of: Second channel noise."
+        },
+        {
+          "confidence": 0.3,
+          "display": "Alternative three of: Second channel noise."
+        }
+      ],
+      "speaker": 1
+    },
+    {
+      "recognitionStatus": "Success",
+      "channel": 0,
+      "offset": "PT11.0S",
+      "duration": "PT1.5S",
+      "offsetInTicks": 110000000,
+      "durationInTicks": 15000000,
+      "locale": "sw-KE",
+      "nBest": [
+        {
+          "confidence": 0.9,
+          "display": "Habari zenu."
+        },
+        {
+          "confidence": 0.5,
+          "display": "Alternative two of: Habari zenu."
+        },
+        {
+          "confidence": 0.3,
+          "display": "Alternative three of: Habari zenu."
+        }
+      ]
+    },
+    {
+      "recognitionStatus": "Success",
+      "channel": 0,
+      "offset": "PT13.0S",
+      "duration": "PT1.5S",
+      "offsetInTicks": 130000000,
+      "durationInTicks": 15000000,
+      "locale": "en-KE",
+      "nBest": [
+        {
+          "confidence": 0.9,
+          "display": "Let us pray."
+        },
+        {
+          "confidence": 0.5,
+          "display": "Alternative two of: Let us pray."
+        },
+        {
+          "confidence": 0.3,
+          "display": "Alternative three of: Let us pray."
+        }
+      ],
+      "speaker": 1
+    }
+  ]
+}

@@ -1,0 +1,105 @@
+<?php
+
+use App\Enums\PRFTranscriptionStatus;
+use App\Events\Transcript\TranscriptSucceeded;
+use App\Models\Transcript;
+use Database\Seeders\RolesAndPermissionsSeeder;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
+
+beforeEach(function () {
+    new RolesAndPermissionsSeeder()->run();
+    Storage::fake(config()->string('media-library.disk_name'));
+});
+
+describe('index', function () {
+    it('grants transcripts to non-admin roles that hold the transcript permission', function () {
+        actingAsTenantUser(['missions secretary'])->getJson(route('api.transcripts.index'))->assertOk();
+    });
+});
+
+describe('succeeding', function () {
+    it('announces a transcript that succeeds', function () {
+        Event::fake([TranscriptSucceeded::class]);
+        $transcript = Transcript::factory()->create();
+
+        $transcript->update(['status' => PRFTranscriptionStatus::SUCCEEDED]);
+        $transcript->save();
+
+        Event::assertDispatchedTimes(TranscriptSucceeded::class, 1);
+    });
+});
+
+function transcriptWithText(): Transcript
+{
+    $transcript = Transcript::factory()->succeeded()->create();
+    $media = $transcript
+        ->transcriptable
+        ->addMediaFromString('Speaker 1: Good morning.')
+        ->usingFileName("{$transcript->ulid}.txt")
+        ->toMediaCollection(Transcript::TRANSCRIPT_TEXT);
+    $transcript->update(['text_media_id' => $media->id]);
+
+    return $transcript;
+}
+
+describe('share links', function () {
+    it('exposes stable links to the audio and the transcript', function () {
+        $transcript = transcriptWithText();
+
+        $data = actingAsTenantUser()
+            ->getJson(route('api.transcripts.show', $transcript->ulid))
+            ->assertOk()
+            ->assertJsonMissingPath('data.transcription_status_url')
+            ->json('data');
+
+        expect($data['audio_url'])
+            ->toContain('signature=')
+            ->not->toContain('expires=')->and($data['transcript_url'])->toContain('signature=')
+            ->not->toContain('expires=')->and($data['transcription_content_url'])->toBe($data['transcript_url']);
+    });
+
+    it('has no transcript link before there is a transcript', function () {
+        $transcript = Transcript::factory()->create();
+
+        expect($transcript->shareURL('text'))->toBeNull();
+    });
+
+    it('redirects a share link to the file', function (string $file) {
+        $this->get(transcriptWithText()->shareURL($file))->assertRedirect();
+    })->with(['audio', 'text']);
+
+    it('refuses a share link with a tampered signature', function () {
+        $url = transcriptWithText()->shareURL('text');
+
+        $this->get(str_replace('/text?', '/audio?', $url))->assertForbidden();
+    });
+
+    it("returns not found for a deleted transcript's link", function () {
+        $transcript = transcriptWithText();
+        $url = $transcript->shareURL('text');
+        $transcript->delete();
+
+        $this->get($url)->assertNotFound();
+    });
+
+    it('returns not found once the recorded session is deleted', function () {
+        $transcript = transcriptWithText();
+        $url = $transcript->shareURL('audio');
+        $transcript->transcriptable->delete();
+
+        $this->get($url)->assertNotFound();
+    });
+
+    it('returns not found for a link under another tenant', function () {
+        $transcript = transcriptWithText();
+        $url = URL::signedRoute('transcripts.file', [
+            'tenant' => createTenant()->id,
+            'ulid' => $transcript->ulid,
+            'file' => 'text',
+        ]);
+
+        $this->get($url)->assertNotFound();
+    });
+});

@@ -30,6 +30,7 @@ use Filament\Actions\ViewAction;
 use Filament\Forms\Components\Repeater;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
@@ -203,6 +204,16 @@ class PRFEventResource extends Resource
                         )
                         ->columnSpanFull(),
                 ]),
+
+            Section::make('Transcripts')
+                ->description('Transcripts of the recordings of this event')
+                ->schema([
+                    View::make('filament.schemas.components.transcript'),
+                ])
+                ->visible(fn(?PRFEvent $record) => $record?->transcripts->isNotEmpty() ?? false)
+                ->collapsible()
+                ->columnSpanFull()
+                ->hiddenOn(['create', 'edit']),
         ]);
     }
 

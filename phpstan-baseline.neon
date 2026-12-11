@@ -673,12 +673,6 @@ parameters:
 			path: app/Actions/Tenant/ReconcileMemberLinksAction.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\Tenant\:\:\$is_active\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Console/Commands/AccountingEvent/FillBudgetSummaries.php
-
-		-
 			message: '#^Access to an undefined property object\:\:\$amount\.$#'
 			identifier: property.notFound
 			count: 2
@@ -1069,12 +1063,6 @@ parameters:
 			path: app/Console/Commands/Member/LinkToNetworkCommand.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\Tenant\:\:\$is_active\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Console/Commands/Member/RepairMemberEmailsCommand.php
-
-		-
 			message: '#^Access to an undefined property App\\Models\\Tenant\:\:\$name\.$#'
 			identifier: property.notFound
 			count: 3
@@ -1085,12 +1073,6 @@ parameters:
 			identifier: cast.string
 			count: 1
 			path: app/Console/Commands/Member/RepairMemberEmailsCommand.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\Tenant\:\:\$is_active\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Console/Commands/Member/SyncWorkspaceAccountsCommand.php
 
 		-
 			message: '#^Access to an undefined property App\\Models\\Tenant\:\:\$name\.$#'
@@ -1139,12 +1121,6 @@ parameters:
 			identifier: argument.type
 			count: 1
 			path: app/Console/Commands/Mission/CreateSocialMediaPostCommand.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\Tenant\:\:\$is_active\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Console/Commands/Mission/GenerateMissingWeatherRecommendationsCommand.php
 
 		-
 			message: '#^Parameter \#1 \$callback of method App\\Console\\Commands\\Mission\\GenerateMissingWeatherRecommendationsCommand\:\:forEachTenant\(\) expects callable\(App\\Models\\Tenant\)\: void, Closure\(\)\: Illuminate\\Support\\LazyCollection\<int, App\\Models\\Mission\> given\.$#'
@@ -1405,12 +1381,6 @@ parameters:
 			path: app/Console/Commands/PRFEvent/GenerateMissingWeatherRecommendationsCommand.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\Tenant\:\:\$is_active\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Console/Commands/PRFEvent/GenerateMissingWeatherRecommendationsCommand.php
-
-		-
 			message: '#^Parameter \#1 \$callback of method App\\Console\\Commands\\PRFEvent\\GenerateMissingWeatherRecommendationsCommand\:\:forEachTenant\(\) expects callable\(App\\Models\\Tenant\)\: void, Closure\(\)\: Illuminate\\Support\\LazyCollection\<int, App\\Models\\PRFEvent\> given\.$#'
 			identifier: argument.type
 			count: 1
@@ -1423,18 +1393,6 @@ parameters:
 			path: app/Console/Commands/PRFEvent/GenerateMissingWeatherRecommendationsCommand.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\Tenant\:\:\$is_active\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Console/Commands/Payment/PollPaymentStatusCommand.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\Tenant\:\:\$is_active\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Console/Commands/Pledge/DispatchDueRemindersCommand.php
-
-		-
 			message: '#^Cannot cast mixed to int\.$#'
 			identifier: cast.int
 			count: 1
@@ -1445,12 +1403,6 @@ parameters:
 			identifier: cast.string
 			count: 1
 			path: app/Console/Commands/Pledge/DispatchDueRemindersCommand.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\Tenant\:\:\$is_active\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Console/Commands/Pledge/ReconcilePaymentsCommand.php
 
 		-
 			message: '#^Call to method noSandbox\(\) on an unknown class Spatie\\Browsershot\\Browsershot\.$#'
@@ -1799,18 +1751,6 @@ parameters:
 			identifier: missingType.iterableValue
 			count: 1
 			path: app/Contracts/Services/PaymentGatewayInterface.php
-
-		-
-			message: '#^Method App\\Contracts\\Services\\SpeechToTextServiceInterface\:\:getTranscriptionFiles\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: app/Contracts/Services/SpeechToTextServiceInterface.php
-
-		-
-			message: '#^Method App\\Contracts\\Services\\SpeechToTextServiceInterface\:\:getTranscriptionStatus\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: app/Contracts/Services/SpeechToTextServiceInterface.php
 
 		-
 			message: '#^Method App\\Contracts\\Services\\WeatherServiceInterface\:\:getForecast\(\) return type has no value type specified in iterable type array\.$#'
@@ -5677,12 +5617,6 @@ parameters:
 			path: app/Filament/Resources/Missions/RelationManagers/MissionSessionsRelationManager.php
 
 		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$transcripts\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Filament/Resources/Missions/RelationManagers/MissionSessionsRelationManager.php
-
-		-
 			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:missionSessions\(\)\.$#'
 			identifier: method.notFound
 			count: 1
@@ -5737,12 +5671,6 @@ parameters:
 			path: app/Filament/Resources/Missions/RelationManagers/MissionSessionsRelationManager.php
 
 		-
-			message: '#^Cannot access property \$transcription_content on mixed\.$#'
-			identifier: property.nonObject
-			count: 1
-			path: app/Filament/Resources/Missions/RelationManagers/MissionSessionsRelationManager.php
-
-		-
 			message: '#^Cannot access property \$transcripts on mixed\.$#'
 			identifier: property.nonObject
 			count: 2
@@ -5751,7 +5679,7 @@ parameters:
 		-
 			message: '#^Cannot call method contains\(\) on mixed\.$#'
 			identifier: method.nonObject
-			count: 3
+			count: 2
 			path: app/Filament/Resources/Missions/RelationManagers/MissionSessionsRelationManager.php
 
 		-
@@ -13770,78 +13698,6 @@ parameters:
 			path: app/Http/Resources/StudentUser/Resource.php
 
 		-
-			message: '#^Access to an undefined property App\\Http\\Resources\\Transcript\\Resource\:\:\$created_at\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Http/Resources/Transcript/Resource.php
-
-		-
-			message: '#^Access to an undefined property App\\Http\\Resources\\Transcript\\Resource\:\:\$status\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Http/Resources/Transcript/Resource.php
-
-		-
-			message: '#^Access to an undefined property App\\Http\\Resources\\Transcript\\Resource\:\:\$transcriptable\.$#'
-			identifier: property.notFound
-			count: 2
-			path: app/Http/Resources/Transcript/Resource.php
-
-		-
-			message: '#^Access to an undefined property App\\Http\\Resources\\Transcript\\Resource\:\:\$transcriptable_type\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Http/Resources/Transcript/Resource.php
-
-		-
-			message: '#^Access to an undefined property App\\Http\\Resources\\Transcript\\Resource\:\:\$transcription_content\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Http/Resources/Transcript/Resource.php
-
-		-
-			message: '#^Access to an undefined property App\\Http\\Resources\\Transcript\\Resource\:\:\$transcription_content_url\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Http/Resources/Transcript/Resource.php
-
-		-
-			message: '#^Access to an undefined property App\\Http\\Resources\\Transcript\\Resource\:\:\$transcription_status_url\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Http/Resources/Transcript/Resource.php
-
-		-
-			message: '#^Access to an undefined property App\\Http\\Resources\\Transcript\\Resource\:\:\$ulid\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Http/Resources/Transcript/Resource.php
-
-		-
-			message: '#^Access to an undefined property App\\Http\\Resources\\Transcript\\Resource\:\:\$updated_at\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Http/Resources/Transcript/Resource.php
-
-		-
-			message: '#^Cannot access property \$ulid on mixed\.$#'
-			identifier: property.nonObject
-			count: 1
-			path: app/Http/Resources/Transcript/Resource.php
-
-		-
-			message: '#^Cannot call method getTable\(\) on mixed\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: app/Http/Resources/Transcript/Resource.php
-
-		-
-			message: '#^Parameter \#1 \$string of function str expects string\|null, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Http/Resources/Transcript/Resource.php
-
-		-
 			message: '#^Access to an undefined property App\\Http\\Resources\\User\\Resource\:\:\$created_at\.$#'
 			identifier: property.notFound
 			count: 1
@@ -16274,61 +16130,7 @@ parameters:
 			path: app/Jobs/Transcript/PollTranscriptStatusJob.php
 
 		-
-			message: '#^Argument of an invalid type mixed supplied for foreach, only iterables are supported\.$#'
-			identifier: foreach.nonIterable
-			count: 2
-			path: app/Jobs/Transcript/PollTranscriptStatusJob.php
-
-		-
-			message: '#^Binary operation "\." between mixed and "\\n"\|"\\r\\n" results in an error\.$#'
-			identifier: binaryOp.invalid
-			count: 1
-			path: app/Jobs/Transcript/PollTranscriptStatusJob.php
-
-		-
-			message: '#^Cannot access offset ''contentUrl'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: app/Jobs/Transcript/PollTranscriptStatusJob.php
-
-		-
-			message: '#^Cannot access offset ''display'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: app/Jobs/Transcript/PollTranscriptStatusJob.php
-
-		-
-			message: '#^Cannot access offset ''links'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: app/Jobs/Transcript/PollTranscriptStatusJob.php
-
-		-
-			message: '#^Cannot access offset ''nBest'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: app/Jobs/Transcript/PollTranscriptStatusJob.php
-
-		-
-			message: '#^Cannot access offset ''recognizedPhrases'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: app/Jobs/Transcript/PollTranscriptStatusJob.php
-
-		-
-			message: '#^Parameter \#1 \$filesUrl of method App\\Contracts\\Services\\SpeechToTextServiceInterface\:\:getTranscriptionFiles\(\) expects string, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Jobs/Transcript/PollTranscriptStatusJob.php
-
-		-
 			message: '#^Parameter \#1 \$statusUrl of method App\\Contracts\\Services\\SpeechToTextServiceInterface\:\:getTranscriptionStatus\(\) expects string, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: app/Jobs/Transcript/PollTranscriptStatusJob.php
-
-		-
-			message: '#^Parameter \#1 \$url of static method Illuminate\\Http\\Client\\PendingRequest\<false\>\:\:get\(\) expects string, mixed given\.$#'
 			identifier: argument.type
 			count: 1
 			path: app/Jobs/Transcript/PollTranscriptStatusJob.php
@@ -16337,24 +16139,6 @@ parameters:
 			message: '#^Access to an undefined property App\\Models\\MissionQuestion\|App\\Models\\MissionSession\|App\\Models\\PRFEvent\:\:\$ulid\.$#'
 			identifier: property.notFound
 			count: 2
-			path: app/Jobs/Transcript/ProcessAudioTranscriptJob.php
-
-		-
-			message: '#^Match expression does not handle remaining values\: \(class\-string\<App\\Models\\MissionQuestion\>&literal\-string\)\|\(class\-string\<App\\Models\\MissionSession\>&literal\-string\)\|\(class\-string\<App\\Models\\PRFEvent\>&literal\-string\)$#'
-			identifier: match.unhandled
-			count: 3
-			path: app/Jobs/Transcript/ProcessAudioTranscriptJob.php
-
-		-
-			message: '#^Offset ''self'' might not exist on non\-empty\-array\{self\?\: string, status\?\: string, id\?\: string\}\.$#'
-			identifier: offsetAccess.notFound
-			count: 1
-			path: app/Jobs/Transcript/ProcessAudioTranscriptJob.php
-
-		-
-			message: '#^Offset ''status'' might not exist on non\-empty\-array\{self\?\: string, status\?\: string, id\?\: string\}\.$#'
-			identifier: offsetAccess.notFound
-			count: 1
 			path: app/Jobs/Transcript/ProcessAudioTranscriptJob.php
 
 		-
@@ -18268,12 +18052,6 @@ parameters:
 			path: app/Models/PRFEvent.php
 
 		-
-			message: '#^Method App\\Models\\PRFEvent\:\:transcripts\(\) return type with generic class Illuminate\\Database\\Eloquent\\Relations\\MorphMany does not specify its types\: TRelatedModel, TDeclaringModel$#'
-			identifier: missingType.generics
-			count: 1
-			path: app/Models/PRFEvent.php
-
-		-
 			message: '#^Method App\\Models\\PRFEvent\:\:weatherForecasts\(\) return type with generic class Illuminate\\Database\\Eloquent\\Relations\\MorphMany does not specify its types\: TRelatedModel, TDeclaringModel$#'
 			identifier: missingType.generics
 			count: 1
@@ -19108,26 +18886,8 @@ parameters:
 			path: app/Models/Transcript.php
 
 		-
-			message: '#^Method App\\Models\\Transcript\:\:media\(\) return type with generic class Illuminate\\Database\\Eloquent\\Relations\\BelongsTo does not specify its types\: TRelatedModel, TDeclaringModel$#'
-			identifier: missingType.generics
-			count: 1
-			path: app/Models/Transcript.php
-
-		-
-			message: '#^Method App\\Models\\Transcript\:\:missionSession\(\) return type with generic class Illuminate\\Database\\Eloquent\\Relations\\BelongsTo does not specify its types\: TRelatedModel, TDeclaringModel$#'
-			identifier: missingType.generics
-			count: 1
-			path: app/Models/Transcript.php
-
-		-
 			message: '#^Method App\\Models\\Transcript\:\:resolveRouteBindingQuery\(\) should return Illuminate\\Database\\Eloquent\\Builder\<static\(App\\Models\\Transcript\)\>\|Illuminate\\Database\\Eloquent\\Relations\\Relation\<static\(App\\Models\\Transcript\), \*, \*\> but returns Illuminate\\Contracts\\Database\\Eloquent\\Builder\.$#'
 			identifier: return.type
-			count: 1
-			path: app/Models/Transcript.php
-
-		-
-			message: '#^Method App\\Models\\Transcript\:\:transcriptable\(\) return type with generic class Illuminate\\Database\\Eloquent\\Relations\\MorphTo does not specify its types\: TRelatedModel, TDeclaringModel$#'
-			identifier: missingType.generics
 			count: 1
 			path: app/Models/Transcript.php
 
@@ -21499,42 +21259,6 @@ parameters:
 			identifier: cast.string
 			count: 1
 			path: app/Services/SMS/SMSManager.php
-
-		-
-			message: '#^Binary operation "\." between ''https\://'' and mixed results in an error\.$#'
-			identifier: binaryOp.invalid
-			count: 1
-			path: app/Services/SpeechToText/AzureSpeechService.php
-
-		-
-			message: '#^Method App\\Services\\SpeechToText\\AzureSpeechService\:\:getTranscriptionFiles\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: app/Services/SpeechToText/AzureSpeechService.php
-
-		-
-			message: '#^Method App\\Services\\SpeechToText\\AzureSpeechService\:\:getTranscriptionFiles\(\) should return array\{values\?\: array\} but returns mixed\.$#'
-			identifier: return.type
-			count: 1
-			path: app/Services/SpeechToText/AzureSpeechService.php
-
-		-
-			message: '#^Method App\\Services\\SpeechToText\\AzureSpeechService\:\:getTranscriptionStatus\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: app/Services/SpeechToText/AzureSpeechService.php
-
-		-
-			message: '#^Method App\\Services\\SpeechToText\\AzureSpeechService\:\:getTranscriptionStatus\(\) should return array\{status\: string, links\?\: array\} but returns mixed\.$#'
-			identifier: return.type
-			count: 1
-			path: app/Services/SpeechToText/AzureSpeechService.php
-
-		-
-			message: '#^Method App\\Services\\SpeechToText\\AzureSpeechService\:\:transcribe\(\) should return array\{self\?\: string, status\?\: string, id\?\: string\} but returns mixed\.$#'
-			identifier: return.type
-			count: 1
-			path: app/Services/SpeechToText/AzureSpeechService.php
 
 		-
 			message: '#^Cannot access offset ''error\-codes'' on mixed\.$#'

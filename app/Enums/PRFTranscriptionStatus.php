@@ -2,12 +2,35 @@
 
 namespace App\Enums;
 
-enum PRFTranscriptionStatus: int
+use Filament\Support\Contracts\HasColor;
+use Filament\Support\Contracts\HasLabel;
+
+enum PRFTranscriptionStatus: int implements HasLabel, HasColor
 {
     case NOT_STARTED = 1;
     case RUNNING = 2;
     case SUCCEEDED = 3;
     case FAILED = 4;
+
+    public function getLabel(): string
+    {
+        return match ($this) {
+            self::NOT_STARTED => 'Not Started',
+            self::RUNNING => 'Running',
+            self::FAILED => 'Failed',
+            self::SUCCEEDED => 'Succeeded',
+        };
+    }
+
+    public function getColor(): string
+    {
+        return match ($this) {
+            self::NOT_STARTED => 'gray',
+            self::RUNNING => 'warning',
+            self::SUCCEEDED => 'success',
+            self::FAILED => 'danger',
+        };
+    }
 
     public static function getElements(): array
     {

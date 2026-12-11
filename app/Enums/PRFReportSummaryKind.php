@@ -6,6 +6,7 @@ use App\Enums\Concerns\HasEnumHelpers;
 use App\Models\FinancialReport;
 use App\Models\Mission;
 use App\Models\PRFEvent;
+use App\Models\Transcript;
 use Filament\Support\Contracts\HasColor;
 use Filament\Support\Contracts\HasLabel;
 use Illuminate\Database\Eloquent\Model;
@@ -20,6 +21,7 @@ enum PRFReportSummaryKind: int implements HasLabel, HasColor
     case MISSION_EXECUTIVE = 1;
     case EVENT_REPORT = 2;
     case FINANCE_NARRATIVE = 3;
+    case TRANSCRIPT = 4;
 
     /**
      * The AI feature name, for the `ai.models.{feature}` override.
@@ -30,6 +32,7 @@ enum PRFReportSummaryKind: int implements HasLabel, HasColor
             self::MISSION_EXECUTIVE => 'executive_summary',
             self::EVENT_REPORT => 'event_report',
             self::FINANCE_NARRATIVE => 'finance_narrative',
+            self::TRANSCRIPT => 'transcript_summary',
         };
     }
 
@@ -39,6 +42,7 @@ enum PRFReportSummaryKind: int implements HasLabel, HasColor
             self::MISSION_EXECUTIVE => 'Mission executive summary',
             self::EVENT_REPORT => 'Event report',
             self::FINANCE_NARRATIVE => 'Finance narrative',
+            self::TRANSCRIPT => 'Recording summary',
         };
     }
 
@@ -48,6 +52,7 @@ enum PRFReportSummaryKind: int implements HasLabel, HasColor
             self::MISSION_EXECUTIVE => 'primary',
             self::EVENT_REPORT => 'info',
             self::FINANCE_NARRATIVE => 'success',
+            self::TRANSCRIPT => 'gray',
         };
     }
 
@@ -62,6 +67,7 @@ enum PRFReportSummaryKind: int implements HasLabel, HasColor
             'mission' => self::MISSION_EXECUTIVE,
             'event' => self::EVENT_REPORT,
             'financial-report' => self::FINANCE_NARRATIVE,
+            'transcript' => self::TRANSCRIPT,
         ];
     }
 
@@ -76,6 +82,7 @@ enum PRFReportSummaryKind: int implements HasLabel, HasColor
             self::MISSION_EXECUTIVE => PRFMorphType::MISSION,
             self::EVENT_REPORT => PRFMorphType::EVENT,
             self::FINANCE_NARRATIVE => PRFMorphType::FINANCIAL_REPORT,
+            self::TRANSCRIPT => PRFMorphType::TRANSCRIPT,
         };
     }
 
@@ -88,6 +95,7 @@ enum PRFReportSummaryKind: int implements HasLabel, HasColor
             self::MISSION_EXECUTIVE => Mission::class,
             self::EVENT_REPORT => PRFEvent::class,
             self::FINANCE_NARRATIVE => FinancialReport::class,
+            self::TRANSCRIPT => Transcript::class,
         };
     }
 
