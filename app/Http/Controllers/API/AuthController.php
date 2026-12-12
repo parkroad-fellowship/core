@@ -5,6 +5,7 @@ namespace App\Http\Controllers\API;
 use App\Enums\PRFAppTopics;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
+use App\Http\Requests\Auth\LogoutRequest;
 use App\Http\Requests\Auth\RegisterRequest;
 use App\Http\Requests\Auth\SocialAuthRequest;
 use App\Http\Requests\User\UpdateRequest;
@@ -12,6 +13,7 @@ use App\Http\Resources\User\Resource;
 use App\Jobs\Auth\LoginSocialLeaderJob;
 use App\Jobs\Auth\LoginSocialUserJob;
 use App\Jobs\Auth\LoginUserJob;
+use App\Jobs\Auth\LogoutJob;
 use App\Jobs\Auth\RegisterJob;
 use App\Jobs\Auth\RegisterStudentJob;
 use App\Models\APIClient;
@@ -57,7 +59,7 @@ class AuthController extends Controller
             }
 
             return response()->json([
-                'token' => $this->createTokenForClient($user, $apiClient)->plainTextToken,
+                'token' => $this->createTokenForClient($user, $apiClient, $validated['device_id'])->plainTextToken,
             ]);
         } catch (Throwable $th) {
             return response()->json([
@@ -97,13 +99,15 @@ class AuthController extends Controller
     }
 
     /**
-     * Logout the authenticated user.
+     * Sign out the phone making the request. Other phones on the same account stay signed in.
      */
-    public function logout(): JsonResponse
+    public function logout(LogoutRequest $request): JsonResponse
     {
-        $user = User::query()->where('id', Auth::id())->firstOrFail();
-
-        $user->tokens()->delete();
+        LogoutJob::dispatchSync(
+            $request->user(),
+            $request->validated('fcm_token'),
+            PRFAppTopics::fromAppHeader($request->header('X-PRF-App', '')),
+        );
 
         return response()->json([
             'message' => 'Logged out',
@@ -140,7 +144,7 @@ class AuthController extends Controller
             }
 
             return response()->json([
-                'token' => $this->createTokenForClient($user, $apiClient)->plainTextToken,
+                'token' => $this->createTokenForClient($user, $apiClient, $validated['device_id'])->plainTextToken,
             ]);
         } catch (Exception $e) {
             return response()->json([
@@ -256,7 +260,7 @@ class AuthController extends Controller
             }
 
             return response()->json([
-                'token' => $this->createTokenForClient($user, $apiClient)->plainTextToken,
+                'token' => $this->createTokenForClient($user, $apiClient, $validated['device_id'])->plainTextToken,
             ]);
         } catch (Exception $e) {
             return response()->json([
@@ -276,11 +280,14 @@ class AuthController extends Controller
         return APIClient::query()->active()->where('app_id', $appId)->first();
     }
 
-    private function createTokenForClient(User $user, ?APIClient $apiClient): NewAccessToken
+    private function createTokenForClient(User $user, ?APIClient $apiClient, ?string $deviceId = null): NewAccessToken
     {
-        $tokenName = $apiClient ? "auth_token:{$apiClient->app_id}" : 'auth_token';
+        $tokenName = implode(':', array_filter(
+            ['auth_token', $apiClient?->app_id, $deviceId],
+            fn(?string $part) => filled($part),
+        ));
 
-        // Delete old tokens for the same app to enforce single-session per app
+        // One session per app per phone: only this phone's earlier token is replaced
         $user->tokens()->where('name', $tokenName)->delete();
 
         $token = $user->createToken($tokenName);

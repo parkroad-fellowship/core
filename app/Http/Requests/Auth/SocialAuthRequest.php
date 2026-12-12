@@ -27,6 +27,8 @@ class SocialAuthRequest extends FormRequest
         return [
             'provider' => ['required', 'string'],
             'access_token' => ['required', 'string'],
+            'device_id' => ['required', 'string', 'max:64'],
+            'device_name' => ['nullable', 'string', 'max:120'],
             // TODO: Enable after mobile setup
             // 'cf-turnstile-response' => app(TurnstileService::class)->fieldRules(),
         ];

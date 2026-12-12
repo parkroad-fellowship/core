@@ -33,6 +33,7 @@ it('returns a token when user is authenticated', function () {
         [
             'email' => $user->email,
             'password' => $password,
+            'device_id' => 'phone-a',
         ],
         [
             'X-Tenant' => tenantId(),
@@ -60,6 +61,7 @@ it('returns the user details when a user provides a valid authentication token',
         [
             'email' => $user->email,
             'password' => $password,
+            'device_id' => 'phone-a',
         ],
         [
             'X-Tenant' => tenantId(),
@@ -100,6 +102,7 @@ it('logs out a user when they provide their token', function () {
         [
             'email' => $user->email,
             'password' => $password,
+            'device_id' => 'phone-a',
         ],
         [
             'X-Tenant' => tenantId(),
@@ -143,6 +146,7 @@ it('returns a user with requested relations', function () {
         [
             'email' => $user->email,
             'password' => $password,
+            'device_id' => 'phone-a',
         ],
         [
             'X-Tenant' => tenantId(),
@@ -227,6 +231,7 @@ it('returns an existing user with requested relations', function () {
         [
             'email' => $user->email,
             'password' => $password,
+            'device_id' => 'phone-a',
         ],
         [
             'X-Tenant' => tenantId(),

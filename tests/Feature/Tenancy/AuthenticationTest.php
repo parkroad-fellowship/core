@@ -20,6 +20,7 @@ it('issues tenant-bound tokens on login', function () {
     $response = $this->withHeader('X-Tenant', $tenant->id)->postJson(route('api.auth.login'), [
         'email' => $user->email,
         'password' => 'password',
+        'device_id' => 'phone-a',
     ]);
 
     $response->assertOk();
@@ -41,6 +42,7 @@ it('rejects token used in wrong tenant', function () {
     $loginResponse = $this->withHeader('X-Tenant', $tenantA->id)->postJson(route('api.auth.login'), [
         'email' => $user->email,
         'password' => 'password',
+        'device_id' => 'phone-a',
     ]);
     $tokenA = $loginResponse->json('token');
 
