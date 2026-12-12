@@ -42,6 +42,12 @@ Schedule::command(SendMonthlyReportsCommand::class)->monthlyOn(1, '06:00')->with
 // Treasurer: delete abandoned workbook uploads and fail their stale pending imports, daily.
 Schedule::command(PruneImportsCommand::class)->daily()->withoutOverlapping()->onOneServer();
 
+// Idempotency keys are kept for 7 days.
+Schedule::command(\App\Console\Commands\Idempotency\PruneKeysCommand::class)
+    ->dailyAt('03:00')
+    ->withoutOverlapping()
+    ->onOneServer();
+
 // Missions Wrapped: every participating member's year, once a year (date in config/prf/wrapped.php).
 Schedule::command(ReleaseWrappedCommand::class)
     ->yearlyOn(

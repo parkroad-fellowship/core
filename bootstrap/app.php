@@ -8,13 +8,13 @@ use Illuminate\Foundation\Configuration\Middleware;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
-        web: __DIR__.'/../routes/web.php',
+        web: __DIR__ . '/../routes/web.php',
         api: [
-            __DIR__.'/../routes/api/v1.php',
-            __DIR__.'/../routes/api/v2.php',
+            __DIR__ . '/../routes/api/v1.php',
+            __DIR__ . '/../routes/api/v2.php',
         ],
-        commands: __DIR__.'/../routes/console.php',
-        channels: __DIR__.'/../routes/channels.php',
+        commands: __DIR__ . '/../routes/console.php',
+        channels: __DIR__ . '/../routes/channels.php',
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) {
@@ -27,11 +27,15 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'feature' => \App\Http\Middleware\CheckFeature::class,
+            'idempotent' => \App\Http\Middleware\IdempotentRequests::class,
             'tenant.initialized' => \App\Http\Middleware\EnsureTenantIsInitialized::class,
             'tenant.validate' => \App\Http\Middleware\ValidateTenant::class,
         ]);
 
-        $middleware->prependToPriorityList(\Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests::class, \App\Http\Middleware\EnsureTenantIsInitialized::class);
+        $middleware->prependToPriorityList(
+            \Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests::class,
+            \App\Http\Middleware\EnsureTenantIsInitialized::class,
+        );
 
         $middleware->throttleApi('api');
 
@@ -46,4 +50,5 @@ return Application::configure(basePath: dirname(__DIR__))
             \Stancl\Tenancy\Contracts\TenantCouldNotBeIdentifiedException $exception,
             \Illuminate\Http\Request $request,
         ) => $request->expectsJson() ? response()->json(['message' => 'Organisation not found.'], 404) : abort(404));
-    })->create();
+    })
+    ->create();

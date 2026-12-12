@@ -139,6 +139,7 @@ Route::middleware([
     'tenant.initialized',
     'auth:sanctum',
     'tenant.validate',
+    'idempotent',
 ])->group(function () {
     Route::group([
         'prefix' => 'v1/auth',

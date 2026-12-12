@@ -26,6 +26,7 @@ return [
         'Accept',
         'Authorization',
         'Content-Type',
+        'Idempotency-Key',
         'X-App-Version',
         'X-PRF-App',
         'X-PRF-App-ID',
@@ -35,7 +36,7 @@ return [
         'X-Requested-With',
     ],
 
-    'exposed_headers' => [],
+    'exposed_headers' => ['Idempotent-Replayed'],
 
     'max_age' => 0,
 
