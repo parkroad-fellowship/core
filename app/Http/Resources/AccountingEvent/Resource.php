@@ -59,15 +59,17 @@ class Resource extends JsonResource
     private function accountability(): array
     {
         $row = app(AccountabilityService::class)->row($this->resource);
-        $categories = ExpenseCategory::query()->whereIn('id', array_keys($row->expenses))->get()->keyBy('id');
+        // Every expense has a category; one removed since still names it.
+        $categories = ExpenseCategory::query()
+            ->withTrashed()
+            ->whereIn('id', array_keys($row->expenses))
+            ->get()
+            ->keyBy('id');
 
         return [
             'disbursed' => $row->disbursed,
             'expenses' => collect($row->expenses)->map(fn(int $amount, $categoryId) => [
-                // Null for spending without a category.
-                'expense_category' => $categories->has($categoryId)
-                    ? new \App\Http\Resources\ExpenseCategory\Resource($categories->get($categoryId))
-                    : null,
+                'expense_category' => new \App\Http\Resources\ExpenseCategory\Resource($categories->get($categoryId)),
                 'amount' => $amount,
             ])->values(),
             'transaction_costs' => $row->transactionCosts,

@@ -90,6 +90,21 @@ it('covers every desk and can be narrowed to one', function () {
         ->toHaveCount(1);
 });
 
+it('still names the category of an expense after the category is removed', function () {
+    $event = AccountingEvent::factory()->create();
+    $fare = ExpenseCategory::factory()->create(['name' => 'Fare']);
+    AllocationEntry::factory()->for($event)->debit(500, $fare)->create();
+    $fare->delete();
+
+    actingAsTenantUser()
+        ->getJson(route('api.accounting-events.show', [
+            'ulid' => $event->ulid,
+            'include' => 'allocationEntries,refunds',
+        ]))
+        ->assertOk()
+        ->assertJsonPath('data.accountability.expenses.0.expense_category.ulid', $fare->ulid);
+});
+
 it('lets the treasurer record a verdict with remarks through the API', function () {
     $event = chongoriaMission();
 

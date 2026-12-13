@@ -111,7 +111,7 @@ class AllocationEntry extends Model implements HasMedia, HasQueryBuilderCapabili
      */
     public function expenseCategory(): BelongsTo
     {
-        return $this->belongsTo(ExpenseCategory::class);
+        return $this->belongsTo(ExpenseCategory::class)->withTrashed();
     }
 
     /**
