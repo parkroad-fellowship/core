@@ -4,18 +4,17 @@ namespace App\Notifications\StudentEnquiry;
 
 use App\Contracts\HasTargetApp;
 use App\Enums\PRFAppTopics;
-use App\Enums\PRFEnvironment;
+use App\Enums\PRFNotificationType;
+use App\Helpers\AppLink;
 use App\Models\StudentEnquiry;
 use App\Notifications\BaseNotification;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
-use NotificationChannels\Fcm\FcmChannel;
 use NotificationChannels\Fcm\FcmMessage;
-use NotificationChannels\Fcm\Resources\Notification as FcmNotification;
 
 /**
- * Not sent yet: via() returns no channels until enquiry push notifications are switched on.
- * To enable, return the channels in via() and add a listener on StudentEnquiryCreated that
- * sends it to the members who answer enquiries.
+ * Not sent yet. To enable, remove the via() override below and add a listener on
+ * StudentEnquiryCreated that sends it to the members who answer enquiries.
  */
 class StudentEnquiryCreatedNotification extends BaseNotification implements HasTargetApp
 {
@@ -29,31 +28,11 @@ class StudentEnquiryCreatedNotification extends BaseNotification implements HasT
     }
 
     /**
-     * Get the notification's delivery channels.
-     *
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        return [];
-        $channels = [
-            // 'mail'
-        ];
-        if ($this->shouldSendFcm($notifiable)) {
-            $channels[] = FcmChannel::class;
-        }
-
-        return $channels;
-    }
-
-    /**
      * Get the mail representation of the notification.
      */
     public function toMail(object $notifiable): MailMessage
     {
         $studentEnquiry = $this->studentEnquiry;
-        $appStores = config('prf.app.app_stores');
-
         return new MailMessage()
             ->replyTo(config('prf.app.missions_desk.emails')[0] ?? config('mail.from.address'))
             ->subject('📩 New Student Enquiry Requires Your Response')
@@ -80,27 +59,46 @@ class StudentEnquiryCreatedNotification extends BaseNotification implements HasT
             ->line('')
             ->line('**📱 Access the App:**')
             ->line('')
-            ->action('📱 Open Android App', $appStores['android']['url'])
-            ->line('**Alternative Downloads:**')
-            ->line("🍎 [iOS App Store]({$appStores['ios']['url']})")
-            ->line("📲 [Huawei AppGallery]({$appStores['huawei']['url']})")
+            ->action('Open in the app', AppLink::for('missions', $this->target()))
             ->line('')
             ->line('Thank you for your commitment to supporting our students! 🙏');
     }
 
-    /**
-     * Get the FCM representation of the notification.
-     */
-    public function toFcm($notifiable)
+    public function type(): PRFNotificationType
     {
-        $studentEnquiry = $this->studentEnquiry;
-        $title = 'New Student Enquiry';
-        $body = 'A student has submitted an enquiry and needs your response.';
+        return PRFNotificationType::STUDENT_ENQUIRY_CREATED;
+    }
 
-        return new FcmMessage(notification: new FcmNotification(title: $title, body: $body))->data([
-            'type' => 'student_enquiry',
-            'student_enquiry_ulid' => $studentEnquiry->ulid,
-            'target_app' => PRFAppTopics::MISSIONS_APP->value,
-        ])->topic(PRFEnvironment::fromEnv(config('app.env'))->value . '_' . PRFAppTopics::MISSIONS_APP->value);
+    public function title(object $notifiable): string
+    {
+        return 'New Student Enquiry';
+    }
+
+    public function body(object $notifiable): string
+    {
+        return 'A student has submitted an enquiry and needs your response.';
+    }
+
+    /**
+     * @return array{kind: string, ulids: array<string, string>}
+     */
+    public function target(): array
+    {
+        return ['kind' => 'student_enquiry', 'ulids' => ['student_enquiry' => $this->studentEnquiry->ulid]];
+    }
+
+    /**
+     * Stored only, until enquiry push notifications are switched on.
+     *
+     * @return list<string>
+     */
+    public function via(object $notifiable): array
+    {
+        return $notifiable instanceof Model ? ['database'] : [];
+    }
+
+    public function toFcm(object $notifiable): FcmMessage
+    {
+        return $this->push($notifiable, ['student_enquiry_ulid' => $this->studentEnquiry->ulid]);
     }
 }

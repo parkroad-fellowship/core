@@ -53,6 +53,7 @@ use App\Http\Controllers\API\MissionTypeController;
 use App\Http\Controllers\API\MissionWrappedController;
 use App\Http\Controllers\API\ModuleController;
 use App\Http\Controllers\API\MoneyToComeBackController;
+use App\Http\Controllers\API\NotificationController;
 use App\Http\Controllers\API\PaymentController;
 use App\Http\Controllers\API\PaymentInstructionController;
 use App\Http\Controllers\API\PaymentTypeController;
@@ -158,6 +159,15 @@ Route::middleware([
         Route::delete('/delete-student-profile', [AuthController::class, 'deleteStudentProfile'])->name(
             'delete-student-profile',
         );
+    });
+
+    Route::group([
+        'prefix' => 'v1/notifications',
+        'as' => 'api.notifications.',
+    ], function () {
+        Route::get('/', [NotificationController::class, 'index'])->name('index');
+        Route::post('/read-all', [NotificationController::class, 'readAll'])->name('read-all');
+        Route::post('/{id}/read', [NotificationController::class, 'read'])->name('read');
     });
 
     Route::group([
@@ -789,6 +799,13 @@ Route::middleware([
         Route::get('/{ulid}', [SpeakerController::class, 'show'])->name('show');
         Route::match(['put', 'patch'], '/{ulid}', [SpeakerController::class, 'update'])->name('update');
         Route::delete('/{ulid}', [SpeakerController::class, 'destroy'])->name('destroy');
+        Route::post('/{ulid}/photos', [SpeakerController::class, 'attachPhoto'])->name('photos.store');
+        Route::post('/{ulid}/photos/{media}/main', [SpeakerController::class, 'setMainPhoto'])
+            ->whereUuid('media')
+            ->name('photos.main');
+        Route::delete('/{ulid}/photos/{media}', [SpeakerController::class, 'deletePhoto'])
+            ->whereUuid('media')
+            ->name('photos.destroy');
     });
 
     Route::group([

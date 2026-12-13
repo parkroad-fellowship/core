@@ -2,6 +2,7 @@
 
 namespace App\Notifications\Mission;
 
+use App\Enums\PRFNotificationType;
 use App\Notifications\BaseNotification;
 use Illuminate\Notifications\Messages\MailMessage;
 
@@ -12,16 +13,6 @@ class MissionExecutiveSummariesReportNotification extends BaseNotification
         public int $missionCount,
         public ?string $dateRange = null,
     ) {}
-
-    /**
-     * Get the notification's delivery channels.
-     *
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        return ['mail'];
-    }
 
     /**
      * Get the mail representation of the notification.
@@ -56,13 +47,26 @@ class MissionExecutiveSummariesReportNotification extends BaseNotification
         return $message;
     }
 
-    /**
-     * Get the array representation of the notification.
-     *
-     * @return array<string, mixed>
-     */
-    public function toArray(object $notifiable): array
+    public function type(): PRFNotificationType
     {
-        return [];
+        return PRFNotificationType::MISSION_EXECUTIVE_SUMMARIES;
+    }
+
+    public function title(object $notifiable): string
+    {
+        return 'Mission Executive Summaries Report';
+    }
+
+    public function body(object $notifiable): string
+    {
+        return "Executive summaries for {$this->missionCount} missions have been sent by email.";
+    }
+
+    /**
+     * @return array{kind: string, ulids: array<string, string>}
+     */
+    public function target(): array
+    {
+        return ['kind' => 'report', 'ulids' => []];
     }
 }

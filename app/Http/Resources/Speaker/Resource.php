@@ -23,6 +23,14 @@ class Resource extends JsonResource
             'email' => $this->email,
             'title' => $this->title,
             'bio' => $this->bio,
+            'created_by_ai' => (bool) $this->created_by_ai,
+
+            'main_photo' => $this->whenLoaded('media', function () {
+                $photo = $this->resource->mainPhoto();
+
+                return $photo ? new \App\Http\Resources\SpeakerPhoto\Resource($photo) : null;
+            }),
+            'photos' => $this->whenLoaded('photos', fn() => \App\Http\Resources\SpeakerPhoto\Resource::collection($this->resource->photos)),
 
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,

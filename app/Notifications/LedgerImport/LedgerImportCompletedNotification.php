@@ -2,6 +2,7 @@
 
 namespace App\Notifications\LedgerImport;
 
+use App\Enums\PRFNotificationType;
 use App\Enums\PRFProcessingStatus;
 use App\Filament\Pages\ImportWorkbook;
 use App\Filament\Resources\LedgerEntries\LedgerEntryResource;
@@ -16,51 +17,6 @@ class LedgerImportCompletedNotification extends BaseNotification
     public function __construct(
         public LedgerImport $ledgerImport,
     ) {}
-
-    /**
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        return ['database', 'mail'];
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    public function toDatabase(object $notifiable): array
-    {
-        $import = $this->ledgerImport;
-        $summary = $import->summary ?? [];
-        $completed = $import->status === PRFProcessingStatus::COMPLETED;
-        $count = fn(string $key): int => is_numeric($summary[$key] ?? null) ? (int) $summary[$key] : 0;
-
-        return PanelNotification::make()
-            ->status($completed ? 'success' : 'danger')
-            ->title("Workbook import {$import->status->getLabel()}: {$import->original_name}")
-            ->body(
-                $completed
-                    ? sprintf(
-                        '%d lines posted, %d skipped as duplicates, %d left unmapped.',
-                        $count('posted'),
-                        $count('skipped'),
-                        $count('unmapped'),
-                    )
-                    : $import->error ?? 'No further details recorded.',
-            )
-            ->actions([
-                Action::make('open')
-                    ->label($completed ? 'Open the cashbook' : 'Try again')
-                    ->button()
-                    ->url(
-                        $completed
-                            ? LedgerEntryResource::getUrl('index', isAbsolute: false, panel: 'admin')
-                            : ImportWorkbook::getUrl(isAbsolute: false, panel: 'admin'),
-                    )
-                    ->markAsRead(),
-            ])
-            ->getDatabaseMessage();
-    }
 
     public function toMail(object $notifiable): MailMessage
     {
@@ -88,5 +44,71 @@ class LedgerImportCompletedNotification extends BaseNotification
         }
 
         return $mail;
+    }
+
+    public function type(): PRFNotificationType
+    {
+        return PRFNotificationType::LEDGER_IMPORT_COMPLETED;
+    }
+
+    public function title(object $notifiable): string
+    {
+        return "Workbook import {$this->ledgerImport->status->getLabel()}: {$this->ledgerImport->original_name}";
+    }
+
+    public function body(object $notifiable): string
+    {
+        $import = $this->ledgerImport;
+
+        if ($import->status !== PRFProcessingStatus::COMPLETED) {
+            return $import->error ?? 'No further details recorded.';
+        }
+
+        $summary = $import->summary ?? [];
+        $count = fn(string $key): int => is_numeric($summary[$key] ?? null) ? (int) $summary[$key] : 0;
+
+        return sprintf(
+            '%d lines posted, %d skipped as duplicates, %d left unmapped.',
+            $count('posted'),
+            $count('skipped'),
+            $count('unmapped'),
+        );
+    }
+
+    /**
+     * @return array{kind: string, ulids: array<string, string>}
+     */
+    public function target(): array
+    {
+        return ['kind' => 'ledger_import', 'ulids' => ['ledger_import' => $this->ledgerImport->ulid]];
+    }
+
+    /**
+     * The keys Filament's notification bell reads, on top of the app's own.
+     *
+     * @return array<string, mixed>
+     */
+    public function toDatabase(object $notifiable): array
+    {
+        $completed = $this->ledgerImport->status === PRFProcessingStatus::COMPLETED;
+
+        $panel = PanelNotification::make()
+            ->status($completed ? 'success' : 'danger')
+            ->title($this->title($notifiable))
+            ->body($this->body($notifiable))
+            ->actions([
+                Action::make('open')
+                    ->label($completed ? 'Open the cashbook' : 'Try again')
+                    ->button()
+                    ->url(
+                        $completed
+                            ? LedgerEntryResource::getUrl('index', isAbsolute: false, panel: 'admin')
+                            : ImportWorkbook::getUrl(isAbsolute: false, panel: 'admin'),
+                    )
+                    ->markAsRead(),
+            ])
+            ->getDatabaseMessage();
+
+        return [...$this->toArray($notifiable), ...$panel];
     }
 }

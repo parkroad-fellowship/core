@@ -4,17 +4,18 @@ namespace App\Notifications\Requisition;
 
 use App\Contracts\HasTargetApp;
 use App\Enums\PRFAppTopics;
-use App\Enums\PRFEnvironment;
 use App\Enums\PRFNotificationType;
+use App\Helpers\AppLink;
 use App\Models\Requisition;
 use App\Notifications\BaseNotification;
+use App\Notifications\Concerns\BuildsFinanceTargets;
 use Illuminate\Notifications\Messages\MailMessage;
-use NotificationChannels\Fcm\FcmChannel;
 use NotificationChannels\Fcm\FcmMessage;
-use NotificationChannels\Fcm\Resources\Notification as FcmNotification;
 
 class RequisitionRejectedNotification extends BaseNotification implements HasTargetApp
 {
+    use BuildsFinanceTargets;
+
     public function __construct(
         public Requisition $requisition,
     ) {}
@@ -22,21 +23,6 @@ class RequisitionRejectedNotification extends BaseNotification implements HasTar
     public function targetApp(object $notifiable): PRFAppTopics
     {
         return PRFAppTopics::LEADERSHIP_APP;
-    }
-
-    /**
-     * Get the notification's delivery channels.
-     *
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        $channels = ['mail'];
-        if ($this->shouldSendFcm($notifiable)) {
-            $channels[] = FcmChannel::class;
-        }
-
-        return $channels;
     }
 
     /**
@@ -74,7 +60,7 @@ class RequisitionRejectedNotification extends BaseNotification implements HasTar
             ->line('3. Submit a new requisition if needed')
             ->line('4. Contact the approver if you need clarification')
             ->line('')
-            ->action('View Requisition Details', config('prf.app.leadership_app.android.url'))
+            ->action('View Requisition Details', AppLink::for('leadership', $this->target()))
             ->line('')
             ->line(
                 'If you have any questions about this rejection, please don\'t hesitate to reach out to the approver.',
@@ -84,25 +70,40 @@ class RequisitionRejectedNotification extends BaseNotification implements HasTar
             ->salutation('Best regards,');
     }
 
-    public function toFcm($notifiable)
+    public function type(): PRFNotificationType
     {
-        $requisition = $this->requisition;
-        $requisition->load(['accountingEvent']);
+        return PRFNotificationType::REQUISITION_REJECTED;
+    }
 
-        $eventName = $requisition->accountingEvent->name ?? 'Unknown Event';
-        $totalAmount = number_format($requisition->total_amount, 2);
+    public function title(object $notifiable): string
+    {
+        return '❌ Requisition Rejected';
+    }
 
-        $title = '❌ Requisition Rejected';
-        $body = "The {$eventName} requisition (KES {$totalAmount}) has been rejected. Please review the details.";
+    public function body(object $notifiable): string
+    {
+        $total = number_format($this->requisition->total_amount, 2);
+        $event = $this->requisition->accountingEvent->name ?? 'Unknown Event';
 
-        return new FcmMessage(notification: new FcmNotification(title: $title, body: $body))->data([
-            'type' => PRFNotificationType::REQUISITION_REJECTED->value,
-            'requisition_ulid' => $requisition->ulid,
-            'event_name' => $eventName,
-            'total_amount' => (string) $requisition->total_amount,
-            'rejection_reason' => $requisition->approval_notes ?? 'No reason provided',
+        return "The {$event} requisition (KES {$total}) has been rejected. Please review the details.";
+    }
+
+    /**
+     * @return array{kind: string, ulids: array<string, string>}
+     */
+    public function target(): array
+    {
+        return $this->requisitionTarget($this->requisition);
+    }
+
+    public function toFcm(object $notifiable): FcmMessage
+    {
+        return $this->push($notifiable, [
+            'requisition_ulid' => $this->requisition->ulid,
+            'event_name' => $this->requisition->accountingEvent->name ?? 'Unknown Event',
+            'total_amount' => (string) $this->requisition->total_amount,
+            'rejection_reason' => $this->requisition->approval_notes ?? 'No reason provided',
             'notification_action' => 'view_requisition',
-            'target_app' => PRFAppTopics::LEADERSHIP_APP->value,
-        ])->topic(PRFEnvironment::fromEnv(config('app.env'))->value . '_' . PRFAppTopics::LEADERSHIP_APP->value);
+        ]);
     }
 }

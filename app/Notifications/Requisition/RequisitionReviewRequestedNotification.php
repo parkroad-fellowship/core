@@ -4,17 +4,18 @@ namespace App\Notifications\Requisition;
 
 use App\Contracts\HasTargetApp;
 use App\Enums\PRFAppTopics;
-use App\Enums\PRFEnvironment;
 use App\Enums\PRFNotificationType;
+use App\Helpers\AppLink;
 use App\Models\Requisition;
 use App\Notifications\BaseNotification;
+use App\Notifications\Concerns\BuildsFinanceTargets;
 use Illuminate\Notifications\Messages\MailMessage;
-use NotificationChannels\Fcm\FcmChannel;
 use NotificationChannels\Fcm\FcmMessage;
-use NotificationChannels\Fcm\Resources\Notification as FcmNotification;
 
 class RequisitionReviewRequestedNotification extends BaseNotification implements HasTargetApp
 {
+    use BuildsFinanceTargets;
+
     public function __construct(
         public Requisition $requisition,
     ) {}
@@ -22,21 +23,6 @@ class RequisitionReviewRequestedNotification extends BaseNotification implements
     public function targetApp(object $notifiable): PRFAppTopics
     {
         return PRFAppTopics::LEADERSHIP_APP;
-    }
-
-    /**
-     * Get the notification's delivery channels.
-     *
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        $channels = ['mail'];
-        if ($this->shouldSendFcm($notifiable)) {
-            $channels[] = FcmChannel::class;
-        }
-
-        return $channels;
     }
 
     /**
@@ -78,7 +64,7 @@ class RequisitionReviewRequestedNotification extends BaseNotification implements
             ->line('• Ensure the requisition aligns with the event budget')
             ->line('• Add approval notes if rejecting to guide the requester')
             ->line('')
-            ->action('Review Requisition Now', config('prf.app.leadership_app.android.url'))
+            ->action('Review Requisition Now', AppLink::for('leadership', $this->target()))
             ->line('')
             ->line('Please complete your review soon to avoid delays in event preparation.')
             ->line('')
@@ -86,27 +72,42 @@ class RequisitionReviewRequestedNotification extends BaseNotification implements
             ->salutation('Best regards,');
     }
 
-    public function toFcm($notifiable)
+    public function type(): PRFNotificationType
     {
-        $requisition = $this->requisition;
-        $requisition->load(['accountingEvent', 'member']);
+        return PRFNotificationType::REQUISITION_REVIEW_REQUESTED;
+    }
 
-        $eventName = $requisition->accountingEvent->name ?? 'Unknown Event';
-        $requesterName = $requisition->member->full_name ?? 'Unknown Member';
-        $totalAmount = number_format($requisition->total_amount, 2);
+    public function title(object $notifiable): string
+    {
+        return '📋 Review Required';
+    }
 
-        $title = '📋 Review Required';
-        $body = "{$requesterName} submitted a {$eventName} requisition (KES {$totalAmount}) for your review.";
+    public function body(object $notifiable): string
+    {
+        $total = number_format($this->requisition->total_amount, 2);
+        $event = $this->requisition->accountingEvent->name ?? 'Unknown Event';
+        $requester = $this->requisition->member->full_name ?? 'Unknown Member';
 
-        return new FcmMessage(notification: new FcmNotification(title: $title, body: $body))->data([
-            'type' => PRFNotificationType::REQUISITION_REVIEW_REQUESTED->value,
-            'requisition_ulid' => $requisition->ulid,
-            'event_name' => $eventName,
-            'requester_name' => $requesterName,
-            'total_amount' => (string) $requisition->total_amount,
+        return "{$requester} submitted a {$event} requisition (KES {$total}) for your review.";
+    }
+
+    /**
+     * @return array{kind: string, ulids: array<string, string>}
+     */
+    public function target(): array
+    {
+        return $this->requisitionTarget($this->requisition);
+    }
+
+    public function toFcm(object $notifiable): FcmMessage
+    {
+        return $this->push($notifiable, [
+            'requisition_ulid' => $this->requisition->ulid,
+            'event_name' => $this->requisition->accountingEvent->name ?? 'Unknown Event',
+            'total_amount' => (string) $this->requisition->total_amount,
+            'requester_name' => $this->requisition->member->full_name ?? 'Unknown Member',
             'notification_action' => 'review_requisition',
             'priority' => 'high',
-            'target_app' => PRFAppTopics::LEADERSHIP_APP->value,
-        ])->topic(PRFEnvironment::fromEnv(config('app.env'))->value . '_' . PRFAppTopics::LEADERSHIP_APP->value);
+        ]);
     }
 }

@@ -2,6 +2,7 @@
 
 use App\Exports\AccountingEvent\Export;
 use App\Helpers\Utils;
+use App\Http\Controllers\AppLinkController;
 use App\Models\FinancialReport;
 use App\Models\LedgerEntry;
 use App\Models\Mission;
@@ -124,6 +125,15 @@ Route::get('/wrapped/{tenant}/{ulid}/pdf', function (string $ulid) {
         'X-Robots-Tag' => 'noindex, nofollow',
     ]);
 })->middleware([InitializeTenancyByPath::class, 'signed', 'throttle:60,1'])->name('wrapped.pdf');
+
+// App links. The two well-known files let phones open `/open/…` in the apps; the page is the fallback.
+Route::get('/.well-known/assetlinks.json', [AppLinkController::class, 'assetLinks'])->name('app-links.asset-links');
+Route::get('/.well-known/apple-app-site-association', [AppLinkController::class, 'appleAssociation'])->name(
+    'app-links.apple-association',
+);
+Route::get('/open/{app}/{tenant?}/{kind?}/{ulid?}', [AppLinkController::class, 'show'])->middleware(
+    'throttle:60,1',
+)->name('app-links.open');
 
 require __DIR__ . '/socialstream.php';
 

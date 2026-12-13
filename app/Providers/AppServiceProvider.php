@@ -72,6 +72,12 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        // Stored notifications record the tenant they were written in.
+        $this->app->bind(
+            \Illuminate\Notifications\Channels\DatabaseChannel::class,
+            \App\Tenancy\TenantDatabaseChannel::class,
+        );
+
         $this->app->bind(
             \App\Contracts\Services\WorkspaceDirectoryInterface::class,
             \App\Services\Google\Workspace\GoogleWorkspaceDirectory::class,

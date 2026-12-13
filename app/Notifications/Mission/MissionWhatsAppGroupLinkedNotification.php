@@ -4,14 +4,12 @@ namespace App\Notifications\Mission;
 
 use App\Contracts\HasTargetApp;
 use App\Enums\PRFAppTopics;
-use App\Enums\PRFEnvironment;
 use App\Enums\PRFNotificationType;
+use App\Helpers\AppLink;
 use App\Models\Mission;
 use App\Notifications\BaseNotification;
 use Illuminate\Notifications\Messages\MailMessage;
-use NotificationChannels\Fcm\FcmChannel;
 use NotificationChannels\Fcm\FcmMessage;
-use NotificationChannels\Fcm\Resources\Notification as FcmNotification;
 
 class MissionWhatsAppGroupLinkedNotification extends BaseNotification implements HasTargetApp
 {
@@ -25,29 +23,12 @@ class MissionWhatsAppGroupLinkedNotification extends BaseNotification implements
     }
 
     /**
-     * Get the notification's delivery channels.
-     *
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        $channels = ['mail'];
-        if ($this->shouldSendFcm($notifiable)) {
-            $channels[] = FcmChannel::class;
-        }
-
-        return $channels;
-    }
-
-    /**
      * Get the mail representation of the notification.
      */
     public function toMail(object $notifiable): MailMessage
     {
         $mission = $this->mission;
         $mission->load(['school', 'missionType']);
-
-        $appStores = config('prf.app.app_stores');
 
         return new MailMessage()
             ->replyTo(config('prf.app.missions_desk.emails')[0] ?? config('mail.from.address'))
@@ -76,27 +57,41 @@ class MissionWhatsAppGroupLinkedNotification extends BaseNotification implements
             ->action('💬 Join WhatsApp Group', $mission->whats_app_link)
             ->line('')
             ->line('**Stay Updated:** You can also access mission information through the PRF app:')
-            ->line("📲 [Android Play Store]({$appStores['android']['url']})")
-            ->line("🍎 [iOS App Store]({$appStores['ios']['url']})")
-            ->line("📲 [Huawei AppGallery]({$appStores['huawei']['url']})")
+            ->line('[Open the mission in the app](' . AppLink::for('missions', $this->target()) . ')')
             ->line('')
             ->line('---')
             ->line('We\'re excited to have you as part of this mission team!')
             ->line('');
     }
 
-    public function toFcm($notifiable)
+    public function type(): PRFNotificationType
     {
-        $mission = $this->mission;
-        $mission->load(['school', 'missionType']);
-        $title = "WhatsApp Group Ready: {$mission->school->name}";
-        $body = "Your WhatsApp group for the {$mission->missionType->name} mission to {$mission->school->name} is ready.";
+        return PRFNotificationType::MISSION_WHATSAPP_GROUP_LINKED;
+    }
 
-        return new FcmMessage(notification: new FcmNotification(title: $title, body: $body))->data([
-            'type' => PRFNotificationType::MISSION_WHATSAPP_GROUP_LINKED->value,
-            'mission_ulid' => $mission->ulid,
-            'whats_app_link' => $mission->whats_app_link,
-            'target_app' => PRFAppTopics::MISSIONS_APP->value,
-        ])->topic(PRFEnvironment::fromEnv(config('app.env'))->value . '_' . PRFAppTopics::MISSIONS_APP->value);
+    public function title(object $notifiable): string
+    {
+        return "WhatsApp Group Ready: {$this->mission->school->name}";
+    }
+
+    public function body(object $notifiable): string
+    {
+        return "Your WhatsApp group for the {$this->mission->missionType->name} mission to {$this->mission->school->name} is ready.";
+    }
+
+    /**
+     * @return array{kind: string, ulids: array<string, string>}
+     */
+    public function target(): array
+    {
+        return ['kind' => 'mission', 'ulids' => ['mission' => $this->mission->ulid]];
+    }
+
+    public function toFcm(object $notifiable): FcmMessage
+    {
+        return $this->push($notifiable, [
+            'mission_ulid' => $this->mission->ulid,
+            'whats_app_link' => (string) $this->mission->whats_app_link,
+        ]);
     }
 }

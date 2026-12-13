@@ -4,17 +4,15 @@ namespace App\Notifications\AccountingEvent;
 
 use App\Contracts\HasTargetApp;
 use App\Enums\PRFAppTopics;
-use App\Enums\PRFEnvironment;
 use App\Enums\PRFNotificationType;
 use App\Models\AccountingEvent;
 use App\Models\Mission;
 use App\Models\PRFEvent;
 use App\Models\Requisition;
 use App\Notifications\BaseNotification;
+use App\Notifications\Concerns\BuildsFinanceTargets;
 use Illuminate\Notifications\Messages\MailMessage;
-use NotificationChannels\Fcm\FcmChannel;
 use NotificationChannels\Fcm\FcmMessage;
-use NotificationChannels\Fcm\Resources\Notification as FcmNotification;
 
 /**
  * An accounting event was opened for a mission or an event: the responsible desk should raise
@@ -22,6 +20,8 @@ use NotificationChannels\Fcm\Resources\Notification as FcmNotification;
  */
 class AccountingEventCreatedNotification extends BaseNotification implements HasTargetApp
 {
+    use BuildsFinanceTargets;
+
     public function __construct(
         public AccountingEvent $accountingEvent,
     ) {}
@@ -31,34 +31,19 @@ class AccountingEventCreatedNotification extends BaseNotification implements Has
         return PRFAppTopics::LEADERSHIP_APP;
     }
 
-    /**
-     * @return list<string>
-     */
-    public function via(object $notifiable): array
-    {
-        return $this->shouldSendFcm($notifiable) ? ['mail', FcmChannel::class] : ['mail'];
-    }
-
     public function toMail(object $notifiable): MailMessage
     {
         return new MailMessage()
-            ->subject($this->title())
-            ->line($this->body());
+            ->subject($this->title($notifiable))
+            ->line($this->body($notifiable));
     }
 
-    public function toFcm(object $notifiable): FcmMessage
+    public function type(): PRFNotificationType
     {
-        $requisition = Requisition::query()->where('accounting_event_id', $this->accountingEvent->id)->first();
-
-        return new FcmMessage(notification: new FcmNotification(title: $this->title(), body: $this->body()))->data([
-            'type' => PRFNotificationType::ACCOUNTING_EVENT_CREATED->value,
-            'accounting_event_ulid' => $this->accountingEvent->ulid,
-            'requisition_ulid' => (string) ($requisition?->ulid ?? ''),
-            'target_app' => PRFAppTopics::LEADERSHIP_APP->value,
-        ])->topic(PRFEnvironment::fromEnv(config('app.env'))->value . '_' . PRFAppTopics::LEADERSHIP_APP->value);
+        return PRFNotificationType::ACCOUNTING_EVENT_CREATED;
     }
 
-    private function title(): string
+    public function title(object $notifiable): string
     {
         $source = $this->accountingEvent->accountingEventable;
 
@@ -78,10 +63,35 @@ class AccountingEventCreatedNotification extends BaseNotification implements Has
         };
     }
 
-    private function body(): string
+    public function body(object $notifiable): string
     {
         $what = $this->accountingEvent->accountingEventable instanceof Mission ? 'mission' : 'event';
 
         return "An accounting event has been created for this {$what}. Please go ahead and make or edit the requisition.";
+    }
+
+    /**
+     * @return array{kind: string, ulids: array<string, string>}
+     */
+    public function target(): array
+    {
+        $requisition = $this->requisition();
+
+        return $requisition
+            ? $this->requisitionTarget($requisition)
+            : $this->accountingEventTarget($this->accountingEvent);
+    }
+
+    public function toFcm(object $notifiable): FcmMessage
+    {
+        return $this->push($notifiable, [
+            'accounting_event_ulid' => $this->accountingEvent->ulid,
+            'requisition_ulid' => (string) ($this->requisition()?->ulid ?? ''),
+        ]);
+    }
+
+    private function requisition(): ?Requisition
+    {
+        return Requisition::query()->where('accounting_event_id', $this->accountingEvent->id)->first();
     }
 }

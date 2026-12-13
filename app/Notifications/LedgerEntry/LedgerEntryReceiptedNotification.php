@@ -2,7 +2,9 @@
 
 namespace App\Notifications\LedgerEntry;
 
+use App\Enums\PRFNotificationType;
 use App\Models\LedgerEntry;
+use App\Notifications\Concerns\StoresWithTarget;
 use App\Services\Finance\ImpactSummaryService;
 use App\Services\Finance\ReceiptDocument;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -15,17 +17,11 @@ use Illuminate\Notifications\Notification;
  */
 class LedgerEntryReceiptedNotification extends Notification
 {
+    use StoresWithTarget;
+
     public function __construct(
         public LedgerEntry $ledgerEntry,
     ) {}
-
-    /**
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        return ['mail'];
-    }
 
     public function toMail(object $notifiable): MailMessage
     {
@@ -46,5 +42,28 @@ class LedgerEntryReceiptedNotification extends Notification
             ->salutation('With gratitude, the Treasurer');
 
         return $mail->attachData($receipts->pdf($entry), $receipts->filename($entry), ['mime' => 'application/pdf']);
+    }
+
+    public function type(): PRFNotificationType
+    {
+        return PRFNotificationType::LEDGER_ENTRY_RECEIPTED;
+    }
+
+    public function title(object $notifiable): string
+    {
+        return "Receipt {$this->ledgerEntry->receipt_number}";
+    }
+
+    public function body(object $notifiable): string
+    {
+        return 'Thank you for your gift. Your receipt has been sent by email.';
+    }
+
+    /**
+     * @return array{kind: string, ulids: array<string, string>}
+     */
+    public function target(): array
+    {
+        return ['kind' => 'ledger_entry', 'ulids' => ['ledger_entry' => $this->ledgerEntry->ulid]];
     }
 }

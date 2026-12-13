@@ -8,7 +8,6 @@ use App\Notifications\Mission\MissionExecutiveSummariesReportNotification;
 use App\Services\Souls\SoulTotals;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
-use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\Notification;
 use Spatie\Browsershot\Browsershot;
 use Spatie\TemporaryDirectory\TemporaryDirectory;
@@ -163,31 +162,17 @@ class ExportExecutiveSummariesToPDF extends Command
             $this->line('Sending email to mission desk...');
 
             try {
-                $notifiable = new class {
-                    use Notifiable;
-
-                    public function getKey()
-                    {
-                        return 'mission-desk';
-                    }
-
-                    public function routeNotificationForMail()
-                    {
-                        return config('prf.app.missions_desk.emails');
-                    }
-                };
-
-                Notification::sendNow(
-                    $notifiable,
-                    new MissionExecutiveSummariesReportNotification(
-                        filePath: $localPath,
-                        missionCount: $missions->count(),
-                        dateRange: $dateRange,
-                    ),
-                );
+                Notification::route(
+                    'mail',
+                    config('prf.app.missions_desk.emails'),
+                )->notifyNow(new MissionExecutiveSummariesReportNotification(
+                    filePath: $localPath,
+                    missionCount: $missions->count(),
+                    dateRange: $dateRange,
+                ));
 
                 $this->info('✓ Email sent successfully to mission desk');
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 $this->error('Failed to send email: ' . $e->getMessage());
                 $temporaryDirectory->delete();
 
