@@ -32,14 +32,14 @@ function shownBalances(): array
         ->json('data');
 }
 
-function approvedRequisition(int $total): Requisition
-{
-    return Requisition::factory()->create([
-        'approval_status' => PRFApprovalStatus::APPROVED,
-        'approved_at' => now(),
-        'total_amount' => $total,
-    ]);
-}
+// function approvedRequisition(int $total): Requisition
+// {
+//     return Requisition::factory()->create([
+//         'approval_status' => PRFApprovalStatus::APPROVED,
+//         'approved_at' => now(),
+//         'total_amount' => $total,
+//     ]);
+// }
 
 it('lists active accounts with ledger balances and the total', function () {
     LedgerEntry::factory()->create(['financial_account_id' => $this->paybill->id, 'amount' => 5_000]);
