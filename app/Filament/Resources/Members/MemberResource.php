@@ -644,7 +644,6 @@ class MemberResource extends Resource
                                         ->live()
                                         ->nullable()
                                         ->maxSize(10240)
-                                        ->preserveFilenames()
                                         ->afterStateUpdated(function ($state) {
                                             if ($state) {
                                                 Notification::make()
@@ -665,14 +664,13 @@ class MemberResource extends Resource
                                             '.xlsx',
                                             '.xls',
                                         ])
-                                        ->directory('temp-imports')
+                                        ->directory(fn(): string => 'temp-imports/' . tenant('id'))
                                         ->disk('azure_tmp')
                                         ->maxSize(10240)
                                         ->uploadingMessage('Uploading to Azure...')
                                         ->helperText('Alternative upload method using Azure Blob Storage directly.')
                                         ->columnSpanFull()
-                                        ->nullable()
-                                        ->preserveFilenames(),
+                                        ->nullable(),
                                 ]),
                             ])
                             ->columnSpanFull(),

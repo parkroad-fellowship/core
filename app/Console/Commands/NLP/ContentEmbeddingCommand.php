@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands\NLP;
 
+use App\Console\Concerns\RunsForOneTenant;
 use App\Jobs\NLP\EmbedContentJob;
 use App\Models\BibleVerse;
 use App\Models\MissionFaq;
@@ -12,12 +13,14 @@ use Illuminate\Support\Str;
 
 class ContentEmbeddingCommand extends Command
 {
+    use RunsForOneTenant;
+
     /**
      * The name and signature of the console command.
      *
      * @var string
      */
-    protected $signature = 'prf:nlp:embed-content';
+    protected $signature = 'prf:nlp:embed-content {--tenant= : The id of the tenant to run for}';
 
     /**
      * The console command description.
@@ -30,6 +33,11 @@ class ContentEmbeddingCommand extends Command
      * Execute the console command.
      */
     public function handle(): int
+    {
+        return $this->forTenantOption(fn(): int => $this->runForTenant());
+    }
+
+    private function runForTenant(): int
     {
         $this->info('Starting content embedding process...');
 

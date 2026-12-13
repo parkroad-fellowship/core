@@ -33,7 +33,7 @@ class AccountingEventFinancialsReadyNotification extends BaseNotification
             ->line('')
             ->line('Please find attached the comprehensive financial report for the event.')
             ->line('')
-            ->line("📄 **Report File:** {$this->fileName}")
+            ->line('📄 **Report File:** ' . basename($this->fileName))
             ->line('')
             ->line('**Document Contents:**')
             ->line('• Detailed expense breakdown and receipts')
@@ -48,7 +48,7 @@ class AccountingEventFinancialsReadyNotification extends BaseNotification
             )
             ->line('')
             ->line('---')
-            ->attachData(Storage::get($this->fileName), $this->fileName, [
+            ->attachData(Storage::get($this->fileName), basename($this->fileName), [
                 'mime' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             ]);
     }

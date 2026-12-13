@@ -10,7 +10,6 @@ use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Attributes\Backoff;
 use Illuminate\Queue\Attributes\Queue;
 use Illuminate\Queue\Attributes\Tries;
-use Illuminate\Support\Facades\Bus;
 
 /**
  * The "you will be told when it is paid" SMS, sent only if that is still true when it runs: the
@@ -36,8 +35,7 @@ class SendApprovalSMSJob implements ShouldQueue
             return;
         }
 
-        // Sent now, as what was just checked could change in a queue. Not dispatchSync(): the sync
-        // queue's job events would leave the worker inside this tenant afterwards.
-        Bus::dispatchNow(new SendSMSJob($this->phoneNumber, $this->message, $this->requisition));
+        // Now, not queued again: what was just checked could change while it waited.
+        SendSMSJob::dispatchSync($this->phoneNumber, $this->message, $this->requisition);
     }
 }

@@ -90,7 +90,7 @@ class RequisitionPaidOutNotification extends BaseNotification implements HasTarg
             ->action('Open in the app', AppLink::for($this->appLinkName($notifiable), $this->target()));
 
         if ($this->fileName !== null) {
-            $mail->attachData(Storage::get($this->fileName), $this->fileName, [
+            $mail->attachData(Storage::get($this->fileName), basename($this->fileName), [
                 'mime' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             ]);
         }

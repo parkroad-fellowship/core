@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands\Reporting;
 
+use App\Console\Concerns\RunsForEachTenant;
 use App\Jobs\Mission\GenerateWeatherRecommendationsJob;
 use App\Models\Mission;
 use App\Models\PRFEvent;
@@ -9,6 +10,8 @@ use Illuminate\Console\Command;
 
 class GenerateWeatherRecommendations extends Command
 {
+    use RunsForEachTenant;
+
     /**
      * The name and signature of the console command.
      *
@@ -27,6 +30,13 @@ class GenerateWeatherRecommendations extends Command
      * Execute the console command.
      */
     public function handle(): int
+    {
+        $this->forEachTenant(fn() => $this->queueRecommendations());
+
+        return $this->tenantExitCode();
+    }
+
+    private function queueRecommendations(): void
     {
         $delayInSeconds = 0;
 
@@ -47,7 +57,5 @@ class GenerateWeatherRecommendations extends Command
                 $delayInSeconds += 62; // Increase delay for next job
             }
         });
-
-        return self::SUCCESS;
     }
 }

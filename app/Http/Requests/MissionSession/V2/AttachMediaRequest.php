@@ -3,6 +3,7 @@
 namespace App\Http\Requests\MissionSession\V2;
 
 use App\Models\MissionSession;
+use App\Rules\Media\TemporaryUploadPath;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -27,6 +28,7 @@ class AttachMediaRequest extends FormRequest
             'media_file_storage_path' => [
                 'required',
                 'string',
+                new TemporaryUploadPath(),
             ],
             'collection' => [
                 'required',

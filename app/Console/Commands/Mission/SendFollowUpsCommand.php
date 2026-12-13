@@ -70,7 +70,7 @@ class SendFollowUpsCommand extends Command
                 continue;
             }
 
-            $notification = new MissionFollowUpNotification($mission, [$this->line($mission, $completion)]);
+            $notification = new MissionFollowUpNotification($mission, [$this->summariseMission($mission, $completion)]);
 
             $sent += $this->sendToDesk($notification, MissionFollowUpSend::DAY_AFTER, $mission);
         }
@@ -112,7 +112,7 @@ class SendFollowUpsCommand extends Command
         }
 
         $lines = $missions
-            ->map(fn(Mission $mission): string => $this->line($mission, $completion))
+            ->map(fn(Mission $mission): string => $this->summariseMission($mission, $completion))
             ->values()
             ->all();
 
@@ -168,7 +168,7 @@ class SendFollowUpsCommand extends Command
             ->with(['school', 'missionType', 'accountingEvent', 'media']);
     }
 
-    private function line(Mission $mission, MissionCompletionService $completion): string
+    private function summariseMission(Mission $mission, MissionCompletionService $completion): string
     {
         $place = $mission->school?->name ?: $mission->missionType?->name;
         $missing = $completion->missingRequiredItems($mission);

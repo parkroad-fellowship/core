@@ -42,7 +42,11 @@ class GenerateApprovalExportJob implements ShouldQueue
         $requisition = Requisition::query()->findOrFail($this->requisitionId);
 
         // Generate an excel sheet
-        $fileName = Utils::generateRequisitionFileName(requisition: $requisition, type: 'approval', extension: '.xlsx');
+        $fileName = Utils::financeMailPath($requisition, Utils::generateRequisitionFileName(
+            requisition: $requisition,
+            type: 'approval',
+            extension: '.xlsx',
+        ));
         Excel::store(export: new Export(requisitionId: $requisition->id), filePath: $fileName);
 
         if (!$this->notify) {

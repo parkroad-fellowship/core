@@ -178,7 +178,7 @@ trait HandlesMedia
                     continue;
                 }
 
-                DeleteTemporaryFileJob::dispatch(['azure_tmp', 'azure'], $storagePath);
+                DeleteTemporaryFileJob::dispatch(['azure_tmp'], $storagePath);
 
                 return $media;
             }
@@ -193,7 +193,7 @@ trait HandlesMedia
                 ]))
                 ->toMediaCollection($collection);
 
-            DeleteTemporaryFileJob::dispatch(['azure_tmp', 'azure'], $storagePath);
+            DeleteTemporaryFileJob::dispatch(['azure_tmp'], $storagePath);
 
             return $media->load('uploadedByUser');
         } finally {

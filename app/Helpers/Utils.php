@@ -209,6 +209,15 @@ class Utils
             ->__toString();
     }
 
+    /**
+     * Where an emailed finance sheet is kept. The default disk is shared by every organisation and two of
+     * them can have events of the same name, so the tenant and the record are part of the path.
+     */
+    public static function financeMailPath(AccountingEvent|Requisition $record, string $fileName): string
+    {
+        return "finance-mail/{$record->tenant_id}/{$record->ulid}/{$fileName}";
+    }
+
     public static function generateMissionsScheduleFileName(?string $termName = null, string $extension = '.pdf')
     {
         $year = now()->year;

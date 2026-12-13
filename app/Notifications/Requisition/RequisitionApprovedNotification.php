@@ -94,7 +94,7 @@ class RequisitionApprovedNotification extends BaseNotification implements HasTar
             ->line('')
             ->salutation('Best regards,')
             ->line('---')
-            ->attachData(Storage::get($this->fileName), $this->fileName, [
+            ->attachData(Storage::get($this->fileName), basename($this->fileName), [
                 'mime' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             ]);
     }

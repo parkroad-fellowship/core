@@ -75,7 +75,9 @@ class UserResource extends Resource
                                 placeholder: 'e.g., John Doe',
                                 required: true,
                                 helperText: 'Enter the user\'s full name as it should appear throughout the system.',
-                            )->prefixIcon('heroicon-o-user'),
+                            )
+                                ->disabled(fn(?User $record): bool => self::isSharedAccount($record))
+                                ->prefixIcon('heroicon-o-user'),
 
                             ContactSchema::emailField(
                                 name: 'email',
@@ -84,6 +86,7 @@ class UserResource extends Resource
                                 helperText: 'Primary email address for login and system notifications. Must be unique across all users.',
                             )
                                 ->unique(ignoreRecord: true)
+                                ->disabled(fn(?User $record): bool => self::isSharedAccount($record))
                                 ->placeholder('e.g., user@example.com')
                                 ->prefixIcon('heroicon-o-envelope'),
                         ]),
@@ -97,7 +100,9 @@ class UserResource extends Resource
                                 placeholder: 'e.g., Africa/Nairobi',
                                 required: true,
                                 helperText: 'Enter the user\'s timezone as it should appear throughout the system.',
-                            )->prefixIcon('heroicon-o-user'),
+                            )
+                                ->disabled(fn(?User $record): bool => self::isSharedAccount($record))
+                                ->prefixIcon('heroicon-o-user'),
                         ]),
                 ])
                 ->collapsible()
@@ -271,11 +276,19 @@ class UserResource extends Resource
 
                     DeleteAction::make()
                         ->color(Color::Red)
-                        ->visible(fn() => userCan(User::permission('delete'))),
+                        ->visible(
+                            fn(User $record): bool => (
+                                userCan(User::permission('delete')) && !self::isSharedAccount($record)
+                            ),
+                        ),
 
                     RestoreAction::make()
                         ->color(Color::Green)
-                        ->visible(fn() => userCan(User::permission('delete'))),
+                        ->visible(
+                            fn(User $record): bool => (
+                                userCan(User::permission('delete')) && !self::isSharedAccount($record)
+                            ),
+                        ),
                 ])
                     ->label('Actions')
                     ->icon('heroicon-m-ellipsis-vertical')
@@ -289,6 +302,7 @@ class UserResource extends Resource
                         ->label('Verify Emails')
                         ->icon('heroicon-o-check-circle')
                         ->color(Color::Green)
+                        ->authorizeIndividualRecords(fn(User $record): bool => !self::isSharedAccount($record))
                         ->action(function ($records) {
                             $count = $records->count();
                             $records->each(fn($record) => $record->update(['email_verified_at' => now()]));
@@ -315,11 +329,17 @@ class UserResource extends Resource
                                 ->send();
                         }),
 
-                    DeleteBulkAction::make()->color(Color::Red),
+                    DeleteBulkAction::make()
+                        ->color(Color::Red)
+                        ->authorizeIndividualRecords(fn(User $record): bool => !self::isSharedAccount($record)),
 
-                    ForceDeleteBulkAction::make()->color(Color::Red),
+                    ForceDeleteBulkAction::make()
+                        ->color(Color::Red)
+                        ->authorizeIndividualRecords(fn(User $record): bool => !self::isSharedAccount($record)),
 
-                    RestoreBulkAction::make()->color(Color::Green),
+                    RestoreBulkAction::make()
+                        ->color(Color::Green)
+                        ->authorizeIndividualRecords(fn(User $record): bool => !self::isSharedAccount($record)),
                 ])->visible(fn() => userCan(User::permission('delete'))),
             ])
             ->defaultSort('created_at', 'desc')
@@ -337,6 +357,19 @@ class UserResource extends Resource
                 $record->trashed() => 'bg-red-50 border-l-4 border-red-400',
                 default => null,
             });
+    }
+
+    /**
+     * A user row is shared by every organisation the person belongs to, so no one organisation may
+     * change how they sign in or delete the account.
+     */
+    public static function isSharedAccount(?User $user): bool
+    {
+        return (
+            $user !== null
+            && tenancy()->initialized
+            && $user->tenants()->where('tenants.id', '!=', tenant('id'))->exists()
+        );
     }
 
     public static function getRelations(): array

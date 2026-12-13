@@ -21,6 +21,10 @@ class ResetTenantSettings
     {
         $this->integrations->reset();
 
+        if (app()->bound(LoadTenantSettings::CENTRAL_SETTINGS)) {
+            config(app(LoadTenantSettings::CENTRAL_SETTINGS));
+        }
+
         // Clients built for the previous tenant (Firebase, cached notification channels) must not be reused.
         app(FirebaseManagerInterface::class)->reset();
         $channels = app(ChannelManager::class);

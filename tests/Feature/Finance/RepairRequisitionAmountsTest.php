@@ -75,7 +75,11 @@ function repairAmounts(bool $dryRun = false, bool $rebuildSheets = false): strin
 
 function approvalSheetName(Requisition $requisition): string
 {
-    return Utils::generateRequisitionFileName(requisition: $requisition, type: 'approval', extension: '.xlsx');
+    return Utils::financeMailPath($requisition, Utils::generateRequisitionFileName(
+        requisition: $requisition,
+        type: 'approval',
+        extension: '.xlsx',
+    ));
 }
 
 beforeEach(function () {
