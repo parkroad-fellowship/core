@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\API;
 
-use App\Enums\PRFMissionStatus;
 use App\Enums\PRFMorphType;
 use App\Enums\PRFReportSummaryKind;
 use App\Helpers\Utils;
@@ -277,9 +276,7 @@ class MissionController extends Controller
 
         $missions = QueryBuilder::for(Mission::class)
             ->allowedFilters(...$this->resolveFilters())
-            ->whereIn('status', [PRFMissionStatus::APPROVED, PRFMissionStatus::FULLY_SUBSCRIBED])
-            // TODO: Temporarily allow only future missions
-            ->upcoming()
+            ->onSchedule()
             ->with([
                 'school',
                 'missionType',

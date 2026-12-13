@@ -4,6 +4,8 @@ use App\Console\Commands\Finance\PruneImportsCommand;
 use App\Console\Commands\Finance\SendMonthlyReportsCommand;
 use App\Console\Commands\Mission\SendDayNudgesCommand;
 use App\Console\Commands\Mission\SendFollowUpsCommand;
+use App\Console\Commands\Mission\SendMorningDigestCommand;
+use App\Console\Commands\Mission\SendScheduleReminderCommand;
 use App\Console\Commands\Payment\PollPaymentStatusCommand;
 use App\Console\Commands\Pledge\DispatchDueRemindersCommand;
 use App\Console\Commands\Pledge\ReconcilePaymentsCommand;
@@ -28,6 +30,20 @@ Schedule::command(SendDayNudgesCommand::class)
 // Missions desk follow-ups: the day after a mission ends, plus a Monday digest (ledger prevents duplicates).
 Schedule::command(SendFollowUpsCommand::class)
     ->dailyAt('07:00')
+    ->timezone('Africa/Nairobi')
+    ->withoutOverlapping()
+    ->onOneServer();
+
+// What the missions desk still has to do, each morning (ledger prevents duplicates).
+Schedule::command(SendMorningDigestCommand::class)
+    ->dailyAt('07:00')
+    ->timezone('Africa/Nairobi')
+    ->withoutOverlapping()
+    ->onOneServer();
+
+// Asks the missions desk to share the schedule, Mondays and Thursdays (ledger prevents duplicates).
+Schedule::command(SendScheduleReminderCommand::class)
+    ->weeklyOn([1, 4], '08:00')
     ->timezone('Africa/Nairobi')
     ->withoutOverlapping()
     ->onOneServer();

@@ -15,8 +15,9 @@ use Spatie\QueryBuilder\AllowedFilter;
 use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
 
 /**
- * Ledger of follow-up reminders to the missions desk, so a re-run sends nothing twice. A weekly
- * digest is recorded against its oldest mission.
+ * Ledger of reminders to the missions desk, so a re-run sends nothing twice. A weekly follow-up
+ * digest is recorded against its oldest mission. The schedule reminder and the morning digest are
+ * about no one mission, and go out at most once a day each.
  */
 #[Fillable([
     'mission_id',
@@ -36,6 +37,10 @@ class MissionFollowUpSend extends Model implements HasQueryBuilderCapabilities
     public const DAY_AFTER = 'day_after';
 
     public const WEEKLY_DIGEST = 'weekly_digest';
+
+    public const SCHEDULE_REMINDER = 'schedule_reminder';
+
+    public const MORNING_DIGEST = 'morning_digest';
 
     public const INCLUDES = [
         'mission',

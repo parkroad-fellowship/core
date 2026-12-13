@@ -528,6 +528,24 @@ class Mission extends Model implements HasMedia, HasQueryBuilderCapabilities, Ha
             ->whereTime('end_time', '>', $mission->start_time);
     }
 
+    /**
+     * Approved and not called off or done: there is still something to organise.
+     */
+    public function scopeGoingAhead($query)
+    {
+        return $query->whereIn('status', [PRFMissionStatus::APPROVED, PRFMissionStatus::FULLY_SUBSCRIBED]);
+    }
+
+    /**
+     * What the shared mission schedule lists. The export and its reminder both use this, so the
+     * reminder never asks for a schedule that would come out empty.
+     */
+    public function scopeOnSchedule($query)
+    {
+        // TODO: Temporarily allow only future missions
+        return $query->goingAhead()->upcoming();
+    }
+
     public function scopeUpcoming($query)
     {
         return $query->where('end_date', '>=', now());

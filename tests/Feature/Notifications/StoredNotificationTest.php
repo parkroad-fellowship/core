@@ -33,7 +33,9 @@ use App\Notifications\Mission\MissionCancelledNotification;
 use App\Notifications\Mission\MissionDayNudgeNotification;
 use App\Notifications\Mission\MissionExecutiveSummariesReportNotification;
 use App\Notifications\Mission\MissionFollowUpNotification;
+use App\Notifications\Mission\MissionMorningDigestNotification;
 use App\Notifications\Mission\MissionPostponedNotification;
+use App\Notifications\Mission\MissionScheduleReminderNotification;
 use App\Notifications\Mission\MissionServicedNotification;
 use App\Notifications\Mission\MissionWhatsAppGroupLinkedNotification;
 use App\Notifications\MissionGroundSuggestion\MissionGroundSuggestionReceivedNotification;
@@ -203,6 +205,12 @@ function storedNotificationCases(): array
         MissionDayNudgeNotification::class => [fn() => missionCase(MissionDayNudgeNotification::class, 1, 1)],
         MissionFollowUpNotification::class => [
             fn() => missionCase(MissionFollowUpNotification::class, ['Debrief Notes']),
+        ],
+        MissionScheduleReminderNotification::class => [
+            fn() => [new MissionScheduleReminderNotification(3), expectedTarget('missions', [])],
+        ],
+        MissionMorningDigestNotification::class => [
+            fn() => [new MissionMorningDigestNotification(['one', 'two']), expectedTarget('missions', [])],
         ],
         MissionPostponedNotification::class => [fn() => missionCase(MissionPostponedNotification::class)],
         MissionServicedNotification::class => [fn() => missionCase(MissionServicedNotification::class)],
