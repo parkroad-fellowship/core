@@ -207,10 +207,12 @@ class RequisitionResource extends Resource
                                 label: 'Approval Status',
                                 enumClass: PRFApprovalStatus::class,
                                 default: PRFApprovalStatus::PENDING->value,
-                                required: true,
+                                required: false,
                                 hiddenOnCreate: false,
-                                helperText: 'Current stage in the approval process',
-                            )->live(),
+                                helperText: 'Set by the approve, reject, review and recall actions',
+                            )
+                                ->disabled()
+                                ->dehydrated(false),
 
                             StatusSchema::relationshipSelect(
                                 name: 'appointed_approver_id',
@@ -233,6 +235,8 @@ class RequisitionResource extends Resource
                                 helperText: 'Who made the final approval or rejection decision',
                             )
                                 ->placeholder('Auto-filled when approved/rejected')
+                                ->disabled()
+                                ->dehydrated(false)
                                 ->getOptionLabelFromRecordUsing(fn($record) => $record->full_name ?? 'Unknown Member')
                                 ->visible(fn(callable $get) => in_array($get('approval_status'), [
                                     PRFApprovalStatus::APPROVED->value,
@@ -254,6 +258,8 @@ class RequisitionResource extends Resource
                                 ->native(false)
                                 ->placeholder('Not yet approved')
                                 ->helperText('Date and time of approval')
+                                ->disabled()
+                                ->dehydrated(false)
                                 ->visible(
                                     fn(callable $get) => $get('approval_status') == PRFApprovalStatus::APPROVED->value,
                                 ),
@@ -263,6 +269,8 @@ class RequisitionResource extends Resource
                                 ->native(false)
                                 ->placeholder('Not applicable')
                                 ->helperText('Date and time of rejection')
+                                ->disabled()
+                                ->dehydrated(false)
                                 ->visible(
                                     fn(callable $get) => $get('approval_status') == PRFApprovalStatus::REJECTED->value,
                                 ),

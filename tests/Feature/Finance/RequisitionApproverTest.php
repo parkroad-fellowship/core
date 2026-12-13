@@ -3,6 +3,7 @@
 use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFFinancialAccountType;
 use App\Enums\PRFPaymentMethod;
+use App\Enums\PRFResponsibleDesk;
 use App\Events\Requisition\RequisitionApproved;
 use App\Events\Requisition\RequisitionPaidOut;
 use App\Events\Requisition\RequisitionRejected;
@@ -28,6 +29,7 @@ use App\Models\User;
 use App\Services\Finance\ChartOfAccounts;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Repeater;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
@@ -418,4 +420,137 @@ it('refuses in the job a rejector who is no longer the appointed approver', func
 
     expect($this->requisition->fresh()->approval_status)->toBe(PRFApprovalStatus::PENDING);
     Event::assertNotDispatched(RequisitionRejected::class);
+});
+
+/**
+ * What someone editing the page could send for the fields only the actions may set.
+ *
+ * @return array<string, mixed>
+ */
+function forgedOutcome(Member $member): array
+{
+    return [
+        'approval_status' => PRFApprovalStatus::APPROVED->value,
+        'approved_by' => $member->id,
+        'approved_at' => now()->toDateTimeString(),
+        'rejected_at' => now()->toDateTimeString(),
+    ];
+}
+
+/**
+ * @return array<string, mixed>
+ */
+function newRequisitionData(Member $requester, Member $approver): array
+{
+    return [
+        'member_id' => $requester->id,
+        'requisition_date' => now()->toDateString(),
+        'responsible_desk' => PRFResponsibleDesk::MISSIONS_DESK->value,
+        'appointed_approver_id' => $approver->id,
+        'remarks' => 'Forged approval',
+    ];
+}
+
+/**
+ * @return array<string, mixed>
+ */
+function newRequisitionLines(): array
+{
+    return [
+        'requisitionItems' => [[
+            'expense_category_id' => ExpenseCategory::factory()->create()->id,
+            'item_name' => 'Fuel',
+            'unit_price' => 1_000,
+            'quantity' => 1,
+            'total_price' => 1_000,
+        ]],
+        'paymentInstruction' => [[
+            'payment_method' => PRFPaymentMethod::MPESA->value,
+            'recipient_name' => 'Jane',
+        ]],
+    ];
+}
+
+function expectNoOutcome(Requisition $requisition): void
+{
+    expect($requisition->fresh())
+        ->approval_status->toBe(PRFApprovalStatus::PENDING)
+        ->approved_by->toBeNull()
+        ->approved_at->toBeNull()
+        ->rejected_at->toBeNull();
+}
+
+it('ignores a forged approval on the requisition create and edit pages', function () {
+    panelAs($this->other);
+    $forged = forgedOutcome($this->otherMember);
+
+    $create = Livewire::test(CreateRequisition::class)
+        ->assertFormFieldIsDisabled('approval_status')
+        ->fillForm([
+            ...newRequisitionData($this->requesterMember, $this->approverMember),
+            'accounting_event_id' => $this->requisition->accounting_event_id,
+        ]);
+    foreach ($forged as $field => $value) {
+        $create->set("data.{$field}", $value);
+    }
+    $create->call('create')->assertHasNoFormErrors();
+
+    expectNoOutcome(Requisition::query()->where('remarks', 'Forged approval')->sole());
+
+    $edit = Livewire::test(EditRequisition::class, ['record' => $this->requisition->getRouteKey()]);
+    foreach ($forged as $field => $value) {
+        $edit->set("data.{$field}", $value);
+    }
+    $edit->call('save')->assertHasNoFormErrors();
+
+    expectNoOutcome($this->requisition);
+});
+
+it('ignores a forged approval in the accounting event requisitions', function () {
+    Repeater::fake();
+    $this->requisition->update(['appointed_approver_id' => $this->approverMember->id]);
+    panelAs($this->other);
+    $forged = forgedOutcome($this->otherMember);
+
+    $create = eventRequisitions($this->requisition)
+        ->mountAction(TestAction::make('create')->table())
+        ->fillForm([
+            ...newRequisitionData($this->requesterMember, $this->approverMember),
+            ...newRequisitionLines(),
+        ]);
+    foreach ($forged as $field => $value) {
+        $create->set("mountedActions.0.data.{$field}", $value);
+    }
+    $create->callMountedAction()->assertHasNoFormErrors();
+
+    expectNoOutcome(Requisition::query()->where('remarks', 'Forged approval')->sole());
+
+    $edit = eventRequisitions($this->requisition)->mountAction(TestAction::make('edit')->table($this->requisition));
+    foreach ($forged as $field => $value) {
+        $edit->set("mountedActions.0.data.{$field}", $value);
+    }
+    $edit->callMountedAction()->assertHasNoFormErrors();
+
+    expectNoOutcome($this->requisition);
+});
+
+it('ignores a forged approval in the mission requisitions', function () {
+    Repeater::fake();
+    panelAs($this->other);
+
+    $create = Livewire::test(MissionRequisitions::class, [
+        'ownerRecord' => Mission::factory()->create(),
+        'pageClass' => EditMission::class,
+    ])
+        ->mountAction(TestAction::make('create')->table())
+        ->fillForm([
+            ...newRequisitionData($this->requesterMember, $this->approverMember),
+            ...newRequisitionLines(),
+        ]);
+    foreach (forgedOutcome($this->otherMember) as $field => $value) {
+        $create->set("mountedActions.0.data.{$field}", $value);
+    }
+    $create->callMountedAction()->assertHasNoFormErrors();
+
+    expectNoOutcome(Requisition::query()->where('remarks', 'Forged approval')->sole());
 });

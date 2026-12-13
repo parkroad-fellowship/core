@@ -113,17 +113,9 @@ class RequisitionsRelationManager extends RelationManager
                                 ->label('📊 Approval Status')
                                 ->options(PRFApprovalStatus::getOptions())
                                 ->default(PRFApprovalStatus::PENDING->value)
-                                ->required()
-                                ->live()
-                                ->afterStateUpdated(function ($state, $set) {
-                                    $status = PRFApprovalStatus::fromValue($state);
-                                    if ($status->requiresApprovalDate()) {
-                                        $set('approved_at', now());
-                                    } else {
-                                        $set('approved_at', null);
-                                    }
-                                })
-                                ->helperText('Current approval status of this requisition'),
+                                ->disabled()
+                                ->dehydrated(false)
+                                ->helperText('Set by the approve, reject, review and recall actions'),
 
                             Select::make('appointed_approver_id')
                                 ->label('👤 Appointed Approver')
@@ -143,6 +135,7 @@ class RequisitionsRelationManager extends RelationManager
                                 ->placeholder('Will be set automatically...')
                                 ->helperText('Member who actually approved/rejected this requisition')
                                 ->disabled()
+                                ->dehydrated(false)
                                 ->visible(fn($get) => $get('approval_status')
                                     ? PRFApprovalStatus::fromValue($get('approval_status'))->requiresApprover()
                                     : false),
@@ -155,7 +148,8 @@ class RequisitionsRelationManager extends RelationManager
                                 ->visible(fn($get) => $get('approval_status')
                                     ? PRFApprovalStatus::fromValue($get('approval_status'))->requiresApprovalDate()
                                     : false)
-                                ->disabled(),
+                                ->disabled()
+                                ->dehydrated(false),
                         ]),
 
                     Textarea::make('approval_notes')
