@@ -21,6 +21,7 @@ class Resource extends JsonResource
             'name' => $this->name,
             'email' => $this->email,
             'phone' => $this->phone,
+            'school_ulid' => $this->school?->ulid,
 
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,

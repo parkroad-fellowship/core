@@ -35,6 +35,13 @@ class SchoolContact extends Model implements HasQueryBuilderCapabilities
     use LogsActivity;
     use SoftDeletes;
 
+    /**
+     * The resource names the school: one query per list, not one per contact.
+     *
+     * @var list<string>
+     */
+    protected $with = ['school'];
+
     public const INCLUDES = [
         'school',
         'contactType',
