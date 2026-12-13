@@ -47,6 +47,55 @@ it('uploads a recording against a mission and starts transcription', function ()
     );
 });
 
+function registerRecording(Mission $mission): \Illuminate\Testing\TestResponse
+{
+    return actingAsTenantUser()->postJson(route('v2.api.missions.attach-media', $mission->ulid), [
+        'media_file_storage_path' => 'uploads/my recording.m4a',
+        'collection' => Mission::MISSION_RECORDINGS,
+    ]);
+}
+
+it('attaches an upload once when it is registered again after the blob is gone', function () {
+    Bus::fake();
+    Http::fake(['*' => Http::sequence()->push('audio bytes')->push('', 404)]);
+    $mission = Mission::factory()->create();
+
+    $first = registerRecording($mission)->assertSuccessful()->json('data.ulid');
+    registerRecording($mission)->assertSuccessful()->assertJsonPath('data.ulid', $first);
+
+    expect($mission->media()->count())->toBe(1);
+    Bus::assertDispatchedTimes(ProcessAudioTranscriptJob::class, 1);
+});
+
+it('attaches a different file that has the same name', function () {
+    Bus::fake();
+    Http::fake(['*' => Http::sequence()->push('first talk')->push('second talk')]);
+    $mission = Mission::factory()->create();
+
+    registerRecording($mission)->assertSuccessful();
+    registerRecording($mission)->assertSuccessful();
+
+    expect($mission->media()->count())->toBe(2);
+    Bus::assertDispatchedTimes(ProcessAudioTranscriptJob::class, 2);
+});
+
+it('starts transcription on a retry when the first attempt never did', function () {
+    Bus::fake();
+    Http::fake(['*' => Http::response('', 404)]);
+    $mission = Mission::factory()->create();
+    $mission
+        ->addMediaFromString('audio bytes')
+        ->usingFileName('my-recording.m4a')
+        ->withCustomProperties(['source_file_name' => 'my recording.m4a'])
+        ->toMediaCollection(Mission::MISSION_RECORDINGS);
+
+    registerRecording($mission)->assertSuccessful();
+    registerRecording($mission)->assertSuccessful();
+
+    expect($mission->media()->count())->toBe(1);
+    Bus::assertDispatchedTimes(ProcessAudioTranscriptJob::class, 1);
+});
+
 it('keeps when the recording started and how long it is', function () {
     Bus::fake([SubmitTranscriptionJob::class]);
     $mission = Mission::factory()->create();

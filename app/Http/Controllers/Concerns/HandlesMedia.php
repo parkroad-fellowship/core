@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Concerns;
 
 use App\Jobs\Media\DeleteTemporaryFileJob;
+use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -10,6 +11,7 @@ use Illuminate\Http\Response;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
@@ -28,6 +30,12 @@ use Spatie\MediaLibrary\MediaCollections\Models\Media;
  */
 trait HandlesMedia
 {
+    private const SOURCE_NAME = 'source_file_name';
+
+    private const SOURCE_HASH = 'source_sha256';
+
+    private const TRANSCRIPTION_DISPATCHED = 'transcription_dispatched';
+
     public function getMedia(Request $request, string $ulid): AnonymousResourceCollection
     {
         $owner = $this->findMediaOwner($ulid);
@@ -92,6 +100,10 @@ trait HandlesMedia
     /**
      * Attach a file the client already uploaded to the temporary disk, then clean up the temporary copy.
      *
+     * Safe to repeat: registering the same upload again returns the media already attached. Phones reuse
+     * file names (a picked `recording.m4a`), so the name alone does not identify an upload: while the
+     * temporary blob is still there its contents must match too.
+     *
      * @param  array<string, mixed>  $customProperties
      */
     protected function attachTemporaryMedia(
@@ -100,23 +112,98 @@ trait HandlesMedia
         string $collection,
         array $customProperties = [],
     ): Media {
-        $contents = Http::get(Storage::disk('azure_tmp')->url($storagePath))->throw()->body();
+        $fileName = basename($storagePath);
+
+        // A retry can arrive while a slow first attempt is still copying the file.
+        $lock = Cache::lock(
+            'attach-media:'
+                . sha1(implode('|', [$owner::class, $owner->media()->getParentKey(), $collection, $fileName])),
+            900,
+        );
+
+        abort_unless((bool) $lock->get(), 409, 'This file is still being attached. Try again shortly.');
 
         $localCopy = tempnam(sys_get_temp_dir(), 'prf-media-');
 
-        if ($localCopy === false || file_put_contents($localCopy, $contents) === false) {
-            throw new LogicException('Could not stage the temporary media file.');
+        try {
+            if ($localCopy === false) {
+                throw new LogicException('Could not stage the temporary media file.');
+            }
+
+            $attached = $owner
+                ->media()
+                ->where('collection_name', $collection)
+                ->where('custom_properties->' . self::SOURCE_NAME, $fileName)
+                ->latest('id')
+                ->get();
+
+            $response = Http::sink($localCopy)->get(Storage::disk('azure_tmp')->url($storagePath));
+
+            // The blob is deleted once attached, so a late retry finds only the media.
+            $existing = $response->notFound() ? $attached->first() : null;
+
+            if ($existing instanceof Media) {
+                return $existing;
+            }
+
+            $response->throw();
+
+            $hash = (string) hash_file('sha256', $localCopy);
+
+            foreach ($attached as $media) {
+                if (!$media instanceof Media || $media->getCustomProperty(self::SOURCE_HASH) !== $hash) {
+                    continue;
+                }
+
+                // An attempt that died mid-copy leaves a row without a file.
+                if (!Storage::disk($media->disk)->exists($media->getPathRelativeToRoot())) {
+                    $media->delete();
+
+                    continue;
+                }
+
+                DeleteTemporaryFileJob::dispatch(['azure_tmp', 'azure'], $storagePath);
+
+                return $media;
+            }
+
+            $media = $owner
+                ->addMedia($localCopy)
+                ->usingFileName($fileName)
+                ->withCustomProperties($this->withUploader([
+                    ...$customProperties,
+                    self::SOURCE_NAME => $fileName,
+                    self::SOURCE_HASH => $hash,
+                ]))
+                ->toMediaCollection($collection);
+
+            DeleteTemporaryFileJob::dispatch(['azure_tmp', 'azure'], $storagePath);
+
+            return $media;
+        } finally {
+            if ($localCopy !== false && is_file($localCopy)) {
+                unlink($localCopy);
+            }
+
+            $lock->release();
+        }
+    }
+
+    /**
+     * Start transcription for attached media unless an earlier attempt already did.
+     *
+     * @param  Closure(): mixed  $dispatch
+     */
+    protected function transcribeOnce(Media $media, Closure $dispatch): void
+    {
+        if ($media->hasCustomProperty(self::TRANSCRIPTION_DISPATCHED)) {
+            return;
         }
 
-        $media = $owner
-            ->addMedia($localCopy)
-            ->usingFileName(basename($storagePath))
-            ->withCustomProperties($this->withUploader($customProperties))
-            ->toMediaCollection($collection);
+        // The closure must discard the PendingDispatch so the job is queued before the marker is saved.
+        $dispatch();
 
-        DeleteTemporaryFileJob::dispatch(['azure_tmp', 'azure'], $storagePath);
-
-        return $media;
+        $media->setCustomProperty(self::TRANSCRIPTION_DISPATCHED, true)->save();
     }
 
     protected function uploadedMediaFile(Request $request, string $key = 'media_file'): UploadedFile

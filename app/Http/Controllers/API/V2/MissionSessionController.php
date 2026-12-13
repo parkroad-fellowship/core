@@ -31,7 +31,9 @@ class MissionSessionController extends Controller
             ];
         });
 
-        ProcessAudioTranscriptJob::dispatch($media, $missionSession);
+        $this->transcribeOnce($media, function () use ($media, $missionSession): void {
+            ProcessAudioTranscriptJob::dispatch($media, $missionSession);
+        });
 
         return new \App\Http\Resources\Media\Resource($media);
     }

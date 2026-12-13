@@ -61,7 +61,9 @@ class MissionQuestionController extends Controller
             ['member_ulid' => $request->safe()->string('member_ulid')->toString()],
         );
 
-        ProcessAudioTranscriptJob::dispatch($media, $missionQuestion);
+        $this->transcribeOnce($media, function () use ($media, $missionQuestion): void {
+            ProcessAudioTranscriptJob::dispatch($media, $missionQuestion);
+        });
 
         return new \App\Http\Resources\Media\Resource($media);
     }

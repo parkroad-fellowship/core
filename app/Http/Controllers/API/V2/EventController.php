@@ -24,7 +24,9 @@ class EventController extends Controller
             $request->safe()->string('collection')->toString(),
         );
 
-        ProcessAudioTranscriptJob::dispatch($media, $event);
+        $this->transcribeOnce($media, function () use ($media, $event): void {
+            ProcessAudioTranscriptJob::dispatch($media, $event);
+        });
 
         return new \App\Http\Resources\Media\Resource($media);
     }

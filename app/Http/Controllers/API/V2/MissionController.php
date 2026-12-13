@@ -25,12 +25,14 @@ class MissionController extends Controller
         );
 
         if ($media->collection_name === Mission::MISSION_RECORDINGS && $mission instanceof Mission) {
-            ProcessAudioTranscriptJob::dispatch(
-                $media,
-                $mission,
-                $request->validated('recorded_at'),
-                $request->filled('duration_seconds') ? $request->integer('duration_seconds') : null,
-            );
+            $this->transcribeOnce($media, function () use ($request, $media, $mission): void {
+                ProcessAudioTranscriptJob::dispatch(
+                    $media,
+                    $mission,
+                    $request->validated('recorded_at'),
+                    $request->filled('duration_seconds') ? $request->integer('duration_seconds') : null,
+                );
+            });
         }
 
         return new \App\Http\Resources\Media\Resource($media);
