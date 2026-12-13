@@ -253,9 +253,13 @@ class Ledger
      *
      * @return list<LedgerEntry>
      */
-    public function postRefund(Refund $refund, FinancialAccount $account, ?int $recordedBy = null): array
-    {
-        return DB::transaction(function () use ($refund, $account, $recordedBy): array {
+    public function postRefund(
+        Refund $refund,
+        FinancialAccount $account,
+        ?int $recordedBy = null,
+        ?Carbon $receivedOn = null,
+    ): array {
+        return DB::transaction(function () use ($refund, $account, $recordedBy, $receivedOn): array {
             $event = $refund->accountingEvent()->firstOrFail();
             $appreciation = $this->chart->category('income.appreciation_from_schools');
 
@@ -270,7 +274,7 @@ class Ledger
             $shared = [
                 'financial_account_id' => $account->id,
                 'flow' => PRFLedgerFlow::RECEIPT,
-                'transacted_on' => Carbon::parse($refund->created_at ?? now()),
+                'transacted_on' => $receivedOn ?? Carbon::parse($refund->created_at ?? now()),
                 'counterparty' => $event->name,
                 'reference' => $refund->confirmation_message
                     ? str($refund->confirmation_message)->limit(250)->toString()

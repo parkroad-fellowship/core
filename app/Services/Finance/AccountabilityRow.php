@@ -21,6 +21,7 @@ final readonly class AccountabilityRow
         public int $transactionCosts,
         public int $tokens,
         public int $refunded,
+        public int $refundCharges = 0,
     ) {}
 
     public function totalExpenses(): int
@@ -38,7 +39,7 @@ final readonly class AccountabilityRow
 
     public function balance(): int
     {
-        return $this->toRefund() - $this->refunded;
+        return $this->toRefund() - $this->refunded - $this->refundCharges;
     }
 
     public function hasActivity(): bool
@@ -55,7 +56,9 @@ final readonly class AccountabilityRow
             return PRFReconciliationStatus::PENDING;
         }
 
-        if ($this->balance() === 0 && ($this->totalExpenses() > 0 || $this->disbursed === 0)) {
+        $explained = $this->totalExpenses() > 0 || $this->disbursed === 0 || $this->refunded > 0;
+
+        if ($this->balance() === 0 && $explained) {
             return PRFReconciliationStatus::FULLY_ACCOUNTED;
         }
 
@@ -80,7 +83,7 @@ final readonly class AccountabilityRow
 
         return match (true) {
             !$this->hasActivity() => '',
-            $this->disbursed > 0 && $this->totalExpenses() === 0 => 'Accounting for KES '
+            $this->disbursed > 0 && $this->totalExpenses() === 0 && $this->refunded === 0 => 'Accounting for KES '
                 . number_format($this->disbursed)
                 . ' pending',
             $this->balance() > 0 => 'Refund of KES ' . number_format($this->balance()) . ' pending',

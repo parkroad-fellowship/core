@@ -19,7 +19,7 @@ class RefundController extends Controller
     {
         $validated = $request->validated();
 
-        $refund = CreateJob::dispatchSync($validated);
+        $refund = CreateJob::dispatchSync([...$validated, 'recorded_by' => $request->user()?->id]);
 
         $refund = QueryBuilder::for(Refund::class)
             ->allowedIncludes(...Refund::INCLUDES)

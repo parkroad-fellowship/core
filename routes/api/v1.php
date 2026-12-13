@@ -52,6 +52,7 @@ use App\Http\Controllers\API\MissionSubscriptionController;
 use App\Http\Controllers\API\MissionTypeController;
 use App\Http\Controllers\API\MissionWrappedController;
 use App\Http\Controllers\API\ModuleController;
+use App\Http\Controllers\API\MoneyToComeBackController;
 use App\Http\Controllers\API\PaymentController;
 use App\Http\Controllers\API\PaymentInstructionController;
 use App\Http\Controllers\API\PaymentTypeController;
@@ -369,6 +370,7 @@ Route::middleware([
         'as' => 'api.finance.',
     ], function () {
         Route::get('/balances', [BalanceController::class, 'current'])->name('balances');
+        Route::get('/to-come-back', MoneyToComeBackController::class)->name('to-come-back');
     });
 
     Route::group([

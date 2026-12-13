@@ -17,7 +17,7 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
 /**
  * One month of the missions/desks accountability workbook: disbursed, real expenses by
- * category, token, surplus to refund, refund done and balance — balance should be zero.
+ * category, token, surplus to refund, refund done, absorbed charges and balance — balance should be zero.
  */
 class MonthlyAccountabilitySheet implements Export, WithEvents, WithTitle
 {
@@ -57,7 +57,8 @@ class MonthlyAccountabilitySheet implements Export, WithEvents, WithTitle
         $token = $lastExpense + 1;
         $toRefund = $token + 1;
         $refunded = $toRefund + 1;
-        $balance = $refunded + 1;
+        $refundCharges = $refunded + 1;
+        $balance = $refundCharges + 1;
         $remarks = $balance + 1;
         $status = $remarks + 1;
 
@@ -70,6 +71,7 @@ class MonthlyAccountabilitySheet implements Export, WithEvents, WithTitle
             $token => 'Money received',
             $toRefund => "Surplus/\nDeficit (To be refunded)",
             $refunded => 'Refund Done',
+            $refundCharges => 'Refund charges',
             $balance => 'Balance',
             $remarks => 'Remarks',
             $status => 'Status',
@@ -109,7 +111,11 @@ class MonthlyAccountabilitySheet implements Export, WithEvents, WithTitle
             $expenseRange = $col($firstExpense) . $row . ':' . $col($lastExpense) . $row;
             $sheet->setCellValue($col($toRefund) . $row, "=E{$row}-SUM({$expenseRange})+" . $col($token) . $row);
             $sheet->setCellValue($col($refunded) . $row, $line->refunded);
-            $sheet->setCellValue($col($balance) . $row, '=' . $col($toRefund) . $row . '-' . $col($refunded) . $row);
+            $sheet->setCellValue($col($refundCharges) . $row, $line->refundCharges);
+            $sheet->setCellValue(
+                $col($balance) . $row,
+                '=' . $col($toRefund) . $row . '-' . $col($refunded) . $row . '-' . $col($refundCharges) . $row,
+            );
             $sheet->setCellValue($col($remarks) . $row, $line->remarks());
             $sheet->setCellValue($col($status) . $row, $line->status()->getLabel());
         }

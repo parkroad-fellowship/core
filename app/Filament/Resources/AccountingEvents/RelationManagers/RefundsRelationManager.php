@@ -97,6 +97,7 @@ class RefundsRelationManager extends RelationManager
                 'amount' => $data['amount'],
                 'confirmation_message' => $data['confirmation_message'],
                 'financial_account_ulid' => $data['financial_account_ulid'] ?? null,
+                'recorded_by' => auth()->id(),
             ]))
             ->successNotificationTitle('Refund recorded')
             ->visible(fn(): bool => userCan(Refund::permission('create')));
@@ -142,6 +143,7 @@ class RefundsRelationManager extends RelationManager
                     ->using(fn(array $data): Refund => CreateJob::dispatchSync([
                         ...$data,
                         'accounting_event_ulid' => $this->getOwnerRecord()->ulid,
+                        'recorded_by' => auth()->id(),
                     ]))
                     ->visible(fn(): bool => userCan(Refund::permission('create'))),
             ])

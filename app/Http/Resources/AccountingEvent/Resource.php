@@ -75,6 +75,7 @@ class Resource extends JsonResource
             'money_received' => $row->tokens,
             'to_refund' => $row->toRefund(),
             'refunded' => $row->refunded,
+            'refund_charges' => $row->refundCharges,
             'balance' => $row->balance(),
             'suggested_status' => $row->suggestedStatus()->value,
             'remarks' => $row->remarks(),

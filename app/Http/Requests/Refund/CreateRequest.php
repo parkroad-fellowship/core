@@ -27,8 +27,9 @@ class CreateRequest extends FormRequest
         return [
             'ulid' => ['sometimes', 'ulid', 'lowercase', Rule::unique('refunds', 'ulid')],
             'accounting_event_ulid' => ['required', 'string', 'exists:accounting_events,ulid'],
-            'amount' => ['required', 'numeric', 'min:0'],
+            'amount' => ['required', 'integer', 'min:1'],
             'confirmation_message' => ['required', 'string'],
+            'received_on' => ['sometimes', 'nullable', 'date', 'before_or_equal:today'],
             'financial_account_ulid' => ['sometimes', 'nullable', 'string', 'exists:financial_accounts,ulid'],
         ];
     }
