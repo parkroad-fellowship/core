@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\RequisitionItem;
 
+use App\Enums\PRFRequisitionItemKind;
 use App\Models\RequisitionItem;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -32,6 +33,7 @@ class CreateRequest extends FormRequest
             'narration' => ['nullable', 'string'],
             'unit_price' => ['required', 'integer', 'min:0'],
             'quantity' => ['required', 'integer', 'min:1'],
+            'kind' => ['sometimes', 'required', Rule::enum(PRFRequisitionItemKind::class)],
         ];
     }
 }

@@ -24,6 +24,7 @@ class Resource extends JsonResource
             'unit_price' => $this->unit_price,
             'quantity' => $this->quantity,
             'total_price' => $this->total_price,
+            'kind' => $this->kind,
 
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,

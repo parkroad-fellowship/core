@@ -3,15 +3,19 @@
 namespace App\Http\Controllers\API;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Requisition\AcceptChargeSuggestionRequest;
 use App\Http\Requests\Requisition\ApproveRequest;
 use App\Http\Requests\Requisition\CreateRequest;
+use App\Http\Requests\Requisition\DiscardChargeSuggestionRequest;
 use App\Http\Requests\Requisition\RecallRequest;
 use App\Http\Requests\Requisition\RejectRequest;
 use App\Http\Requests\Requisition\RequestReviewRequest;
 use App\Http\Requests\Requisition\UpdateRequest;
 use App\Http\Resources\Requisition\Resource;
+use App\Jobs\Requisition\AcceptChargeSuggestionJob;
 use App\Jobs\Requisition\ApproveJob;
 use App\Jobs\Requisition\CreateJob;
+use App\Jobs\Requisition\DiscardChargeSuggestionJob;
 use App\Jobs\Requisition\RecallJob;
 use App\Jobs\Requisition\RejectJob;
 use App\Jobs\Requisition\RequestReviewJob;
@@ -60,6 +64,20 @@ class RequisitionController extends Controller
         return new Resource($requisition);
     }
 
+    public function acceptChargeSuggestion(AcceptChargeSuggestionRequest $request, string $ulid): Resource
+    {
+        AcceptChargeSuggestionJob::dispatchSync($ulid, $request->validated());
+
+        return $this->withItems($ulid);
+    }
+
+    public function discardChargeSuggestion(DiscardChargeSuggestionRequest $request, string $ulid): Resource
+    {
+        DiscardChargeSuggestionJob::dispatchSync($ulid);
+
+        return $this->withItems($ulid);
+    }
+
     public function requestReview(RequestReviewRequest $request, string $ulid): JsonResponse
     {
         $validated = $request->validated();
@@ -102,5 +120,19 @@ class RequisitionController extends Controller
         return response()->json([
             'message' => 'Requisition recalled successfully',
         ]);
+    }
+
+    /**
+     * The items are always loaded: `charge_suggestion` is only reported with them.
+     */
+    private function withItems(string $ulid): Resource
+    {
+        $requisition = QueryBuilder::for(Requisition::class)
+            ->allowedIncludes(...Requisition::INCLUDES)
+            ->with('requisitionItems.expenseCategory')
+            ->where('ulid', $ulid)
+            ->firstOrFail();
+
+        return new Resource($requisition);
     }
 }

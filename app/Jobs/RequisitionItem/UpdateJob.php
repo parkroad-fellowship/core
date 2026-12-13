@@ -2,6 +2,8 @@
 
 namespace App\Jobs\RequisitionItem;
 
+use App\Enums\PRFRequisitionItemKind;
+use App\Exceptions\ChargeItemExists;
 use App\Jobs\Concerns\ResolvesULIDs;
 use App\Models\ExpenseCategory;
 use App\Models\Requisition;
@@ -42,6 +44,15 @@ class UpdateJob
             Requisition::lockForChange(
                 $requisitionItem->requisition_id,
                 $attributes['requisition_id'] ?? $requisitionItem->requisition_id,
+            );
+
+            $targetId = $attributes['requisition_id'] ?? $requisitionItem->requisition_id;
+
+            throw_if(
+                $targetId !== $requisitionItem->requisition_id
+                && $requisitionItem->kind === PRFRequisitionItemKind::TRANSACTION_CHARGE
+                && RequisitionItem::hasChargeItem($targetId),
+                ChargeItemExists::class,
             );
 
             $requisitionItem->update($attributes);

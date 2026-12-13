@@ -2,6 +2,8 @@
 
 namespace App\Jobs\RequisitionItem;
 
+use App\Enums\PRFRequisitionItemKind;
+use App\Exceptions\ChargeItemExists;
 use App\Models\ExpenseCategory;
 use App\Models\Requisition;
 use App\Models\RequisitionItem;
@@ -32,8 +34,17 @@ class CreateJob
         $totalPrice = $data['unit_price'] * $data['quantity'];
         $data['total_price'] = $totalPrice;
 
+        $data['kind'] = PRFRequisitionItemKind::from((int) ($data['kind'] ?? PRFRequisitionItemKind::NORMAL->value));
+
         return DB::transaction(function () use ($data): RequisitionItem {
             Requisition::lockForChange($data['requisition_id']);
+
+            // Checked under the lock, so two requests cannot both add one.
+            throw_if(
+                $data['kind'] === PRFRequisitionItemKind::TRANSACTION_CHARGE
+                && RequisitionItem::hasChargeItem($data['requisition_id']),
+                ChargeItemExists::class,
+            );
 
             return RequisitionItem::create($data);
         });

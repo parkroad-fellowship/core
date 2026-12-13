@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Requisition;
 
+use App\Services\Finance\TransactionChargeSuggestion;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -25,6 +26,10 @@ class Resource extends JsonResource
             'approval_notes' => $this->approval_notes,
             'remarks' => $this->remarks,
             'total_amount' => $this->total_amount,
+            // Worked out from the items, so only reported when they are loaded.
+            'charge_suggestion' => $this->whenLoaded('requisitionItems', fn() => app(
+                TransactionChargeSuggestion::class,
+            )->summary($this->resource)),
             'approved_at' => $this->approved_at,
             'rejected_at' => $this->rejected_at,
 

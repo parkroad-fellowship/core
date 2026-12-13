@@ -40,6 +40,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
     'approved_at',
     'rejected_at',
     'review_requested_at',
+    'charge_suggestion_discarded_at',
 ])]
 class Requisition extends Model implements HasQueryBuilderCapabilities
 {
@@ -61,6 +62,7 @@ class Requisition extends Model implements HasQueryBuilderCapabilities
             'approval_status' => PRFApprovalStatus::class,
             'approved_at' => 'datetime',
             'rejected_at' => 'datetime',
+            'charge_suggestion_discarded_at' => 'datetime',
         ];
     }
 
