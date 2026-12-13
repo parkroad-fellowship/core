@@ -6,6 +6,9 @@ use App\Enums\PRFReceiptChannel;
 use App\Jobs\LedgerEntry\CreateJob as CreateLedgerEntryJob;
 use App\Jobs\ReceiptDelivery\CreateJob as CreateReceiptDeliveryJob;
 use App\Jobs\ReceiptDelivery\DeliverJob;
+use App\Jobs\Refund\CreateJob as CreateRefundJob;
+use App\Models\AccountingEvent;
+use App\Models\AllocationEntry;
 use App\Models\LedgerEntry;
 use App\Models\Member;
 use App\Models\Membership;
@@ -78,6 +81,23 @@ it('returns nothing for a number never seen', function () {
         ->assertExactJson(['data' => ['member' => null, 'last_name_used' => null]]);
 });
 
+it('does not find another tenant\'s member or giver', function () {
+    $tenantA = createOrGetTenant();
+    Member::factory()->create(['phone_number' => '0712345678']);
+    phoneGift(['giver_phone' => '0712345678']);
+    $tenantB = createTenant();
+    $treasurerB = tenantUser($tenantB);
+
+    $this
+        ->actingAs($treasurerB)
+        ->withHeaders(tenantHeaders($tenantB))
+        ->getJson(route('api.givers.lookup', ['phone' => '0712345678']))
+        ->assertOk()
+        ->assertExactJson(['data' => ['member' => null, 'last_name_used' => null]]);
+
+    expect($tenantA->id)->not->toBe($tenantB->id);
+});
+
 it('refuses a giver lookup from someone who cannot record money', function () {
     actingAsTenantUser(['member'])->getJson(route('api.givers.lookup', ['phone' => '0712345678']))->assertForbidden();
 });
@@ -120,6 +140,22 @@ it('lists the givers still to thank with their count', function () {
         ->assertJsonCount(1, 'data')
         ->assertJsonPath('data.0.ulid', $waiting->ulid)
         ->assertJsonPath('meta.to_thank_count', 1);
+});
+
+it('leaves a token handed over with a refund off the to-thank list', function () {
+    $event = AccountingEvent::factory()->create();
+    AllocationEntry::factory()->for($event)->token(300)->create();
+
+    CreateRefundJob::dispatchSync([
+        'accounting_event_ulid' => $event->ulid,
+        'amount' => 500,
+        'confirmation_message' => 'QWE123 Confirmed',
+    ]);
+
+    expect(LedgerEntry::query()->where('accounting_event_id', $event->id)->whereNotNull('receipt_number')->count())
+        ->toBe(1)
+        ->and(LedgerEntry::query()->toThank()->count())
+        ->toBe(0);
 });
 
 it('keeps a giver on the to-thank list when the send failed', function () {
@@ -169,6 +205,21 @@ it('answers a missing contact with no_contact', function () {
         'on_device' => true,
     ])->assertUnprocessable()->assertJsonPath('code', 'no_contact');
 });
+
+it('answers an unreadable stored number with no_contact', function (PRFReceiptChannel $channel, bool $onDevice) {
+    $entry = phoneGift(['giver_phone' => 'not a number']);
+
+    actingAsTenantUser()->postJson(route('api.receipt-deliveries.store'), [
+        'ledger_entry_ulid' => $entry->ulid,
+        'channel' => $channel->value,
+        'on_device' => $onDevice,
+    ])->assertUnprocessable()->assertJsonPath('code', 'no_contact');
+
+    expect(ReceiptDelivery::query()->count())->toBe(0);
+})->with([
+    'sms' => [PRFReceiptChannel::SMS, true],
+    'whatsapp' => [PRFReceiptChannel::WHATSAPP, false],
+]);
 
 it('validates the recipient for the channel', function (PRFReceiptChannel $channel, string $recipient) {
     $entry = phoneGift();

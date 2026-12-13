@@ -94,7 +94,11 @@ class LedgerEntry extends Model implements HasQueryBuilderCapabilities
         return [
             ...self::INCLUDES,
             AllowedInclude::custom('thankYou', new class implements IncludeInterface {
-                public function __invoke(Builder $query, string $include): void {}
+                public function __invoke(Builder $query, string $include): void
+                {
+                    // What the message is written from.
+                    $query->with(['ledgerCategory', 'member']);
+                }
             }),
         ];
     }
@@ -264,19 +268,22 @@ class LedgerEntry extends Model implements HasQueryBuilderCapabilities
 
     /**
      * Receipted income whose giver has not been sent anything. A failed send does not count.
+     * Refund and token lines are receipted too, but are our own money moving, not a gift.
      *
      * @param  Builder<LedgerEntry>  $query
      */
     #[Scope]
     protected function toThank(Builder $query): void
     {
-        $query->whereNotNull(
-            'receipt_number',
-        )->whereDoesntHave('receiptDeliveries', fn(Builder $deliveries) => $deliveries->where(
-            'status',
-            '!=',
-            PRFDeliveryStatus::FAILED->value,
-        ));
+        $query
+            ->whereNotNull('receipt_number')
+            ->whereNull('refund_id')
+            ->whereNull('allocation_entry_id')
+            ->whereDoesntHave('receiptDeliveries', fn(Builder $deliveries) => $deliveries->where(
+                'status',
+                '!=',
+                PRFDeliveryStatus::FAILED->value,
+            ));
     }
 
     /**

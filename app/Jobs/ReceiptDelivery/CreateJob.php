@@ -48,7 +48,9 @@ class CreateJob
             $channel === PRFReceiptChannel::SMS && filter_var($this->data['on_device'] ?? false, FILTER_VALIDATE_BOOL);
 
         // A link needs a number it can address; a stored one may be unreadable.
-        if (blank($recipient) || $onDevice && Utils::toE164($recipient) === null) {
+        $needsNumber = $onDevice || $channel === PRFReceiptChannel::WHATSAPP;
+
+        if (blank($recipient) || $needsNumber && Utils::toE164($recipient) === null) {
             throw new NoContact($channel);
         }
 

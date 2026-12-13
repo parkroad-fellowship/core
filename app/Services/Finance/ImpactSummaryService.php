@@ -51,12 +51,19 @@ class ImpactSummaryService
     }
 
     /**
-     * Year to date, which is what receipts share with givers.
+     * Year to date, which is what receipts share with givers. Worked out once per request, tenant
+     * and date, so listing many givers to thank does not repeat the totals for each.
      */
     public function yearToDate(?Carbon $asOf = null): ImpactSummary
     {
-        $asOf ??= Carbon::today();
+        $date = ($asOf ?? Carbon::today())->toDateString();
+        $tenantKey = tenant('id');
+        $tenantId = is_scalar($tenantKey) ? (string) $tenantKey : '';
 
-        return $this->for($asOf->copy()->startOfYear(), $asOf);
+        return once(static function () use ($date, $tenantId): ImpactSummary {
+            $to = Carbon::parse($date);
+
+            return app(self::class)->for($to->copy()->startOfYear(), $to);
+        });
     }
 }
