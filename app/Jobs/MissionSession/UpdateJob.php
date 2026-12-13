@@ -10,6 +10,7 @@ use App\Models\Mission;
 use App\Models\MissionSession;
 use App\Models\Speaker;
 use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Support\Facades\DB;
 
 class UpdateJob
 {
@@ -26,8 +27,6 @@ class UpdateJob
 
     public function handle(): MissionSession
     {
-        $missionSession = MissionSession::query()->where('ulid', $this->ulid)->firstOrFail();
-
         $resolved = $this->resolveULIDs($this->data, [
             'mission_ulid' => Mission::class,
             'facilitator_ulid' => [Member::class, 'facilitator_id'],
@@ -52,8 +51,12 @@ class UpdateJob
             'edited_by_person_at' => now(),
         ];
 
-        $missionSession->update($attributes);
+        // Locked, so this edit and a run of the AI session filler take turns.
+        return DB::transaction(function () use ($attributes): MissionSession {
+            $missionSession = MissionSession::query()->where('ulid', $this->ulid)->lockForUpdate()->firstOrFail();
+            $missionSession->update($attributes);
 
-        return $missionSession;
+            return $missionSession;
+        });
     }
 }
