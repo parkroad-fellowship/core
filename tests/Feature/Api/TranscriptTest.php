@@ -87,12 +87,15 @@ describe('share links', function () {
         $this->get($url)->assertNotFound();
     });
 
-    it('returns not found once the recorded session is deleted', function () {
+    it('keeps a link working once the recorded session is deleted', function () {
         $transcript = transcriptWithText();
         $url = $transcript->shareURL('audio');
-        $transcript->transcriptable->delete();
+        $session = $transcript->transcriptable;
+        $session->delete();
 
-        $this->get($url)->assertNotFound();
+        expect($transcript->fresh()->transcriptable->is($session->mission))->toBeTrue();
+
+        $this->get($url)->assertRedirect();
     });
 
     it('returns not found for a link under another tenant', function () {

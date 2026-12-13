@@ -31,8 +31,12 @@ class MissionSubscriptionObserver
             $this->clearExemption($missionSubscription);
         }
 
-        // Nor does it pass to another member or mission put on the same row.
-        if ($missionSubscription->exists && $missionSubscription->isDirty(['member_id', 'mission_id'])) {
+        // Nor does it pass to another member or mission put on the same row, unless this save grants it.
+        if (
+            $missionSubscription->exists
+            && $missionSubscription->isDirty(['member_id', 'mission_id'])
+            && !$missionSubscription->isDirty('exempted_at')
+        ) {
             $this->clearExemption($missionSubscription);
         }
 

@@ -435,7 +435,10 @@ it('restores a deleted event subscription sent again with its own ulid', functio
 
 it("refuses another subscription's ulid when restoring an event subscription", function () {
     $client = actingAsTenantUser();
-    $taken = EventSubscription::factory()->create()->ulid;
+    $taken = EventSubscription::factory()->create([
+        'prf_event_id' => PRFEvent::factory()->create()->id,
+        'member_id' => Member::factory()->create()->id,
+    ])->ulid;
     $data = [
         'event_ulid' => PRFEvent::factory()->create()->ulid,
         'member_ulid' => Member::factory()->create()->ulid,
