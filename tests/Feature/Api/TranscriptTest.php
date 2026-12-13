@@ -1,7 +1,10 @@
 <?php
 
+use App\Enums\PRFMorphType;
 use App\Enums\PRFTranscriptionStatus;
 use App\Events\Transcript\TranscriptSucceeded;
+use App\Models\Mission;
+use App\Models\MissionSession;
 use App\Models\Transcript;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Support\Facades\Event;
@@ -128,3 +131,26 @@ it('does not call a recording still on the mission linked', function () {
         ->assertOk()
         ->assertJsonPath('data.linked_by_ai', false);
 });
+
+it('returns a removed session\'s recordings to the mission', function (string $how) {
+    $session = MissionSession::factory()->create();
+    $transcript = Transcript::factory()->forMissionSession($session)->create();
+    actingAsTenantUser();
+
+    $session->{$how}();
+
+    $transcript->refresh();
+    expect($transcript->mission_session_id)
+        ->toBeNull()
+        ->and($transcript->transcriptable_type)
+        ->toBe(PRFMorphType::MISSION)
+        ->and($transcript->transcriptable_id)
+        ->toBe($session->mission_id)
+        ->and($transcript->linked_by_person_at)
+        ->not
+        ->toBeNull()
+        ->and($transcript->media->model_id)
+        ->toBe($session->mission_id)
+        ->and($transcript->media->collection_name)
+        ->toBe(Mission::MISSION_RECORDINGS);
+})->with(['delete', 'forceDelete']);
