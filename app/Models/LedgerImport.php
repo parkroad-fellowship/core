@@ -74,6 +74,19 @@ class LedgerImport extends Model implements HasQueryBuilderCapabilities
     }
 
     /**
+     * The worker's claim on a confirmed import. False when it was abandoned since it was read. The
+     * new `updated_at` also stops a prune that read the row earlier.
+     */
+    public function claimForRun(): bool
+    {
+        return self::query()
+            ->whereKey($this->getKey())
+            ->where('status', PRFProcessingStatus::PROCESSING)
+            ->whereNull('completed_at')
+            ->update(['updated_at' => now()]) === 1;
+    }
+
+    /**
      * Fail the import, delete its upload and tell whoever uploaded it. Does nothing if the import
      * has moved on since this model was read: a new status, or a worker that has just started it.
      */

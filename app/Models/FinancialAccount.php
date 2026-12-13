@@ -66,6 +66,7 @@ class FinancialAccount extends Model implements HasQueryBuilderCapabilities
         return [
             'type' => PRFFinancialAccountType::class,
             'is_active' => 'boolean',
+            'opening_set_on' => 'date',
         ];
     }
 

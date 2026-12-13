@@ -373,3 +373,18 @@ it('sends a queued upload to the mission when its session is removed first', fun
         ->and($transcript->media->model_id)
         ->toBe($session->mission_id);
 })->with(['delete', 'forceDelete']);
+
+it('ignores the answer of an Azure request that has since been replaced', function () {
+    fakeSucceededSpeech();
+    $transcript = submittedTranscript();
+    $stale = Transcript::query()->findOrFail($transcript->id);
+    $transcript->update(['transcription_status_url' => SPEECH_JOB . '-again']);
+
+    app()->call([new PollTranscriptStatusJob($stale), 'handle']);
+
+    expect($transcript->refresh()->status)
+        ->not
+        ->toBe(PRFTranscriptionStatus::SUCCEEDED)
+        ->and($transcript->transcription_content)
+        ->toBeNull();
+});

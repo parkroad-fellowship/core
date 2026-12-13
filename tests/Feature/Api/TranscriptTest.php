@@ -110,10 +110,11 @@ describe('share links', function () {
     });
 });
 
-it('says when a recording was linked by AI', function (bool $recorded, bool $byPerson, bool $expected) {
+it('says when a recording was linked by AI', function (bool $recorded, bool $byFiller, bool $byPerson, bool $expected) {
     $transcript = Transcript::factory()->create([
         'recorded_at' => $recorded ? now() : null,
         'linked_by_person_at' => $byPerson ? now() : null,
+        'linked_by_ai_at' => $byFiller ? now() : null,
     ]);
 
     actingAsTenantUser()
@@ -121,9 +122,10 @@ it('says when a recording was linked by AI', function (bool $recorded, bool $byP
         ->assertOk()
         ->assertJsonPath('data.linked_by_ai', $expected);
 })->with([
-    'placed by the session filler' => [true, false, true],
-    'linked by a person' => [true, true, false],
-    'uploaded straight onto the session' => [false, false, false],
+    'placed by the session filler' => [true, true, false, true],
+    'placed by the session filler, with no recording time' => [false, true, false, true],
+    'linked by a person' => [true, true, true, false],
+    'uploaded straight onto the session' => [false, false, false, false],
 ]);
 
 it('names the owner of a recording only when asked to', function () {

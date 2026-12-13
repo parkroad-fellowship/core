@@ -43,8 +43,14 @@ class CourseworkDone implements ValidationRule
             return;
         }
 
-        // An exemption stays with the member and mission it was given for, as the observer has it.
-        if ($this->record !== null && $subscription->isDirty(['mission_id', 'member_id'])) {
+        // An exemption stays with the application it was given to, as the observer has it.
+        if (
+            $this->record !== null
+            && (
+                $subscription->isDirty(['mission_id', 'member_id'])
+                || $this->record->status === PRFMissionSubscriptionStatus::WITHDRAWN
+            )
+        ) {
             $subscription->forceFill(['exempted_by' => null, 'exempted_at' => null, 'exemption_reason' => null]);
         }
 

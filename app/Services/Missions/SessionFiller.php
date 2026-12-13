@@ -284,6 +284,7 @@ class SessionFiller
                             'mission_session_id' => $target->id,
                             'transcriptable_id' => $target->id,
                             'transcriptable_type' => PRFMorphType::MISSION_SESSION,
+                            'linked_by_ai_at' => now(),
                         ]);
                     }
                 }
@@ -306,6 +307,7 @@ class SessionFiller
                         'mission_session_id' => null,
                         'transcriptable_id' => $mission->id,
                         'transcriptable_type' => PRFMorphType::MISSION,
+                        'linked_by_ai_at' => null,
                     ]));
 
                 // Force deleted, so a soft deleted session always means a person removed it.

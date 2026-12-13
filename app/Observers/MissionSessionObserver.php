@@ -28,6 +28,9 @@ class MissionSessionObserver
 
     private function returnRecordings(MissionSession $session): void
     {
+        // Held until the session is gone (see MissionSession::delete()), so nothing new lands on it.
+        MissionSession::withTrashed()->whereKey($session->id)->lockForUpdate()->value('id');
+
         $recordings = Transcript::withTrashed()->where(fn($query) => $query
             ->where('mission_session_id', $session->id)
             ->orWhere(fn($query) => $query->where('transcriptable_type', PRFMorphType::MISSION_SESSION)->where(
@@ -40,7 +43,7 @@ class MissionSessionObserver
             $recording->mission_session_id = $session->id;
 
             // Unlinking marks it as placed by a person, so the session filler leaves it alone.
-            UnlinkJob::dispatchSync($recording);
+            UnlinkJob::dispatchSync($recording, $session->id);
         }
 
         $this->moveFiles($session, $recordings->pluck('media_id')->all());

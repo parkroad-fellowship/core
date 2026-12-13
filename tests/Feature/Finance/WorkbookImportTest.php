@@ -763,6 +763,12 @@ it('does not mark as paid a requisition approved after the workbook\'s last row'
         'total_amount' => 6_000,
     ]);
 
+    // The cashbook began before the approval, so the requisition is awaiting payout.
+    FinancialAccount::query()->get()->each(
+        fn(FinancialAccount $account) => $account->forceFill(['created_at' => '2026-01-01'])->saveQuietly(),
+    );
+    expect(Requisition::query()->awaitingDisbursement()->pluck('ulid')->all())->toBe([$requisition->ulid]);
+
     $summary = importCashbook(cashbook(['bank 2026' => [giftRow('John Giver', 100)]]));
 
     expect($summary['marked_paid'])->toBe([])->and($requisition->fresh()->paid_outside_ledger_at)->toBeNull();
@@ -794,4 +800,44 @@ it('amends the first year\'s opening on a re-upload', function () {
     importCashbook(yearBook(2026, 1_500));
 
     expect(openingAmounts())->toBe([1_500]);
+});
+
+it('does not stretch the payout cutoff with a row it cannot book', function () {
+    importCashbook(cashbook(['bank 2026' => [giftRow('Jane Giver', 100)]]));
+    FinancialAccount::query()->get()->each(
+        fn(FinancialAccount $account) => $account->forceFill(['created_at' => '2026-01-01'])->saveQuietly(),
+    );
+    $requisition = Requisition::factory()->create([
+        'approval_status' => PRFApprovalStatus::APPROVED,
+        'approved_at' => '2026-04-01',
+        'total_amount' => 6_000,
+    ]);
+
+    $summary = importCashbook(cashbook([
+        'bank 2026' => [
+            giftRow('Jane Giver', 100),
+            ['05/09/2026', 'Vendor', 'Chairs', null, 900, 'Furniture'],
+        ],
+    ]));
+
+    expect($summary['marked_paid'])->toBe([])->and($requisition->fresh()->paid_outside_ledger_at)->toBeNull();
+});
+
+it('keeps a newer opening when the older workbook has nothing to book in its place', function () {
+    importCashbook(yearBook(2026, 1_100));
+
+    $summary = importCashbook(cashbook([
+        'bank 2025' => [['05/03/2025', 'Vendor', 'Chairs', null, 900, 'Furniture']],
+    ]), year: 2025);
+
+    expect(openingAmounts())->toBe([1_100])->and($summary['opening_notes'][0])->toContain('is kept');
+});
+
+it('remembers an opening set by hand that needed no line', function () {
+    importCashbook(yearBook(2026, 1_100));
+    setOpeningByHand(0, '2026-01-01');
+
+    $summary = importCashbook(yearBook(2026, 1_100));
+
+    expect(openingAmounts())->toBe([])->and($summary['opening_notes'][0])->toContain('set by hand');
 });

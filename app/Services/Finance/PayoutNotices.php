@@ -3,6 +3,7 @@
 namespace App\Services\Finance;
 
 use App\Enums\PRFApprovalStatus;
+use App\Jobs\Requisition\SendApprovalSMSJob;
 use App\Jobs\SMS\SendSMSJob;
 use App\Models\Member;
 use App\Models\Requisition;
@@ -47,6 +48,7 @@ class PayoutNotices
                 $recipients,
                 fn() => new RequisitionApprovedNotification($requisition, forPayee: true),
                 self::approvedSentence($requisition),
+                fn(string $phone, string $message) => SendApprovalSMSJob::dispatch($requisition, $phone, $message),
             );
         });
     }
@@ -100,7 +102,13 @@ class PayoutNotices
 
             Notification::send($recipients, $notification);
 
-            $this->tellPayee($requisition, $recipients, fn() => $notification->forPayee(), $notification->sentence());
+            $this->tellPayee(
+                $requisition,
+                $recipients,
+                fn() => $notification->forPayee(),
+                $notification->sentence(),
+                fn(string $phone, string $message) => SendSMSJob::dispatch($phone, $message, $requisition),
+            );
 
             return true;
         });
@@ -166,12 +174,14 @@ class PayoutNotices
      *
      * @param  Collection<int, Member>  $told
      * @param  Closure(): \Illuminate\Notifications\Notification  $notification
+     * @param  Closure(string, string): mixed  $text  queues the SMS
      */
     private function tellPayee(
         Requisition $requisition,
         Collection $told,
         Closure $notification,
         string $sentence,
+        Closure $text,
     ): void {
         $payee = $requisition->payeeMember();
 
@@ -186,7 +196,7 @@ class PayoutNotices
         $phone = $requisition->payeePhone();
 
         if ($phone !== null) {
-            SendSMSJob::dispatch($phone, "PRF: {$sentence}", $requisition);
+            $text($phone, "PRF: {$sentence}");
         }
     }
 }

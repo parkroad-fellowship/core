@@ -35,10 +35,8 @@ class Resource extends JsonResource
             'mission_ulid' => $this->missionULID(),
             'mission_session_ulid' => $this->mission_session_id === null ? null : $this->missionSession?->ulid,
             'recorded_at' => $this->recorded_at,
-            // Only mission recordings carry a time, and only the session filler puts one on a
-            // session without saying a person did.
             'linked_by_ai' =>
-                $this->recorded_at !== null
+                $this->linked_by_ai_at !== null
                     && $this->mission_session_id !== null
                     && $this->linked_by_person_at === null,
 

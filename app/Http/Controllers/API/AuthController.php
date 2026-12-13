@@ -306,13 +306,19 @@ class AuthController extends Controller
         }
 
         // One session per app per phone: only this phone's earlier token is replaced
-        $user->tokens()->whereIn('name', $names)->delete();
+        // A token issued to another client is left alone; older ones recorded none.
+        $user
+            ->tokens()
+            ->whereIn('name', $names)
+            ->where(fn($tokens) => $tokens->whereNull('api_client_id')->orWhere('api_client_id', $apiClient?->id))
+            ->delete();
 
         $token = $user->createToken($tokenName);
 
         // Store the api_client_id on the token for later verification
         if ($apiClient) {
-            $token->accessToken->update(['api_client_id' => $apiClient->id]);
+            // Forced: Sanctum's model does not list the column as fillable.
+            $token->accessToken->forceFill(['api_client_id' => $apiClient->id])->save();
         }
 
         return $token;

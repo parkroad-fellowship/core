@@ -535,3 +535,21 @@ it('refuses a held approval on the member\'s edit form', function () {
 
     expect($subscription->fresh()->status)->toBe(PRFMissionSubscriptionStatus::PENDING);
 });
+
+it('does not let the form approve a withdrawn application on its old exemption', function () {
+    Notification::fake();
+    actingAsTenantUser();
+    [$subscription] = heldApplication();
+    // Quietly: a row left withdrawn with its exemption from before the observer cleared it.
+    $subscription->forceFill([
+        'status' => PRFMissionSubscriptionStatus::WITHDRAWN,
+        'exempted_by' => auth()->id(),
+        'exempted_at' => now(),
+    ])->saveQuietly();
+
+    $rule = Validator::make(['status' => PRFMissionSubscriptionStatus::APPROVED->value], [
+        'status' => [new CourseworkDone($subscription->mission_id, $subscription->member_id, $subscription)],
+    ]);
+
+    expect($rule->fails())->toBeTrue();
+});

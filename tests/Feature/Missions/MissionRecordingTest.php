@@ -220,3 +220,18 @@ it("lists a mission's unlinked recordings", function () {
         ->assertJsonPath('data.unlinked_recordings.0.ulid', $unlinked->ulid)
         ->assertJsonPath('data.unlinked_recordings.0.mission_ulid', $mission->ulid);
 });
+
+it('leaves a recording moved elsewhere alone when its old session is removed', function () {
+    $mission = Mission::factory()->create();
+    [$removed, $kept] = MissionSession::factory()->count(2)->create(['mission_id' => $mission->id])->all();
+    $transcript = Transcript::factory()->create([
+        'mission_session_id' => $kept->id,
+        'transcriptable_id' => $kept->id,
+        'transcriptable_type' => PRFMorphType::MISSION_SESSION,
+    ]);
+
+    // As the observer calls it, having listed the recording before it was moved.
+    UnlinkJob::dispatchSync($transcript, $removed->id);
+
+    expect($transcript->refresh()->mission_session_id)->toBe($kept->id);
+});

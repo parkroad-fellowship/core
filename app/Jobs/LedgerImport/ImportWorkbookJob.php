@@ -46,7 +46,9 @@ class ImportWorkbookJob implements ShouldQueue, ShouldBeUnique
         }
 
         // The prune command counts its 6 hours from here, not from when the import was queued.
-        $import->touch();
+        if (!$import->claimForRun()) {
+            return;
+        }
 
         try {
             $summary = $importer->import($import->fresh() ?? $import);

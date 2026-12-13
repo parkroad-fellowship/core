@@ -7,6 +7,7 @@ use App\Events\Requisition\RequisitionPaidOut;
 use App\Jobs\Requisition\ApproveJob;
 use App\Jobs\Requisition\GenerateApprovalExportJob;
 use App\Jobs\Requisition\RecordDisbursementJob;
+use App\Jobs\Requisition\SendApprovalSMSJob;
 use App\Jobs\SMS\SendSMSJob;
 use App\Models\LedgerEntry;
 use App\Models\Member;
@@ -284,3 +285,14 @@ it('still announces the approval when the payout notice went out first', functio
     Notification::assertSentToTimes($this->raiser, RequisitionPaidOutNotification::class, 1);
     Notification::assertSentToTimes($this->raiser, RequisitionApprovedNotification::class, 1);
 });
+
+it('drops the approval SMS when the requisition has moved on before it is sent', function (array $since) {
+    $requisition = Requisition::factory()->create(['approval_status' => PRFApprovalStatus::APPROVED, ...$since]);
+
+    app()->call([new SendApprovalSMSJob($requisition, '+254700000000', 'PRF: approved'), 'handle']);
+
+    Bus::assertNotDispatched(SendSMSJob::class);
+})->with([
+    'paid out' => [['paid_outside_ledger_at' => '2026-03-01']],
+    'recalled' => [['approval_status' => PRFApprovalStatus::PENDING]],
+]);

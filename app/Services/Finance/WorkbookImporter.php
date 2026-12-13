@@ -591,9 +591,15 @@ class WorkbookImporter
         $category = LedgerCategory::query()->where('code', 'opening_balance')->first();
         $amounts = [];
         $indexes = [];
+        // Accounts this workbook has something to book on, to stand in place of what it replaces.
+        $replaced = [];
 
         foreach ($rows as $row) {
             $account = $accounts[$row['sheet']] ?? null;
+
+            if ($account !== null && $row['kind'] !== 'unmapped') {
+                $replaced[$account->id] = true;
+            }
 
             if ($row['kind'] !== 'opening' || $account === null) {
                 continue;
@@ -642,13 +648,28 @@ class WorkbookImporter
                 fn(LedgerEntry $line): bool => !$isImported($line) && $line->transacted_on->year === $year,
             );
 
+            // Set by hand to a figure that needed no line.
+            if (!$setByHand && $account->opening_set_on?->year === $year) {
+                $setByHand = true;
+
+                if ($amount !== null && !$carried) {
+                    $hold = true;
+                    $plan['notes'][] =
+                        "{$account->name}: an opening balance was set by hand for {$year}, so the workbook's "
+                        . number_format($amount)
+                        . ' is not posted.';
+                }
+            }
+
             foreach ($lines as $line) {
                 $date = $line->transacted_on->format('j F Y');
                 $figure = number_format($line->signed_amount);
                 $sameYear = $line->transacted_on->year === $year;
 
                 if ($isImported($line)) {
-                    if (!$sameYear || $carried || $setByHand) {
+                    if (!$sameYear && !isset($replaced[$account->id])) {
+                        $plan['notes'][] = "{$account->name}: the imported opening balance of {$figure} on {$date} is kept, as the {$year} workbook has nothing to book in its place.";
+                    } elseif (!$sameYear || $carried || $setByHand) {
                         $plan['superseded'][] = $line;
                         $reason = match (true) {
                             !$sameYear => "as the {$year} workbook is older.",
@@ -762,7 +783,9 @@ class WorkbookImporter
      */
     private function markImportedHistoryAsPaid(LedgerImport $import, array $rows): array
     {
+        // Only rows that go onto the books say how far the workbook reaches.
         $latest = collect($rows)
+            ->reject(fn(array $row): bool => $row['kind'] === 'unmapped')
             ->map(fn(array $row): ?string => $row['date'] instanceof Carbon ? $row['date']->toDateString() : null)
             ->filter()
             ->max();

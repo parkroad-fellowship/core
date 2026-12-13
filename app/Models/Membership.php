@@ -70,12 +70,13 @@ class Membership extends Model implements HasQueryBuilderCapabilities
     /**
      * Brings the membership in line with the fee lines in the cashbook: approved once they cover
      * the price. `keepApproval` leaves an approval given by hand in place when money comes in.
-     * The row is locked so concurrent fee edits settle one after the other.
+     * The row is locked so concurrent fee edits settle one after the other. A no-key lock, as two
+     * receipts being inserted each already hold the key share their foreign key takes.
      */
     public function settleFee(bool $keepApproval = false): void
     {
         DB::transaction(function () use ($keepApproval): void {
-            static::withTrashed()->whereKey($this->id)->lockForUpdate()->first();
+            static::withTrashed()->whereKey($this->id)->lock('for no key update')->first();
             $this->refresh();
 
             $paid = $this->feePaid();

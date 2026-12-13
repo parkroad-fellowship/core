@@ -48,6 +48,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property \Illuminate\Support\Carbon|null $submitted_at
  * @property \Illuminate\Support\Carbon|null $recorded_at
  * @property \Illuminate\Support\Carbon|null $linked_by_person_at
+ * @property \Illuminate\Support\Carbon|null $linked_by_ai_at
  * @property \Illuminate\Support\Carbon|null $created_at
  */
 #[Fillable([
@@ -70,6 +71,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
     'submitted_at',
     'recorded_at',
     'linked_by_person_at',
+    'linked_by_ai_at',
 ])]
 #[ObservedBy(TranscriptObserver::class)]
 #[Table('mission_session_transcripts')]
@@ -110,6 +112,7 @@ class Transcript extends Model implements HasQueryBuilderCapabilities, HasAISumm
             'submitted_at' => 'datetime',
             'recorded_at' => 'datetime',
             'linked_by_person_at' => 'datetime',
+            'linked_by_ai_at' => 'datetime',
         ];
     }
 

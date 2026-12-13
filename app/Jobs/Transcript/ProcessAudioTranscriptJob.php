@@ -21,6 +21,7 @@ use Illuminate\Queue\Attributes\Queue;
 use Illuminate\Queue\Attributes\Timeout;
 use Illuminate\Queue\Attributes\Tries;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -72,26 +73,41 @@ class ProcessAudioTranscriptJob implements ShouldQueue
         $uploadedTo = $this->transcriptable;
         // A retry picks up the audio and transcript an earlier attempt already made for this upload.
         $audio = $this->convertedAudio() ?? $this->convert($converter);
-        // Not the same when the session was removed while the upload waited.
-        $transcriptable = $this->transcriptable = $this->owner();
+        // The owner is settled under the session's lock, so it cannot be removed under the write.
+        $transcript = DB::transaction(function () use ($audio, $uploadedTo): Transcript {
+            // Not the same when the session was removed while the upload waited.
+            $transcriptable = $this->transcriptable = $this->owner();
 
-        $transcript = Transcript::query()->firstOrCreate(['media_id' => $audio->id], [
-            'mission_session_id' => $transcriptable instanceof MissionSession ? $transcriptable->id : null,
-            'transcriptable_id' => $transcriptable->id,
-            'transcriptable_type' => match (true) {
-                $transcriptable instanceof MissionSession => PRFMorphType::MISSION_SESSION,
-                $transcriptable instanceof MissionQuestion => PRFMorphType::MISSION_QUESTION,
-                $transcriptable instanceof Mission => PRFMorphType::MISSION,
-                default => PRFMorphType::EVENT,
-            },
-            'status' => PRFTranscriptionStatus::NOT_STARTED,
-            'recorded_at' => $this->recordedAt === null
-                ? null
-                : Carbon::parse($this->recordedAt)->setTimezone(config()->string('app.timezone')),
-            'duration_seconds' => $this->durationSeconds,
-            // As for any recording a removed session gives back: the session filler leaves it.
-            'linked_by_person_at' => $transcriptable === $uploadedTo ? null : now(),
-        ]);
+            // A removal made while the audio was being stored missed this file.
+            if (
+                $transcriptable instanceof Mission
+                && $audio->getAttribute('model_type') !== $transcriptable->getMorphClass()
+            ) {
+                $audio->forceFill([
+                    'model_type' => $transcriptable->getMorphClass(),
+                    'model_id' => $transcriptable->id,
+                    'collection_name' => Mission::MISSION_RECORDINGS,
+                ])->save();
+            }
+
+            return Transcript::query()->firstOrCreate(['media_id' => $audio->id], [
+                'mission_session_id' => $transcriptable instanceof MissionSession ? $transcriptable->id : null,
+                'transcriptable_id' => $transcriptable->id,
+                'transcriptable_type' => match (true) {
+                    $transcriptable instanceof MissionSession => PRFMorphType::MISSION_SESSION,
+                    $transcriptable instanceof MissionQuestion => PRFMorphType::MISSION_QUESTION,
+                    $transcriptable instanceof Mission => PRFMorphType::MISSION,
+                    default => PRFMorphType::EVENT,
+                },
+                'status' => PRFTranscriptionStatus::NOT_STARTED,
+                'recorded_at' => $this->recordedAt === null
+                    ? null
+                    : Carbon::parse($this->recordedAt)->setTimezone(config()->string('app.timezone')),
+                'duration_seconds' => $this->durationSeconds,
+                // As for any recording a removed session gives back: the session filler leaves it.
+                'linked_by_person_at' => $transcriptable === $uploadedTo ? null : now(),
+            ]);
+        });
 
         if ($transcript->submitted_at === null) {
             SubmitTranscriptionJob::dispatch($transcript);
@@ -136,7 +152,11 @@ class ProcessAudioTranscriptJob implements ShouldQueue
     {
         $owner = $this->transcriptable;
 
-        if (!$owner instanceof MissionSession || MissionSession::query()->whereKey($owner->id)->exists()) {
+        // Locked for as long as the caller's transaction, if it has one.
+        if (
+            !$owner instanceof MissionSession
+            || MissionSession::query()->whereKey($owner->id)->lockForUpdate()->value('id') !== null
+        ) {
             return $owner;
         }
 

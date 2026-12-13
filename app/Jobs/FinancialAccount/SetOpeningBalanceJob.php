@@ -83,8 +83,16 @@ class SetOpeningBalanceJob
 
             $amount = $this->data['amount'] - $this->carried;
 
+            // With no line to show for it, the decision is kept on the account, or the next import
+            // would post the workbook's figure. A line posted for the year says it instead.
             if ($amount === 0) {
+                $account->forceFill(['opening_set_on' => $asAt])->save();
+
                 return null;
+            }
+
+            if ($account->opening_set_on?->year === $asAt->year) {
+                $account->forceFill(['opening_set_on' => null])->save();
             }
 
             $line = CreateLedgerEntryJob::dispatchSync([
