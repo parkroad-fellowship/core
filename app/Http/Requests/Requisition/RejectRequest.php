@@ -12,25 +12,12 @@ class RejectRequest extends FormRequest
 {
     /**
      * Determine if the user is authorized to make this request.
-     *
-     * Those who hold the reject permission, and the appointed approver if they may approve.
      */
     public function authorize(): bool
     {
-        if ($this->user()->can(Requisition::permission('reject'))) {
-            return true;
-        }
+        $requisition = Requisition::query()->where('ulid', $this->route('ulid'))->first() ?? new Requisition();
 
-        $memberId = $this->user()->member?->id;
-
-        return (
-            $memberId !== null
-            && $this->user()->can(Requisition::permission('approve'))
-            && Requisition::query()
-                ->where('ulid', $this->route('ulid'))
-                ->where('appointed_approver_id', $memberId)
-                ->exists()
-        );
+        return $requisition->canBeRejectedBy($this->user());
     }
 
     /**

@@ -13,6 +13,7 @@ use App\Models\AccountingEvent;
 use App\Models\Member;
 use App\Models\Requisition;
 use Carbon\Carbon;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
@@ -108,6 +109,7 @@ class RequisitionsRelationManager extends RelationManager
                                 ->required()
                                 ->preload()
                                 ->placeholder('Select appointed approver')
+                                ->rule(fn(?Requisition $record): Closure => RequisitionResource::notYourself($record))
                                 ->helperText('Choose who should approve this requisition'),
                         ]),
 

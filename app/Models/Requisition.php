@@ -69,6 +69,24 @@ class Requisition extends Model implements HasQueryBuilderCapabilities
         ];
     }
 
+    /**
+     * Holders of the reject permission, and the appointed approver if they may approve.
+     */
+    public function canBeRejectedBy(User $user): bool
+    {
+        if ($user->can(self::permission('reject'))) {
+            return true;
+        }
+
+        $memberId = $user->member?->id;
+
+        return (
+            $memberId !== null
+            && $memberId === $this->appointed_approver_id
+            && $user->can(self::permission('approve'))
+        );
+    }
+
     public const INCLUDES = [
         'member',
         'appointedApprover',

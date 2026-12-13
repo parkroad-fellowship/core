@@ -6,6 +6,7 @@ use App\Enums\PRFApprovalStatus;
 use App\Events\Requisition\RequisitionRejected;
 use App\Models\Member;
 use App\Models\Requisition;
+use App\Models\User;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -31,8 +32,17 @@ class RejectJob
         // Read before the transaction, so the locked row below is the first thing it sees.
         $rejector = Member::query()->where('user_id', $this->rejectorUserId)->firstOrFail();
 
-        return DB::transaction(function () use ($rejector): Requisition {
+        $user = User::query()->findOrFail($this->rejectorUserId);
+
+        return DB::transaction(function () use ($rejector, $user): Requisition {
             $requisition = Requisition::query()->where('ulid', $this->ulid)->lockForUpdate()->firstOrFail();
+
+            // Checked on the locked row: the approver may have changed since the request was validated.
+            if (!$requisition->canBeRejectedBy($user)) {
+                throw ValidationException::withMessages([
+                    'ulid' => 'Only the appointed approver can reject this requisition.',
+                ]);
+            }
 
             if ($requisition->approval_status === PRFApprovalStatus::APPROVED) {
                 throw ValidationException::withMessages([

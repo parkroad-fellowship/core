@@ -7,6 +7,13 @@ use App\Events\Requisition\RequisitionApproved;
 use App\Events\Requisition\RequisitionPaidOut;
 use App\Events\Requisition\RequisitionRejected;
 use App\Events\Requisition\RequisitionReviewRequested;
+use App\Filament\Resources\AccountingEvents\Pages\EditAccountingEvent;
+use App\Filament\Resources\AccountingEvents\RelationManagers\RequisitionsRelationManager as EventRequisitions;
+use App\Filament\Resources\Missions\Pages\EditMission;
+use App\Filament\Resources\Missions\RelationManagers\RequisitionsRelationManager as MissionRequisitions;
+use App\Filament\Resources\Requisitions\Pages\CreateRequisition;
+use App\Filament\Resources\Requisitions\Pages\EditRequisition;
+use App\Filament\Resources\Requisitions\RequisitionResource;
 use App\Jobs\PaymentInstruction\CreateJob as CreatePaymentInstructionJob;
 use App\Jobs\Requisition\RejectJob;
 use App\Jobs\Requisition\RequestReviewJob;
@@ -15,11 +22,15 @@ use App\Models\AllocationEntry;
 use App\Models\ExpenseCategory;
 use App\Models\LedgerEntry;
 use App\Models\Member;
+use App\Models\Mission;
 use App\Models\Requisition;
 use App\Models\User;
 use App\Services\Finance\ChartOfAccounts;
+use Filament\Actions\Testing\TestAction;
+use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 /**
@@ -295,5 +306,116 @@ it('refuses to reject a rejected requisition again', function () {
     expect($this->requisition->fresh())
         ->approval_status->toBe(PRFApprovalStatus::REJECTED)
         ->approval_notes->toBe('First reason');
+    Event::assertNotDispatched(RequisitionRejected::class);
+});
+
+function panelAs(User $user): void
+{
+    Filament::setCurrentPanel('admin');
+    test()->actingAs($user);
+}
+
+function eventRequisitions(Requisition $requisition)
+{
+    return Livewire::test(EventRequisitions::class, [
+        'ownerRecord' => $requisition->accountingEvent,
+        'pageClass' => EditAccountingEvent::class,
+    ]);
+}
+
+it('refuses self-appointment on the requisition create and edit pages', function () {
+    panelAs($this->other);
+
+    Livewire::test(CreateRequisition::class)
+        ->fillForm(['appointed_approver_id' => $this->otherMember->id])
+        ->call('create')
+        ->assertHasFormErrors(['appointed_approver_id']);
+
+    Livewire::test(EditRequisition::class, ['record' => $this->requisition->getRouteKey()])
+        ->fillForm(['appointed_approver_id' => $this->otherMember->id])
+        ->call('save')
+        ->assertHasFormErrors(['appointed_approver_id']);
+
+    expect($this->requisition->fresh()->appointed_approver_id)->toBeNull();
+});
+
+it('saves a requisition that already names you as approver', function () {
+    $this->requisition->update(['appointed_approver_id' => $this->otherMember->id]);
+    panelAs($this->other);
+
+    Livewire::test(EditRequisition::class, ['record' => $this->requisition->getRouteKey()])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($this->requisition->fresh()->appointed_approver_id)->toBe($this->otherMember->id);
+});
+
+it('refuses self-appointment in the accounting event requisitions', function () {
+    panelAs($this->other);
+
+    eventRequisitions($this->requisition)->callAction(TestAction::make('create')->table(), [
+        'appointed_approver_id' => $this->otherMember->id,
+    ])->assertHasFormErrors(['appointed_approver_id']);
+
+    eventRequisitions($this->requisition)->callAction(TestAction::make('edit')->table($this->requisition), [
+        'appointed_approver_id' => $this->otherMember->id,
+    ])->assertHasFormErrors(['appointed_approver_id']);
+
+    expect($this->requisition->fresh()->appointed_approver_id)->toBeNull();
+});
+
+it('refuses self-appointment in the mission requisitions', function () {
+    panelAs($this->other);
+
+    Livewire::test(MissionRequisitions::class, [
+        'ownerRecord' => Mission::factory()->create(),
+        'pageClass' => EditMission::class,
+    ])
+        ->callAction(TestAction::make('create')->table(), ['appointed_approver_id' => $this->otherMember->id])
+        ->assertHasFormErrors(['appointed_approver_id']);
+});
+
+it('refuses yourself when assigning an approver in bulk', function () {
+    panelAs($this->other);
+    $messages = [];
+    $fail = function (string $message) use (&$messages): void {
+        $messages[] = $message;
+    };
+
+    // The list page is closed on the web, so the rule the bulk action uses is called directly.
+    RequisitionResource::notYourself()('appointed_approver_id', (string) $this->approverMember->id, $fail);
+    expect($messages)->toBe([]);
+
+    RequisitionResource::notYourself()('appointed_approver_id', (string) $this->otherMember->id, $fail);
+    expect($messages)->toBe(['You cannot appoint yourself as the approver.']);
+});
+
+it('shows the panel reject action only to those the API would let reject', function () {
+    [$chair, $chairMember] = userWithMember(['chairperson', 'member']);
+    [$plain, $plainMember] = userWithMember(['member']);
+    $reject = TestAction::make('reject')->table($this->requisition);
+
+    $this->requisition->update(['appointed_approver_id' => $chairMember->id]);
+    panelAs($chair);
+    eventRequisitions($this->requisition)->assertActionVisible($reject);
+
+    // Holds the reject permission without being appointed.
+    panelAs($this->other);
+    eventRequisitions($this->requisition)->assertActionVisible($reject);
+
+    // Appointed, but cannot approve requisitions.
+    $this->requisition->update(['appointed_approver_id' => $plainMember->id]);
+    panelAs($plain);
+    eventRequisitions($this->requisition)->assertActionHidden($reject);
+});
+
+it('refuses in the job a rejector who is no longer the appointed approver', function () {
+    [$chair, $chairMember] = userWithMember(['chairperson', 'member']);
+    $this->requisition->update(['appointed_approver_id' => $this->approverMember->id]);
+
+    expect(fn() => RejectJob::dispatchSync($this->requisition->ulid, ['approval_notes' => 'Over budget'], $chair->id))
+        ->toThrow(ValidationException::class, 'Only the appointed approver can reject this requisition.');
+
+    expect($this->requisition->fresh()->approval_status)->toBe(PRFApprovalStatus::PENDING);
     Event::assertNotDispatched(RequisitionRejected::class);
 });

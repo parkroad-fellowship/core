@@ -14,6 +14,7 @@ use App\Jobs\Requisition\RequestReviewJob;
 use App\Models\LedgerEntry;
 use App\Models\Requisition;
 use Carbon\Carbon;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
@@ -130,6 +131,7 @@ class RequisitionsRelationManager extends RelationManager
                                 ->searchable()
                                 ->preload()
                                 ->placeholder('Select designated approver...')
+                                ->rule(fn(?Requisition $record): Closure => RequisitionResource::notYourself($record))
                                 ->helperText('Designate who should approve this requisition (maker-checker)')
                                 ->required(),
 
@@ -778,13 +780,12 @@ class RequisitionsRelationManager extends RelationManager
                                 $action->cancel();
                             }
                         })
-                        ->visible(function (Requisition $record) {
-                            $currentUser = Auth::user();
-                            $isAppointedApprover = $record->appointed_approver_id === $currentUser->member?->id;
-                            $canReject = in_array($record->approval_status, [PRFApprovalStatus::PENDING]);
-
-                            return $isAppointedApprover && $canReject;
-                        }),
+                        ->visible(
+                            fn(Requisition $record) => (
+                                $record->approval_status === PRFApprovalStatus::PENDING
+                                && $record->canBeRejectedBy(Auth::user())
+                            ),
+                        ),
                     Action::make('requestReview')
                         ->label('Request Review')
                         ->icon('heroicon-m-eye')

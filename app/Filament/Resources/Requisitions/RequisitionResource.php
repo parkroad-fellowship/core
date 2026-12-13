@@ -214,6 +214,7 @@ class RequisitionResource extends Resource
                                 helperText: 'The person designated to review and approve this request',
                             )
                                 ->placeholder('Select an approver...')
+                                ->rule(fn(?Requisition $record): Closure => static::notYourself($record))
                                 ->getOptionLabelFromRecordUsing(fn($record) => $record->full_name ?? 'Unknown Member'),
 
                             StatusSchema::relationshipSelect(
@@ -664,12 +665,8 @@ class RequisitionResource extends Resource
                         ->successNotificationTitle('Requisition rejected')
                         ->visible(
                             fn(Requisition $record) => (
-                                userCan(Requisition::permission('approve'))
-                                && $record->approval_status === PRFApprovalStatus::PENDING
-                                && (
-                                    $record->appointed_approver_id === Auth::user()->member?->id
-                                    || userCan(Requisition::permission('approve any'))
-                                )
+                                $record->approval_status === PRFApprovalStatus::PENDING
+                                && $record->canBeRejectedBy(Auth::user())
                             ),
                         ),
 
@@ -835,6 +832,7 @@ class RequisitionResource extends Resource
                                 ->preload()
                                 ->required()
                                 ->placeholder('Search by name...')
+                                ->rule(fn(): Closure => static::notYourself())
                                 ->helperText('Choose who should review and approve these requisitions'),
                         ])
                         ->action(function (Collection $records, array $data): void {
@@ -872,6 +870,21 @@ class RequisitionResource extends Resource
                 ),
             ])
             ->paginated([10, 25, 50, 100]);
+    }
+
+    /**
+     * Validation rule: nobody appoints themselves as approver. A record that already names you may
+     * be saved unchanged.
+     */
+    public static function notYourself(?Requisition $record = null): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail) use ($record): void {
+            $memberId = Auth::user()?->member?->id;
+
+            if ($memberId !== null && (int) $value === $memberId && $record?->appointed_approver_id !== $memberId) {
+                $fail('You cannot appoint yourself as the approver.');
+            }
+        };
     }
 
     /**
