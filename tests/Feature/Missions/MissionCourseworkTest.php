@@ -351,6 +351,7 @@ it('refuses a held approval on the member\'s edit form', function () {
         'ownerRecord' => $subscription->member,
         'pageClass' => EditMember::class,
     ])
+        ->filterTable('status', [PRFMissionSubscriptionStatus::PENDING->value])
         ->callAction(TestAction::make('edit')->table($subscription), [
             'status' => PRFMissionSubscriptionStatus::APPROVED->value,
         ])

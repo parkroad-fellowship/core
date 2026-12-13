@@ -22,6 +22,7 @@ use App\Notifications\AccountingEvent\AccountingEventCreatedNotification;
 use App\Notifications\AccountingEvent\AccountingEventFinancialsReadyNotification;
 use App\Notifications\Concerns\StoresWithTarget;
 use App\Notifications\EventSubscription\EventSubscriptionCreatedNotification;
+use App\Notifications\FinancialReport\FinancialReportFailedNotification;
 use App\Notifications\FinancialReport\FinancialReportReadyNotification;
 use App\Notifications\LedgerEntry\LedgerEntryReceiptedNotification;
 use App\Notifications\LedgerImport\LedgerImportCompletedNotification;
@@ -152,6 +153,14 @@ function storedNotificationCases(): array
 
             return [
                 new FinancialReportReadyNotification($report),
+                expectedTarget('financial_report', ['financial_report' => $report->ulid]),
+            ];
+        }],
+        FinancialReportFailedNotification::class => [function () {
+            $report = FinancialReport::factory()->create();
+
+            return [
+                new FinancialReportFailedNotification($report),
                 expectedTarget('financial_report', ['financial_report' => $report->ulid]),
             ];
         }],
