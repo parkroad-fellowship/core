@@ -7,6 +7,7 @@ use App\Rules\EventSubscription\FutureOnly;
 use App\Rules\EventSubscription\Unique;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class CreateRequest extends FormRequest
 {
@@ -26,6 +27,7 @@ class CreateRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'ulid' => ['sometimes', 'ulid', 'lowercase', Rule::unique('event_subscriptions', 'ulid')],
             'event_ulid' => [
                 'required',
                 'exists:prf_events,ulid',

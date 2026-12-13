@@ -6,6 +6,7 @@ use App\Models\EventSubscription;
 use App\Models\Member;
 use App\Models\PRFEvent;
 use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Support\Arr;
 
 class CreateJob
 {
@@ -34,6 +35,8 @@ class CreateJob
 
         if ($eventSubscription) {
             $eventSubscription->restore();
+            // The app goes on to use the ulid it sent, so the restored row takes it.
+            $eventSubscription->update(['ulid' => Arr::get($data, 'ulid', $eventSubscription->ulid)]);
             $eventSubscription->refresh();
 
             return $eventSubscription;
@@ -41,6 +44,7 @@ class CreateJob
 
         // Otherwise, make a new entry
         return EventSubscription::create([
+            'ulid' => Arr::get($data, 'ulid'),
             'prf_event_id' => $prfEvent->id,
             'member_id' => $member->id,
             'number_of_attendees' => $data['number_of_attendees'],

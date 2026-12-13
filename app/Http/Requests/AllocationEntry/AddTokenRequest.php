@@ -27,6 +27,7 @@ class AddTokenRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'ulid' => ['sometimes', 'ulid', 'lowercase', Rule::unique('allocation_entries', 'ulid')],
             'accounting_event_ulid' => ['required', 'exists:accounting_events,ulid'],
             'member_ulid' => ['required', 'exists:members,ulid'],
             'entry_type' => ['required', 'integer', Rule::in([PRFEntryType::CREDIT->value])],

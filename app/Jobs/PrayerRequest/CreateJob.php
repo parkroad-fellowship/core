@@ -20,6 +20,7 @@ class CreateJob
         $data = $this->data;
 
         return PrayerRequest::create([
+            'ulid' => Arr::get($data, 'ulid'),
             'member_id' => Member::query()->where('ulid', $data['member_ulid'])->value('id'),
             'title' => Arr::get($data, 'title'),
             'description' => $data['description'],

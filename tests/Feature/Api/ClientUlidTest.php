@@ -2,6 +2,7 @@
 
 use App\Enums\PRFEntryType;
 use App\Enums\PRFEventType;
+use App\Enums\PRFMorphType;
 use App\Enums\PRFPaymentMethod;
 use App\Enums\PRFResponsibleDesk;
 use App\Enums\PRFTransactionType;
@@ -11,12 +12,14 @@ use App\Models\AllocationEntry;
 use App\Models\ClassGroup;
 use App\Models\ContactType;
 use App\Models\DebriefNote;
+use App\Models\EventSubscription;
 use App\Models\ExpenseCategory;
 use App\Models\FinancialAccount;
 use App\Models\LedgerCategory;
 use App\Models\LedgerEntry;
 use App\Models\Member;
 use App\Models\Mission;
+use App\Models\MissionGroundSuggestion;
 use App\Models\MissionOfflineMember;
 use App\Models\MissionQuestion;
 use App\Models\MissionSession;
@@ -24,6 +27,9 @@ use App\Models\MissionSubscription;
 use App\Models\MissionType;
 use App\Models\PaymentInstruction;
 use App\Models\Pledge;
+use App\Models\PrayerPrompt;
+use App\Models\PrayerRequest;
+use App\Models\PrayerResponse;
 use App\Models\PRFEvent;
 use App\Models\Refund;
 use App\Models\Requisition;
@@ -33,6 +39,8 @@ use App\Models\SchoolContact;
 use App\Models\SchoolTerm;
 use App\Models\Soul;
 use App\Models\Speaker;
+use App\Models\StudentEnquiry;
+use App\Models\StudentEnquiryReply;
 use Illuminate\Support\Facades\Http;
 
 beforeEach(fn() => Http::fake());
@@ -218,6 +226,63 @@ dataset('create routes', [
             'confirmation_message' => 'TA45ZSLTTX',
         ],
     ],
+    'event subscriptions' => [
+        'api.event-subscriptions.store',
+        EventSubscription::class,
+        fn() => [
+            'event_ulid' => PRFEvent::factory()->create()->ulid,
+            'member_ulid' => Member::factory()->create()->ulid,
+            'number_of_attendees' => 1,
+        ],
+    ],
+    'prayer requests' => [
+        'api.prayer-requests.store',
+        PrayerRequest::class,
+        fn() => [
+            'member_ulid' => Member::factory()->create()->ulid,
+            'description' => 'Exams',
+        ],
+    ],
+    'prayer responses' => [
+        'api.prayer-responses.store',
+        PrayerResponse::class,
+        fn() => [
+            'prayer_prompt_ulid' => PrayerPrompt::factory()->create()->ulid,
+            'member_ulid' => Member::factory()->create()->ulid,
+        ],
+    ],
+    'ground suggestions' => [
+        'api.mission-ground-suggestions.store',
+        MissionGroundSuggestion::class,
+        fn() => [
+            'suggestor_ulid' => Member::factory()->create()->ulid,
+            'name' => 'Chongoria Girls',
+            'contact_person' => 'Teacher',
+            'contact_number' => '0712345678',
+        ],
+    ],
+    'enquiry replies' => [
+        'api.student-enquiry-replies.store',
+        StudentEnquiryReply::class,
+        fn() => [
+            'student_enquiry_ulid' => StudentEnquiry::factory()->create()->ulid,
+            'commentorable_ulid' => Member::factory()->create()->ulid,
+            'commentorable_type' => PRFMorphType::MEMBER->value,
+            'content' => 'Hello',
+        ],
+    ],
+    'tokens of appreciation' => [
+        'api.allocation-entries.add-token',
+        AllocationEntry::class,
+        fn() => [
+            'accounting_event_ulid' => AccountingEvent::factory()->create()->ulid,
+            'member_ulid' => Member::factory()->create()->ulid,
+            'entry_type' => PRFEntryType::CREDIT->value,
+            'unit_cost' => 500,
+            'confirmation_message' => 'Cash',
+            'narration' => 'From the school patron',
+        ],
+    ],
     'ledger entries' => [
         'api.ledger-entries.store',
         LedgerEntry::class,
@@ -314,6 +379,35 @@ it('gives a restored subscription the ulid the app sent', function () {
         'mission_ulid' => $subscription->mission->ulid,
         'member_ulid' => $subscription->member->ulid,
     ])->assertSuccessful()->assertJsonPath('data.ulid', $ulid);
+});
+
+it('gives a restored event subscription the ulid the app sent', function () {
+    $client = actingAsTenantUser();
+    $data = [
+        'event_ulid' => PRFEvent::factory()->create()->ulid,
+        'member_ulid' => Member::factory()->create()->ulid,
+        'number_of_attendees' => 1,
+    ];
+    $first = $client->postJson(route('api.event-subscriptions.store'), $data)->json('data.ulid');
+    EventSubscription::query()->where('ulid', $first)->sole()->delete();
+    $ulid = clientULID();
+
+    $client->postJson(route('api.event-subscriptions.store'), [
+        'ulid' => $ulid,
+        ...$data,
+    ])->assertSuccessful()->assertJsonPath('data.ulid', $ulid);
+});
+
+it('keeps the notes sent with a ground suggestion', function () {
+    actingAsTenantUser()->postJson(route('api.mission-ground-suggestions.store'), [
+        'suggestor_ulid' => Member::factory()->create()->ulid,
+        'name' => 'Chongoria Girls',
+        'contact_person' => 'Teacher',
+        'contact_number' => '0712345678',
+        'notes' => 'Boarding school',
+    ])->assertSuccessful();
+
+    expect(MissionGroundSuggestion::query()->sole()->notes)->toBe('Boarding school');
 });
 
 it('refuses an uppercase ulid', function () {

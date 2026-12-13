@@ -5,6 +5,7 @@ namespace App\Http\Requests\MissionGroundSuggestion;
 use App\Models\MissionGroundSuggestion;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class CreateRequest extends FormRequest
 {
@@ -24,10 +25,12 @@ class CreateRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'ulid' => ['sometimes', 'ulid', 'lowercase', Rule::unique('mission_ground_suggestions', 'ulid')],
             'name' => ['required', 'string', 'max:255'],
             'contact_person' => ['required', 'string', 'max:255'],
             'contact_number' => ['required', 'string', 'max:255'],
             'suggestor_ulid' => ['required', 'exists:members,ulid'],
+            'notes' => ['nullable', 'string'],
         ];
     }
 }

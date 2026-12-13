@@ -5,6 +5,7 @@ namespace App\Http\Requests\PrayerResponse;
 use App\Models\PrayerResponse;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class CreateRequest extends FormRequest
 {
@@ -24,6 +25,7 @@ class CreateRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'ulid' => ['sometimes', 'ulid', 'lowercase', Rule::unique('prayer_responses', 'ulid')],
             'prayer_prompt_ulid' => [
                 'required',
                 'exists:prayer_prompts,ulid',
