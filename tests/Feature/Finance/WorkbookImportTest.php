@@ -411,3 +411,33 @@ it('keeps a charge added by hand when both sides of its transfer are voided', fu
 
     expect($again['voided'])->toBe(0)->and(LedgerEntry::query()->where('amount', 33)->count())->toBe(1);
 });
+
+it('voids nothing on a sheet where a row was read as a TOTAL row', function () {
+    importCashbook(cashbook(['bank 2026' => [giftRow('Jane Giver', 100), giftRow('John Giver', 200)]]));
+    $doubtful = cashbook([
+        'bank 2026' => [
+            giftRow('Jane Giver', 100),
+            ['05/03/2026', 'Total Energies', 'Fuel', null, 900, 'Transport'],
+        ],
+    ]);
+
+    $preview = app(WorkbookImporter::class)->preview($doubtful, 2026);
+    $summary = importCashbook($doubtful, void: true);
+
+    expect(array_column($preview->unaccountedLines, 'voidable'))->toBe([false])->and($summary['voided'])->toBe(0);
+});
+
+it('does not read an underscore in a sheet name as a wildcard', function () {
+    config(['prf.finance.import.sheets' => [
+        'bank_{year}' => PRFFinancialAccountType::BANK,
+        'bankx{year}' => PRFFinancialAccountType::BANK,
+    ]]);
+    importCashbook(cashbook([
+        'bank_2026' => [giftRow('Jane Giver', 100)],
+        'bankx2026' => [giftRow('John Giver', 200)],
+    ]));
+
+    $preview = app(WorkbookImporter::class)->preview(cashbook(['bank_2026' => [giftRow('Jane Giver', 100)]]), 2026);
+
+    expect($preview->unaccountedLines)->toBeEmpty();
+});

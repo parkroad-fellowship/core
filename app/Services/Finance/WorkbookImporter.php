@@ -541,9 +541,11 @@ class WorkbookImporter
         $unbookable = [];
         $doubtfulSheets = [];
         foreach ($parsed['skipped'] as $skipped) {
+            // A TOTAL row is recognised by its wording, so it may be a payment to "Total ...".
+            $doubtfulSheets[$skipped['sheet']] = true;
+
             if ($skipped['reason'] !== 'TOTAL row') {
                 $unbookable[self::normaliseLabel($skipped['sheet']) . '|' . $skipped['row']] = true;
-                $doubtfulSheets[$skipped['sheet']] = true;
             }
         }
         foreach ($parsed['rows'] as $row) {
@@ -573,7 +575,9 @@ class WorkbookImporter
 
             $lines = LedgerEntry::query()
                 ->where(function ($query) use ($year, $sheet, $account): void {
-                    $query->where('import_row_key', 'like', "{$year}|{$sheet}|%");
+                    // Sheet names may hold LIKE wildcards. The escape is named because SQLite has no default.
+                    $escaped = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $sheet);
+                    $query->whereRaw("import_row_key like ? escape '!'", ["{$year}|{$escaped}|%"]);
 
                     if ($account !== null) {
                         $query->orWhere(fn($legacy) => $legacy
