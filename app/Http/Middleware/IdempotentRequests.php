@@ -13,11 +13,14 @@ use Throwable;
 /**
  * Makes API writes safe to repeat. A POST, PUT, PATCH or DELETE carrying an `Idempotency-Key`
  * header runs once per tenant, user and key: the first 2xx or 4xx response is stored and a repeat
- * gets it back with `Idempotent-Replayed: true`. The row is inserted before the handler runs, so of
- * two simultaneous requests only one runs it; the other gets 409.
+ * gets it back with `Idempotent-Replayed: true`. Responses built from an exception, and the statuses
+ * in NOT_STORED, are not stored. The row is inserted before the handler runs, so of two simultaneous
+ * requests only one runs it; the other gets 409.
  *
- * It must come after `tenant.initialized`, `auth:sanctum` and `tenant.validate`, so a caller who may
- * no longer make the request never reaches a stored response.
+ * It must come after `tenant.initialized`, `auth:sanctum` and `tenant.validate`, so a signed-out
+ * caller or one outside the tenant never reaches a stored response. Route permission middleware and
+ * a FormRequest's `authorize()` run after this middleware, so a replay skips them: the only thing it
+ * can return is the caller's own earlier response.
  */
 class IdempotentRequests
 {
@@ -28,8 +31,8 @@ class IdempotentRequests
 
     private const WRITE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
 
-    /** Statuses that describe the moment, not the request, so a retry is free to run again. */
-    private const NOT_STORED = [408, 409, 425, 429];
+    /** Statuses that describe the moment or the caller's access, not the request, so a retry runs again. */
+    private const NOT_STORED = [401, 403, 408, 409, 425, 429];
 
     public function handle(Request $request, Closure $next): Response
     {
@@ -48,53 +51,68 @@ class IdempotentRequests
 
         $userId = (int) $user->getAuthIdentifier();
 
-        if (!$this->claim($request, $userId, $key)) {
+        $claimId = $this->claim($request, $userId, $key);
+
+        if ($claimId === null) {
             return $this->answerRepeat($request, $userId, $key);
         }
 
         try {
             $response = $next($request);
         } catch (Throwable $exception) {
-            $this->running($userId, $key)->delete();
+            $this->claimed($claimId)->delete();
 
             throw $exception;
         }
 
-        $this->settle($userId, $key, $response);
+        // The handler has committed: failing to keep its response must not turn it into an error.
+        try {
+            $this->settle($claimId, $response);
+        } catch (Throwable $exception) {
+            report($exception);
+        }
 
         return $response;
     }
 
     /**
-     * Reserves the key through the unique index. False when another request holds it or has used it.
+     * Reserves the key through the unique index and returns the id of the new row. Null when another
+     * request holds the key or has used it.
      */
-    private function claim(Request $request, int $userId, string $key): bool
+    private function claim(Request $request, int $userId, string $key): ?int
     {
         for ($attempt = 0; $attempt < 2; $attempt++) {
             $now = now();
 
             // A query-level insert skips model events, so the tenant is set here.
-            $inserted = IdempotencyKey::query()->insertOrIgnore([
-                'tenant_id' => tenant('id'),
-                'user_id' => $userId,
-                'key' => $key,
-                'method' => $request->getMethod(),
-                'path' => $request->path(),
-                'locked_until' => $now->copy()->addSeconds(self::LOCK_SECONDS),
-                'created_at' => $now,
-                'updated_at' => $now,
-            ]);
+            $inserted = IdempotencyKey::query()
+                ->toBase()
+                ->insertOrIgnoreReturning(
+                    [
+                        'tenant_id' => tenant('id'),
+                        'user_id' => $userId,
+                        'key' => $key,
+                        'method' => $request->getMethod(),
+                        'path' => $request->path(),
+                        'locked_until' => $now->copy()->addSeconds(self::LOCK_SECONDS),
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ],
+                    ['id'],
+                    ['tenant_id', 'user_id', 'key'],
+                )
+                ->first();
 
-            if ($inserted === 1) {
-                return true;
+            if ($inserted !== null) {
+                return (int) $inserted->id;
             }
 
             if ($this->clearStale($userId, $key) === 0) {
-                return false;
+                return null;
             }
         }
 
-        return false;
+        return null;
     }
 
     /**
@@ -145,7 +163,7 @@ class IdempotentRequests
      * from an exception (validation, authorization, not found) are not stored, so the corrected
      * request can reuse the key.
      */
-    private function settle(int $userId, string $key, Response $response): void
+    private function settle(int $claimId, Response $response): void
     {
         $status = $response->getStatusCode();
         // Streamed and file responses have no content to keep (false).
@@ -160,12 +178,12 @@ class IdempotentRequests
             && ($content === '' || $response instanceof JsonResponse);
 
         if (!$storable) {
-            $this->running($userId, $key)->delete();
+            $this->claimed($claimId)->delete();
 
             return;
         }
 
-        $this->running($userId, $key)->update([
+        $this->claimed($claimId)->update([
             'status' => $status,
             'response' => $content === '' ? null : $content,
             'locked_until' => null,
@@ -181,11 +199,14 @@ class IdempotentRequests
     }
 
     /**
+     * The row this request claimed. A request that outlives the lock may find it replaced by a newer
+     * claim, which has another id and is left alone.
+     *
      * @return Builder<IdempotencyKey>
      */
-    private function running(int $userId, string $key): Builder
+    private function claimed(int $claimId): Builder
     {
-        return $this->scope($userId, $key)->whereNull('status');
+        return IdempotencyKey::query()->whereKey($claimId)->whereNull('status');
     }
 
     /**

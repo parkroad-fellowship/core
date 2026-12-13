@@ -1,8 +1,13 @@
 <?php
 
+use App\Http\Middleware\IdempotentRequests;
 use App\Models\Church;
 use App\Models\Department;
 use App\Models\IdempotencyKey;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
+use Symfony\Component\HttpFoundation\Response;
 
 function idempotencyHeader(string $key): array
 {
@@ -23,6 +28,24 @@ function idempotencyRow(array $overrides = []): IdempotencyKey
         'locked_until' => now()->addMinutes(5),
         ...$overrides,
     ]);
+}
+
+/** Runs the middleware around a handler, outside HTTP, so the test can act while the request is running. */
+function runIdempotent(int $userId, Closure $handler): Response
+{
+    $request = Request::create('/' . departmentsPath(), 'POST');
+    $request->headers->set('Idempotency-Key', 'key-1');
+    $request->setUserResolver(fn() => App\Models\User::query()->findOrFail($userId));
+
+    return new IdempotentRequests()->handle($request, $handler);
+}
+
+/** What happens when the lock runs out: this request's row goes and another request claims the key. */
+function replaceClaim(int $userId): IdempotencyKey
+{
+    IdempotencyKey::query()->delete();
+
+    return idempotencyRow(['user_id' => $userId]);
 }
 
 it('replays the first response and creates one record', function () {
@@ -98,8 +121,60 @@ it('keeps keys apart per user', function () {
             ->assertHeaderMissing('Idempotent-Replayed');
     }
 
-    expect(Department::query()->whereIn('name', ['Choir', 'Ushering'])->count())->toBe(2);
+    expect(Department::query()->whereIn('name', ['Choir', 'Ushering'])->count())
+        ->toBe(2)
+        ->and(IdempotencyKey::query()->count())
+        ->toBe(2);
 });
+
+it('leaves a newer claim alone when a slow request finishes', function () {
+    $user = tenantUser(createOrGetTenant());
+    $newer = null;
+
+    runIdempotent($user->id, function () use ($user, &$newer) {
+        $newer = replaceClaim($user->id);
+
+        return response()->json(['ok' => true], 201);
+    });
+
+    expect($newer->fresh()?->status)->toBeNull()->and(IdempotencyKey::query()->sole()->id)->toBe($newer->id);
+});
+
+it('leaves a newer claim alone when a slow request fails', function () {
+    $user = tenantUser(createOrGetTenant());
+    $newer = null;
+
+    expect(fn() => runIdempotent($user->id, function () use ($user, &$newer) {
+        $newer = replaceClaim($user->id);
+
+        throw new RuntimeException('handler failed');
+    }))->toThrow(RuntimeException::class, 'handler failed');
+
+    expect(IdempotencyKey::query()->sole()->id)->toBe($newer->id);
+});
+
+it('returns the response when storing it fails', function () {
+    $user = tenantUser(createOrGetTenant());
+    Exceptions::fake();
+    DB::beforeExecuting(function (string $query): void {
+        if (str_starts_with($query, 'update "idempotency_keys"')) {
+            throw new RuntimeException('settle failed');
+        }
+    });
+
+    $response = runIdempotent($user->id, fn() => response()->json(['ok' => true], 201));
+
+    expect($response->getStatusCode())->toBe(201);
+    Exceptions::assertReported(fn(RuntimeException $exception) => $exception->getMessage() === 'settle failed');
+});
+
+it('never stores a refusal of access', function (int $status) {
+    $user = tenantUser(createOrGetTenant());
+
+    runIdempotent($user->id, fn() => response()->json(['message' => 'No'], $status));
+
+    expect(IdempotencyKey::query()->count())->toBe(0);
+})->with([401, 403]);
 
 it('refuses a key reused on another path', function () {
     $client = actingAsTenantUser();
