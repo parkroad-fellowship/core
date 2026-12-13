@@ -74,15 +74,25 @@ class LedgerImport extends Model implements HasQueryBuilderCapabilities
     }
 
     /**
-     * Fail the import, delete its upload and tell whoever uploaded it.
+     * Fail the import, delete its upload and tell whoever uploaded it. Does nothing if the status
+     * has moved on since this model was read.
      */
     public function abandon(string $reason): void
     {
-        $this->update([
-            'status' => PRFProcessingStatus::FAILED,
-            'error' => Str::limit($reason, 1000),
-            'completed_at' => now(),
-        ]);
+        $claimed = self::query()
+            ->whereKey($this->getKey())
+            ->where('status', $this->status)
+            ->update([
+                'status' => PRFProcessingStatus::FAILED,
+                'error' => Str::limit($reason, 1000),
+                'completed_at' => now(),
+            ]);
+
+        if ($claimed === 0) {
+            return;
+        }
+
+        $this->refresh();
         $this->deleteUpload();
         $this->importedBy?->notify(new LedgerImportCompletedNotification($this));
     }
