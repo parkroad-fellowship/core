@@ -42,9 +42,6 @@ class PaymentInstruction extends Model implements HasQueryBuilderCapabilities
         return [
             'payment_method' => PRFPaymentMethod::class,
             'mpesa_phone_number' => 'integer',
-            'bank_account_number' => 'integer',
-            'paybill_number' => 'integer',
-            'till_number' => 'integer',
             'amount' => 'integer',
         ];
     }
