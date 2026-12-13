@@ -7,6 +7,7 @@ use App\Enums\PRFAppTopics;
 use App\Enums\PRFNotificationType;
 use App\Models\StudentEnquiry;
 use App\Notifications\BaseNotification;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
 use NotificationChannels\Fcm\FcmMessage;
 
@@ -97,7 +98,7 @@ class StudentEnquiryCreatedNotification extends BaseNotification implements HasT
      */
     public function via(object $notifiable): array
     {
-        return ['database'];
+        return $notifiable instanceof Model ? ['database'] : [];
     }
 
     public function toFcm(object $notifiable): FcmMessage

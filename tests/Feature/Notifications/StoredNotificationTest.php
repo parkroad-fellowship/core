@@ -75,6 +75,7 @@ function requisitionCase(string $class, mixed ...$arguments): array
         expectedTarget('requisition', [
             'requisition' => $requisition->ulid,
             'accounting_event' => $requisition->accountingEvent->ulid,
+            'mission' => $requisition->accountingEvent->accountingEventable->ulid,
         ]),
     ];
 }
@@ -279,10 +280,13 @@ it('stores every notification with a target', function (Closure $case) {
 
     app(DatabaseChannel::class)->send($member, $notification);
 
-    $data = $member->notifications()->sole()->data;
+    $row = $member->notifications()->sole();
+    $data = $row->data;
 
     expect($notification->via($member))
         ->toContain('database')
+        ->and($row->getAttribute('tenant_id'))
+        ->toBe(tenant()->getTenantKey())
         ->and($data['type'])
         ->toBe($notification->type()->value)
         ->and($data['title'])
@@ -324,3 +328,17 @@ it('covers every notification class', function () {
 
     $classes->each(fn(string $class) => expect(class_uses_recursive($class))->toContain(StoresWithTarget::class));
 });
+
+it('never stores for a notifiable that is not a model', function (Closure $case) {
+    [$notification] = $case();
+    $adHoc = new class {
+        public function getKey(): string
+        {
+            return 'mission-desk';
+        }
+    };
+
+    expect($notification->via(Notification::route('mail', 'desk@example.org')))
+        ->not->toContain('database')->and($notification->via($adHoc))
+        ->not->toContain('database');
+})->with(storedNotificationCases());

@@ -23,8 +23,12 @@ trait BuildsFinanceTargets
         if ($accountingEvent) {
             $ulids['accounting_event'] = $accountingEvent->ulid;
 
-            if ($accountingEvent->accountingEventable instanceof PRFEvent) {
-                $ulids['activity'] = $accountingEvent->accountingEventable->ulid;
+            $source = $accountingEvent->accountingEventable;
+
+            if ($source instanceof Mission) {
+                $ulids['mission'] = $source->ulid;
+            } elseif ($source instanceof PRFEvent) {
+                $ulids['activity'] = $source->ulid;
             }
         }
 

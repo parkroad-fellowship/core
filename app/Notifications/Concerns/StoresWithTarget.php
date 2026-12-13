@@ -4,7 +4,7 @@ namespace App\Notifications\Concerns;
 
 use App\Enums\PRFEnvironment;
 use App\Enums\PRFNotificationType;
-use Illuminate\Notifications\AnonymousNotifiable;
+use Illuminate\Database\Eloquent\Model;
 use NotificationChannels\Fcm\FcmChannel;
 use NotificationChannels\Fcm\FcmMessage;
 use NotificationChannels\Fcm\Resources\Notification as FcmNotification;
@@ -39,7 +39,8 @@ trait StoresWithTarget
      */
     public function via(object $notifiable): array
     {
-        $channels = $notifiable instanceof AnonymousNotifiable ? [] : ['database'];
+        // Only a model can own a row; on-demand and ad hoc notifiables just get the other channels.
+        $channels = $notifiable instanceof Model ? ['database'] : [];
 
         array_push($channels, ...$this->channels($notifiable));
 

@@ -9,7 +9,7 @@ use App\Models\User;
 use App\Notifications\BaseNotification;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification as PanelNotification;
-use Illuminate\Notifications\AnonymousNotifiable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
@@ -92,7 +92,7 @@ class FinancialReportReadyNotification extends BaseNotification
             return ['mail'];
         }
 
-        return $notifiable instanceof AnonymousNotifiable ? ['mail'] : ['database', 'mail'];
+        return $notifiable instanceof Model ? ['database', 'mail'] : ['mail'];
     }
 
     /**
