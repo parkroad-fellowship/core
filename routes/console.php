@@ -2,6 +2,7 @@
 
 use App\Console\Commands\Finance\PruneImportsCommand;
 use App\Console\Commands\Finance\SendMonthlyReportsCommand;
+use App\Console\Commands\Mission\SendDayNudgesCommand;
 use App\Console\Commands\Payment\PollPaymentStatusCommand;
 use App\Console\Commands\Pledge\DispatchDueRemindersCommand;
 use App\Console\Commands\Pledge\ReconcilePaymentsCommand;
@@ -15,6 +16,13 @@ Schedule::command(DispatchDueRemindersCommand::class)->daily()->withoutOverlappi
 
 // Safety net for matching successful payments to pledges (normally done as each payment succeeds).
 Schedule::command(ReconcilePaymentsCommand::class)->hourly()->withoutOverlapping()->onOneServer();
+
+// The morning push on mission days (the push ledger prevents duplicates).
+Schedule::command(SendDayNudgesCommand::class)
+    ->dailyAt('07:00')
+    ->timezone('Africa/Nairobi')
+    ->withoutOverlapping()
+    ->onOneServer();
 
 // Weather forecasts for missions and events starting within the next 3 days, daily at 05:00.
 Schedule::command(\App\Console\Commands\Mission\GenerateMissingWeatherRecommendationsCommand::class)

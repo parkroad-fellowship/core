@@ -16,6 +16,7 @@ enum PRFNotificationType: string
     case MISSION_SERVICED = 'mission_thank_you';
     case MISSION_WHATSAPP_GROUP_LINKED = 'mission_whatsapp_group_created';
     case MISSION_WRAPPED_READY = 'mission_wrapped_ready';
+    case MISSION_DAY_NUDGE = 'mission_day_nudge';
     case MISSION_SUBSCRIPTION_STATUS_CHANGED = 'mission_subscription';
     case ACCOUNTING_EVENT_CREATED = 'new_requisition';
     case REQUISITION_APPROVED = 'requisition_approved';
