@@ -21,7 +21,26 @@ class UpdateRequest extends FormRequest
         }
 
         // Members hold the permission above; setting a role on a team is for those who run missions.
-        return $this->input('mission_role') === null || $this->user()->can(Mission::permission('edit'));
+        return !$this->changesMissionRole() || $this->user()->can(Mission::permission('edit'));
+    }
+
+    /**
+     * The apps send the role already held along with a status, which changes nothing.
+     */
+    private function changesMissionRole(): bool
+    {
+        $sent = $this->input('mission_role');
+
+        if ($sent === null) {
+            return false;
+        }
+
+        $subscription = MissionSubscription::query()->where('ulid', $this->route('ulid'))->first();
+
+        // With none recorded, only the column default is no change.
+        $current = $subscription?->mission_role ?? PRFMissionRole::MEMBER;
+
+        return !is_numeric($sent) || PRFMissionRole::tryFrom((int) $sent) !== $current;
     }
 
     /**
