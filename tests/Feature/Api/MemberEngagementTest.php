@@ -40,7 +40,7 @@ it('returns member engagement statistics', function () {
         ->assertJsonStructure([
             'data' => [
                 'entity',
-                'member_ulid',
+                'member' => ['ulid'],
                 'member_name',
                 'mission_stats' => [
                     'total_missions',
@@ -156,7 +156,7 @@ it('filters engagement by year when provided', function () {
         ->assertJsonStructure([
             'data' => [
                 'entity',
-                'member_ulid',
+                'member' => ['ulid'],
                 'mission_stats',
                 'impact_stats',
                 'learning_stats',

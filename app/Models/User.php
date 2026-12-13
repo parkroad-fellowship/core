@@ -109,8 +109,8 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail, Has
         if ($panel->getId() === 'central') {
             $adminEmails = CentralSetting::getAdminEmails();
 
-            // Bootstrap: if no admin emails configured yet, allow any authenticated user
-            if ($adminEmails === [] || app()->isLocal()) {
+            // With no admin emails configured nobody gets in, outside local development.
+            if (app()->isLocal()) {
                 return true;
             }
 

@@ -187,3 +187,10 @@ it('skips verification when no api clients exist', function () {
 
     expect($response->status())->not->toBe(401);
 });
+
+it('verifies a client for every tenant, not only the one it was made in', function () {
+    $other = createTenant();
+    initTenancy($other);
+
+    expect(APIClient::query()->where('app_id', 'prf-mobile-app')->exists())->toBeTrue();
+});

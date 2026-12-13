@@ -32,14 +32,17 @@ class QueueTenancyBootstrapper extends BaseQueueTenancyBootstrapper
         });
 
         // Fired last for every job, after its failure handling and release.
-        $dispatcher->listen(JobAttempted::class, function () use (&$previousTenants) {
+        $dispatcher->listen(JobAttempted::class, function (JobAttempted $event) use (&$previousTenants) {
             if ($previousTenants === []) {
                 return;
             }
 
             $previous = array_pop($previousTenants);
 
-            if ($previous === null) {
+            // Between jobs a worker has no tenant, so one found here was left behind and is not restored.
+            $workerIsIdle = $previousTenants === [] && $event->connectionName !== 'sync';
+
+            if ($previous === null || $workerIsIdle) {
                 tenancy()->end();
 
                 return;

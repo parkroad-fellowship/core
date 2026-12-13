@@ -1,11 +1,10 @@
 <?php
 
-namespace App\Filament\Resources\APIClients;
+namespace App\Filament\Central\Resources\APIClients;
 
-use App\Filament\Clusters\SystemSettingsCluster;
-use App\Filament\Resources\APIClients\Pages\CreateAPIClient;
-use App\Filament\Resources\APIClients\Pages\EditAPIClient;
-use App\Filament\Resources\APIClients\Pages\ListAPIClients;
+use App\Filament\Central\Resources\APIClients\Pages\CreateAPIClient;
+use App\Filament\Central\Resources\APIClients\Pages\EditAPIClient;
+use App\Filament\Central\Resources\APIClients\Pages\ListAPIClients;
 use App\Models\APIClient;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
@@ -31,13 +30,10 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
-use Spatie\Permission\Models\Role;
 
 class APIClientResource extends Resource
 {
     protected static ?string $model = APIClient::class;
-
-    protected static ?string $cluster = SystemSettingsCluster::class;
 
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-key';
 
@@ -93,7 +89,12 @@ class APIClientResource extends Resource
 
                     CheckboxList::make('allowed_roles')
                         ->label('Allowed Roles')
-                        ->options(fn() => Role::query()->pluck('name', 'name')->toArray())
+                        ->options(
+                            fn(): array => collect(config()->array('prf.roles.roles'))
+                                ->keys()
+                                ->mapWithKeys(fn(string $role): array => [$role => $role])
+                                ->all(),
+                        )
                         ->helperText(
                             'Select which roles can authenticate via this client. Leave empty to allow all roles.',
                         )

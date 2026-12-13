@@ -79,7 +79,7 @@ it('nudges the desk the day after a mission ends, once', function () {
             !in_array('mail', $channels, true)
             && !$notification->digest
             && $notification->target() === ['kind' => 'mission', 'ulids' => ['mission' => $mission->ulid]]
-            && str_contains($notification->lines[0], 'debrief note')
+            && str_contains($notification->lines[0], 'Debrief Notes')
         ),
     );
     expect(MissionFollowUpSend::query()->sole()->kind)->toBe(MissionFollowUpSend::DAY_AFTER);

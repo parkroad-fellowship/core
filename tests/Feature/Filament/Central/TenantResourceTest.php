@@ -5,6 +5,7 @@ use App\Filament\Central\Resources\TenantResource;
 use App\Filament\Central\Resources\TenantResource\Pages\CreateTenant;
 use App\Filament\Central\Resources\TenantResource\Pages\EditTenant;
 use App\Jobs\Tenant\ProvisionTenantJob;
+use App\Models\CentralSetting;
 use App\Models\Tenant;
 use App\Models\User;
 use Database\Seeders\RolesAndPermissionsSeeder;
@@ -18,6 +19,7 @@ beforeEach(function () {
 
     $this->user = User::factory()->create();
     $this->user->assignRole(PRFRole::SUPER_ADMIN);
+    CentralSetting::set('admin_emails', [$this->user->email], 'admin', 'array');
 });
 
 it('can render list tenants page', function () {

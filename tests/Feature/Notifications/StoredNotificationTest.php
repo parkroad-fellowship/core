@@ -30,7 +30,9 @@ use App\Notifications\Member\MemberCredentialsIssuedNotification;
 use App\Notifications\Member\MemberSignInInvitedNotification;
 use App\Notifications\Mission\MissionApprovedNotification;
 use App\Notifications\Mission\MissionCancelledNotification;
+use App\Notifications\Mission\MissionDayNudgeNotification;
 use App\Notifications\Mission\MissionExecutiveSummariesReportNotification;
+use App\Notifications\Mission\MissionFollowUpNotification;
 use App\Notifications\Mission\MissionPostponedNotification;
 use App\Notifications\Mission\MissionServicedNotification;
 use App\Notifications\Mission\MissionWhatsAppGroupLinkedNotification;
@@ -88,11 +90,11 @@ function requisitionCase(string $class, mixed ...$arguments): array
     ];
 }
 
-function missionCase(string $class): array
+function missionCase(string $class, mixed ...$arguments): array
 {
     $mission = Mission::factory()->create();
 
-    return [new $class($mission), expectedTarget('mission', ['mission' => $mission->ulid])];
+    return [new $class($mission, ...$arguments), expectedTarget('mission', ['mission' => $mission->ulid])];
 }
 
 function subscriptionCase(string $class, mixed ...$arguments): array
@@ -198,6 +200,10 @@ function storedNotificationCases(): array
         }],
         MissionApprovedNotification::class => [fn() => missionCase(MissionApprovedNotification::class)],
         MissionCancelledNotification::class => [fn() => missionCase(MissionCancelledNotification::class)],
+        MissionDayNudgeNotification::class => [fn() => missionCase(MissionDayNudgeNotification::class, 1, 1)],
+        MissionFollowUpNotification::class => [
+            fn() => missionCase(MissionFollowUpNotification::class, ['Debrief Notes']),
+        ],
         MissionPostponedNotification::class => [fn() => missionCase(MissionPostponedNotification::class)],
         MissionServicedNotification::class => [fn() => missionCase(MissionServicedNotification::class)],
         MissionWhatsAppGroupLinkedNotification::class => [

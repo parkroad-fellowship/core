@@ -2,12 +2,16 @@
 
 use App\Events\StudentEnquiry\StudentEnquiryCreated;
 use App\Filament\Resources\Users\UserResource;
+use App\Jobs\Auth\DeleteStudentProfileJob;
 use App\Livewire\TenantDatabaseNotifications;
 use App\Models\AppSetting;
 use App\Models\Member;
 use App\Models\Student;
 use App\Models\StudentEnquiry;
+use App\Models\Tenant;
+use App\Models\User;
 use App\Rules\Media\TemporaryUploadPath;
+use App\Services\Pledge\PledgeTenantResolver;
 use App\Tenancy\Listeners\LoadTenantSettings;
 use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Event;
@@ -110,4 +114,32 @@ it('refuses to import members without naming a tenant', function () {
         ->artisan('prf:members:import', ['file' => 'members.xlsx'])
         ->expectsOutputToContain('--tenant')
         ->assertFailed();
+});
+
+it('keeps the login of a student who also belongs to another organisation', function () {
+    $tenant = createOrGetTenant();
+    $other = createTenant();
+    $user = tenantUser($tenant, ['student']);
+    $user->tenants()->attach($other->id, ['role' => 'member']);
+    Student::factory()->create(['user_id' => $user->id]);
+
+    DeleteStudentProfileJob::dispatchSync($user);
+
+    expect(User::query()->find($user->id))
+        ->not
+        ->toBeNull()
+        ->and($user->tenants()->pluck('tenants.id')->all())
+        ->toBe([$other->id])
+        ->and(Student::query()->where('user_id', $user->id)->exists())
+        ->toBeFalse();
+});
+
+it('does not guess which organisation a signed-out pledge is for', function () {
+    Tenant::query()->get()->each(fn(Tenant $tenant) => $tenant->domains()->delete());
+    createOrGetTenant();
+    $named = createTenant();
+    config(['prf.app.giving.pledge_tenant_domains' => ['nobody.example']]);
+    $resolver = new PledgeTenantResolver();
+
+    expect($resolver->resolve())->toBeNull()->and($resolver->resolve($named->id)?->id)->toBe($named->id);
 });

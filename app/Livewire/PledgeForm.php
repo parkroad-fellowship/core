@@ -5,7 +5,7 @@ namespace App\Livewire;
 use App\Enums\PRFPledgeFrequency;
 use App\Helpers\Utils;
 use App\Jobs\Pledge\CreateJob;
-use App\Models\Tenant;
+use App\Services\Pledge\PledgeTenantResolver;
 use App\Services\Turnstile\TurnstileService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Request;
@@ -149,12 +149,7 @@ class PledgeForm extends Component
     protected function runInPledgeTenant(callable $callback): mixed
     {
         if (!tenancy()->initialized) {
-            $tenant = Tenant::query()
-                ->where('is_active', true)
-                ->whereHas('domains', fn($q) => $q->whereIn('domain', config('prf.app.giving.pledge_tenant_domains', [
-                    'app.parkroadfellowship.org',
-                ])))
-                ->first() ?? Tenant::query()->where('is_active', true)->first();
+            $tenant = app(PledgeTenantResolver::class)->resolve();
 
             abort_if(!$tenant, 500, 'No tenant configured for pledges.');
 

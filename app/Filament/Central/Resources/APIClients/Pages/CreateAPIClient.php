@@ -1,8 +1,8 @@
 <?php
 
-namespace App\Filament\Resources\APIClients\Pages;
+namespace App\Filament\Central\Resources\APIClients\Pages;
 
-use App\Filament\Resources\APIClients\APIClientResource;
+use App\Filament\Central\Resources\APIClients\APIClientResource;
 use Filament\Resources\Pages\CreateRecord;
 
 class CreateAPIClient extends CreateRecord

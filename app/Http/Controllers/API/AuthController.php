@@ -10,6 +10,7 @@ use App\Http\Requests\Auth\RegisterRequest;
 use App\Http\Requests\Auth\SocialAuthRequest;
 use App\Http\Requests\User\UpdateRequest;
 use App\Http\Resources\User\Resource;
+use App\Jobs\Auth\DeleteStudentProfileJob;
 use App\Jobs\Auth\LoginSocialLeaderJob;
 use App\Jobs\Auth\LoginSocialUserJob;
 use App\Jobs\Auth\LoginUserJob;
@@ -252,8 +253,7 @@ class AuthController extends Controller
 
     public function deleteStudentProfile(): JsonResponse
     {
-        Student::where('user_id', Auth::id())->delete();
-        User::where('id', Auth::id())->delete();
+        DeleteStudentProfileJob::dispatchSync(Auth::user());
 
         return response()->json([
             'message' => 'Your profile has been deleted successfully',
