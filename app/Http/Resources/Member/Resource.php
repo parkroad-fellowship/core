@@ -59,6 +59,8 @@ class Resource extends JsonResource
             'marital_status' => new \App\Http\Resources\MaritalStatus\Resource($this->whenLoaded('maritalStatus')),
             'profession' => new \App\Http\Resources\Profession\Resource($this->whenLoaded('profession')),
             'church' => new \App\Http\Resources\Church\Resource($this->whenLoaded('church')),
+            'departments' => \App\Http\Resources\Department\Resource::collection($this->whenLoaded('departments')),
+            'gifts' => \App\Http\Resources\Gift\Resource::collection($this->whenLoaded('gifts')),
             'missions' => \App\Http\Resources\MissionSubscription\Resource::collection($this->whenLoaded('missions')),
             'group_members' => \App\Http\Resources\GroupMember\Resource::collection($this->whenLoaded('groupMembers')),
             'memberships' => \App\Http\Resources\Membership\Resource::collection($this->whenLoaded('memberships')),
