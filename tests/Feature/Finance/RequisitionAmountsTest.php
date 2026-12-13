@@ -376,6 +376,18 @@ describe('an edit made on an older copy', function () {
         expect($this->requisition->fresh()->remarks)->toBe('Bus hire');
     });
 
+    it('takes a second edit made while the first was still being sent', function () {
+        $this->requisition->update(['remarks' => 'Bus hire']);
+
+        actingAsTenantUser()->putJson($this->url, [
+            'remarks' => 'Bus hire and lunch',
+            'base' => ['remarks' => 'Fare'],
+            'own' => ['remarks' => ['Bus hire']],
+        ])->assertOk();
+
+        expect($this->requisition->fresh()->remarks)->toBe('Bus hire and lunch');
+    });
+
     it('refuses to edit a requisition once it has been sent', function () {
         $this->requisition->update(['approval_status' => PRFApprovalStatus::UNDER_REVIEW]);
 

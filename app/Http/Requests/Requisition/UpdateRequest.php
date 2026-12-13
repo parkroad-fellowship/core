@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Requisition;
 
 use App\Models\Requisition;
+use App\Rules\ScalarOrNull;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -30,6 +31,9 @@ class UpdateRequest extends FormRequest
             'remarks' => ['nullable', 'string'],
             // What the fields held when the edit began; see RefusesStaleEdits.
             'base' => ['sometimes', 'array'],
+            'own' => ['sometimes', 'array'],
+            'own.*' => ['array'],
+            'own.*.*' => [new ScalarOrNull()],
             'base.accounting_event_ulid' => ['nullable', 'string'],
             'base.requisition_date' => ['nullable', 'date'],
             'base.responsible_desk' => ['nullable', 'integer'],

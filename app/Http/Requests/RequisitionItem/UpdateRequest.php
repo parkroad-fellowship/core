@@ -3,6 +3,7 @@
 namespace App\Http\Requests\RequisitionItem;
 
 use App\Models\RequisitionItem;
+use App\Rules\ScalarOrNull;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -32,6 +33,9 @@ class UpdateRequest extends FormRequest
             'quantity' => ['sometimes', 'required', 'integer', 'min:1'],
             // What the fields held when the edit began; see RefusesStaleEdits.
             'base' => ['sometimes', 'array'],
+            'own' => ['sometimes', 'array'],
+            'own.*' => ['array'],
+            'own.*.*' => [new ScalarOrNull()],
             'base.expense_category_ulid' => ['nullable', 'string'],
             'base.item_name' => ['nullable', 'string'],
             'base.narration' => ['nullable', 'string'],

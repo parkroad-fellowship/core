@@ -31,7 +31,7 @@ class UpdateJob
     {
         $requisitionItem = RequisitionItem::query()->where('ulid', $this->ulid)->firstOrFail();
 
-        $attributes = $this->resolveULIDs(Arr::except($this->data, 'base'), [
+        $attributes = $this->resolveULIDs(Arr::except($this->data, ['base', 'own']), [
             'requisition_ulid' => Requisition::class,
             'expense_category_ulid' => ExpenseCategory::class,
         ]);

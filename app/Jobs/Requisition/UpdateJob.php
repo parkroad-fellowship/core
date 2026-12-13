@@ -36,7 +36,7 @@ class UpdateJob
      */
     public function handle(): Requisition
     {
-        $attributes = $this->resolveULIDs(Arr::except($this->data, 'base'), [
+        $attributes = $this->resolveULIDs(Arr::except($this->data, ['base', 'own']), [
             'accounting_event_ulid' => AccountingEvent::class,
         ]);
 
@@ -81,6 +81,10 @@ class UpdateJob
 
         if (array_key_exists('requisition_date', $data['base'] ?? [])) {
             $data['base']['requisition_date'] = $day($data['base']['requisition_date']);
+        }
+
+        if (array_key_exists('requisition_date', $data['own'] ?? [])) {
+            $data['own']['requisition_date'] = array_map($day, $data['own']['requisition_date']);
         }
 
         return $data;
