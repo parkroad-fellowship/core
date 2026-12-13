@@ -2,7 +2,6 @@
 
 namespace App\Filament\Widgets;
 
-use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFResponsibleDesk;
 use App\Helpers\Utils;
 use App\Jobs\Requisition\RecordDisbursementJob;
@@ -17,9 +16,7 @@ use Filament\Notifications\Notification;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Filament\Widgets\TableWidget as BaseWidget;
-use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 
 class RequisitionsAwaitingDisbursementWidget extends BaseWidget
 {
@@ -37,17 +34,7 @@ class RequisitionsAwaitingDisbursementWidget extends BaseWidget
         return $table
             ->query(
                 Requisition::query()
-                    ->where('approval_status', PRFApprovalStatus::APPROVED)
-                    ->where('total_amount', '>', 0)
-                    // Requisitions paid out before the cashbook existed are in the imported history.
-                    ->where('approved_at', '>=', FinancialAccount::withTrashed()->min('created_at') ?? now())
-                    ->whereNotExists(
-                        fn(QueryBuilder $query) => $query
-                            ->select(DB::raw('1'))
-                            ->from('ledger_entries')
-                            ->whereColumn('ledger_entries.requisition_id', 'requisitions.id')
-                            ->whereNull('ledger_entries.deleted_at'),
-                    )
+                    ->awaitingDisbursement()
                     ->with(['member', 'accountingEvent'])
                     ->orderBy('approved_at'),
             )

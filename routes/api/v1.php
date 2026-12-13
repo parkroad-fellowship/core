@@ -24,6 +24,7 @@ use App\Http\Controllers\API\EventController;
 use App\Http\Controllers\API\EventSpeakerController;
 use App\Http\Controllers\API\EventSubscriptionController;
 use App\Http\Controllers\API\ExpenseCategoryController;
+use App\Http\Controllers\API\Finance\BalanceController;
 use App\Http\Controllers\API\FinancialAccountController;
 use App\Http\Controllers\API\FinancialReportController;
 use App\Http\Controllers\API\GiftController;
@@ -360,6 +361,13 @@ Route::middleware([
         'as' => 'api.prayer-prompts.',
     ], function () {
         Route::get('/', [PrayerPromptController::class, 'index'])->name('index');
+    });
+
+    Route::group([
+        'prefix' => 'v1/finance',
+        'as' => 'api.finance.',
+    ], function () {
+        Route::get('/balances', [BalanceController::class, 'index'])->name('balances');
     });
 
     Route::group([

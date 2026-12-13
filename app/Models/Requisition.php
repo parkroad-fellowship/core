@@ -11,6 +11,8 @@ use App\Models\Concerns\HasModelPermissions;
 use App\Models\Concerns\HasULID;
 use Database\Factories\RequisitionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -18,6 +20,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Spatie\Activitylog\Models\Concerns\LogsActivity;
@@ -196,6 +199,28 @@ class Requisition extends Model implements HasQueryBuilderCapabilities
     public function paymentInstruction(): HasOne
     {
         return $this->hasOne(PaymentInstruction::class);
+    }
+
+    /**
+     * Approved with money still to be paid out: no live cashbook line yet. Requisitions approved
+     * before the cashbook existed were paid out in the imported history, so they are left out.
+     *
+     * @param  Builder<Requisition>  $query
+     */
+    #[Scope]
+    protected function awaitingDisbursement(Builder $query): void
+    {
+        $query
+            ->where('approval_status', PRFApprovalStatus::APPROVED)
+            ->where('total_amount', '>', 0)
+            ->where('approved_at', '>=', FinancialAccount::withTrashed()->min('created_at') ?? now())
+            ->whereNotExists(
+                fn(QueryBuilder $entries) => $entries
+                    ->select(DB::raw('1'))
+                    ->from('ledger_entries')
+                    ->whereColumn('ledger_entries.requisition_id', 'requisitions.id')
+                    ->whereNull('ledger_entries.deleted_at'),
+            );
     }
 
     public function getActivitylogOptions(): LogOptions
