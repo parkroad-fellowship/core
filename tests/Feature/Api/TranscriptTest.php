@@ -103,3 +103,28 @@ describe('share links', function () {
         $this->get($url)->assertNotFound();
     });
 });
+
+it('says when a recording was linked by AI', function (bool $recorded, bool $byPerson, bool $expected) {
+    $transcript = Transcript::factory()->create([
+        'recorded_at' => $recorded ? now() : null,
+        'linked_by_person_at' => $byPerson ? now() : null,
+    ]);
+
+    actingAsTenantUser()
+        ->getJson(route('api.transcripts.show', $transcript->ulid))
+        ->assertOk()
+        ->assertJsonPath('data.linked_by_ai', $expected);
+})->with([
+    'placed by the session filler' => [true, false, true],
+    'linked by a person' => [true, true, false],
+    'uploaded straight onto the session' => [false, false, false],
+]);
+
+it('does not call a recording still on the mission linked', function () {
+    $transcript = Transcript::factory()->forMission()->create(['recorded_at' => now()]);
+
+    actingAsTenantUser()
+        ->getJson(route('api.transcripts.show', $transcript->ulid))
+        ->assertOk()
+        ->assertJsonPath('data.linked_by_ai', false);
+});
