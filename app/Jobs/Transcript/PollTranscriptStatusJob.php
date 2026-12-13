@@ -42,13 +42,21 @@ class PollTranscriptStatusJob implements ShouldQueue, ShouldBeUniqueUntilProcess
 
     private const MAX_WAIT_HOURS = 6;
 
+    // Not promoted: jobs queued before this property existed must still unserialise with it set.
+    public ?string $statusURL = null;
+
     public function __construct(
         public Transcript $transcript,
-    ) {}
+    ) {
+        $this->statusURL = $transcript->transcription_status_url;
+    }
 
+    /**
+     * One per Azure request, so an older check cannot keep a new one from being queued.
+     */
     public function uniqueId(): string
     {
-        return $this->transcript->ulid;
+        return $this->transcript->ulid . ':' . sha1((string) $this->statusURL);
     }
 
     /**
@@ -62,6 +70,12 @@ class PollTranscriptStatusJob implements ShouldQueue, ShouldBeUniqueUntilProcess
     public function handle(SpeechToTextServiceInterface $stt, SpeechTranscriptParser $parser): void
     {
         $statusURL = (string) $this->transcript->transcription_status_url;
+
+        // Sent again since this was queued: the new request has its own check.
+        if ($this->statusURL !== null && $this->statusURL !== $statusURL) {
+            return;
+        }
+
         $response = $stt->getTranscriptionStatus($statusURL);
         $status = PRFTranscriptionStatus::fromValue($response['status']);
 
@@ -78,10 +92,12 @@ class PollTranscriptStatusJob implements ShouldQueue, ShouldBeUniqueUntilProcess
 
     public function failed(Throwable $exception): void
     {
-        $this->transcript->update([
-            'status' => PRFTranscriptionStatus::FAILED,
-            'error' => $exception->getMessage(),
-        ]);
+        $failure = ['status' => PRFTranscriptionStatus::FAILED, 'error' => $exception->getMessage()];
+
+        // A request that has been replaced must not fail the one that replaced it.
+        $this->statusURL === null
+            ? $this->transcript->update($failure)
+            : $this->whileCurrent($this->statusURL, fn(Transcript $transcript) => $transcript->update($failure));
 
         Log::error('Transcription polling failed', [
             'transcript' => $this->transcript->ulid,

@@ -414,3 +414,15 @@ it('ignores the answer of an Azure request that has since been replaced', functi
         ->and($transcript->transcription_content)
         ->toBeNull();
 });
+
+it('does not let a replaced Azure request fail the transcript', function () {
+    $transcript = submittedTranscript();
+    $job = new PollTranscriptStatusJob($transcript);
+    Transcript::query()
+        ->findOrFail($transcript->id)
+        ->update(['transcription_status_url' => SPEECH_JOB . '-again']);
+
+    $job->failed(new RuntimeException('Gave up.'));
+
+    expect($transcript->refresh()->status)->not->toBe(PRFTranscriptionStatus::FAILED);
+});

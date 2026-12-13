@@ -783,9 +783,10 @@ class WorkbookImporter
      */
     private function markImportedHistoryAsPaid(LedgerImport $import, array $rows): array
     {
-        // Only rows that go onto the books say how far the workbook reaches.
+        // Only movements that go onto the books say how far the workbook reaches: an opening
+        // balance pays nothing, posted or not.
         $latest = collect($rows)
-            ->reject(fn(array $row): bool => $row['kind'] === 'unmapped')
+            ->reject(fn(array $row): bool => in_array($row['kind'], ['unmapped', 'opening'], true))
             ->map(fn(array $row): ?string => $row['date'] instanceof Carbon ? $row['date']->toDateString() : null)
             ->filter()
             ->max();

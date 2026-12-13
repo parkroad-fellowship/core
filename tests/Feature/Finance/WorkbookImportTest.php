@@ -841,3 +841,22 @@ it('remembers an opening set by hand that needed no line', function () {
 
     expect(openingAmounts())->toBe([])->and($summary['opening_notes'][0])->toContain('set by hand');
 });
+
+it('does not take the payout cutoff from an opening balance', function () {
+    $requisition = Requisition::factory()->create([
+        'approval_status' => PRFApprovalStatus::APPROVED,
+        'approved_at' => '2025-12-20',
+        'total_amount' => 6_000,
+    ]);
+    FinancialAccount::query()->get()->each(
+        fn(FinancialAccount $account) => $account->forceFill(['created_at' => '2025-01-01'])->saveQuietly(),
+    );
+
+    expect(Requisition::query()->awaitingDisbursement()->pluck('ulid')->all())->toBe([$requisition->ulid]);
+
+    $summary = importCashbook(cashbook([
+        'bank 2026' => [['01/01/2026', 'Opening Balance', null, 2_000, null, null]],
+    ]));
+
+    expect($summary['marked_paid'])->toBe([])->and($requisition->fresh()->paid_outside_ledger_at)->toBeNull();
+});

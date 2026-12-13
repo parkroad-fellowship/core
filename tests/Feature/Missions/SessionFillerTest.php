@@ -4,6 +4,7 @@ use App\Contracts\Services\AIServiceInterface;
 use App\Enums\PRFFeature;
 use App\Enums\PRFMorphType;
 use App\Enums\PRFSessionSource;
+use App\Enums\PRFTranscriptionStatus;
 use App\Events\MissionSession\SessionsFilledByAI;
 use App\Jobs\DebriefNote\CreateJob;
 use App\Jobs\MissionSession\FillFromNotesJob;
@@ -345,3 +346,40 @@ it('refuses a time without an offset or far from the mission', function (string 
 
     expect(MissionSession::query()->count())->toBe(0);
 })->with(['2026-12-15 09:00', '2025-12-15T09:00:00+00:00']);
+
+it('does not write again a session removed while the model was thinking', function () {
+    $session = sessionOf($this->mission);
+    aiAnswers(
+        [
+            proposedSession([
+                'existing_session_ulid' => $session->ulid,
+                'starts_at' => '2026-12-15T14:00:00+00:00',
+                'ends_at' => '2026-12-15T15:00:00+00:00',
+            ]),
+        ],
+        fn() => $session->delete(),
+    );
+
+    fillSessions($this->mission);
+
+    expect(MissionSession::query()->count())->toBe(0);
+});
+
+it('drops an answer made from a transcript that was sent again meanwhile', function () {
+    $recording = Transcript::factory()->create([
+        'transcriptable_type' => PRFMorphType::MISSION,
+        'transcriptable_id' => $this->mission->id,
+        'mission_session_id' => null,
+        'status' => PRFTranscriptionStatus::SUCCEEDED,
+        'transcription_content' => 'Old words.',
+        'transcription_status_url' => 'https://speech.test/first',
+    ]);
+    aiAnswers([proposedSession()], fn() => $recording->update([
+        'status' => PRFTranscriptionStatus::NOT_STARTED,
+        'transcription_status_url' => 'https://speech.test/second',
+    ]));
+
+    fillSessions($this->mission);
+
+    expect(MissionSession::query()->count())->toBe(0);
+});

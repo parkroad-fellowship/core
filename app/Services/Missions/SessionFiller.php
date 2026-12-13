@@ -57,13 +57,15 @@ class SessionFiller
             return 0;
         }
 
+        // Noted before the transcripts are read, so one sent again after this is caught.
+        $heard = $this->heard($mission);
         $context = $this->gather($mission);
 
         if ($context['debrief_notes'] === [] && $context['recordings'] === []) {
             return 0;
         }
 
-        return $this->apply($mission, $this->ask($context));
+        return $this->apply($mission, $this->ask($context), $heard);
     }
 
     /**
@@ -157,13 +159,14 @@ class SessionFiller
 
     /**
      * @param  array<string, mixed>  $result
+     * @param  array<int, string|null>  $heard  what the answer was made from, see heard()
      * @return int how many sessions were added, removed, or given a new time, class or speaker
      */
-    public function apply(Mission $mission, array $result): int
+    public function apply(Mission $mission, array $result, array $heard = []): int
     {
         $proposals = array_values(array_filter((array) ($result['sessions'] ?? []), is_array(...)));
 
-        return DB::transaction(function () use ($mission, $proposals): int {
+        return DB::transaction(function () use ($mission, $proposals, $heard): int {
             // One run at a time per mission.
             Mission::query()->whereKey($mission->id)->lockForUpdate()->value('id');
 
@@ -171,6 +174,17 @@ class SessionFiller
             // go first, so no audio or link can land on one while this run judges it.
             $sessions = $this->sessions($mission)->lockForUpdate()->get();
             $recordings = $this->recordings($mission)->lockForUpdate()->get();
+
+            // A transcript the model read was sent again: its answer is out of date. The new text
+            // queues another run if it succeeds; otherwise the next note or recording does.
+            foreach ($recordings->whereIn('id', array_keys($heard)) as $recording) {
+                if (
+                    $recording->status !== PRFTranscriptionStatus::SUCCEEDED
+                    || $recording->transcription_status_url !== $heard[$recording->id]
+                ) {
+                    return 0;
+                }
+            }
 
             $replaceable = $this->replaceable($sessions, $recordings);
             $untouchable = $sessions->reject(fn(MissionSession $session): bool => $replaceable->contains($session));
@@ -198,10 +212,14 @@ class SessionFiller
                 $wanted = $this->movable($mission, $proposal, $recordings, $replaceable, $assigned);
                 $named = $sessions->first(
                     fn(MissionSession $session): bool => (
-                        !$session->trashed()
-                        && $session->ulid === ($proposal['existing_session_ulid'] ?? null)
+                        $session->ulid === ($proposal['existing_session_ulid'] ?? null)
                     ),
                 );
+
+                // Removed by a person while the model was thinking: not to be written again.
+                if ($named?->trashed()) {
+                    continue;
+                }
 
                 if ($named !== null && $untouchable->contains($named)) {
                     $target = $named;
@@ -321,6 +339,21 @@ class SessionFiller
 
             return $changed;
         });
+    }
+
+    /**
+     * The Azure request behind each transcript the model is given, by recording id.
+     *
+     * @return array<int, string|null>
+     */
+    private function heard(Mission $mission): array
+    {
+        return $this
+            ->recordings($mission)
+            ->where('status', PRFTranscriptionStatus::SUCCEEDED)
+            ->get()
+            ->mapWithKeys(fn(Transcript $recording): array => [$recording->id => $recording->transcription_status_url])
+            ->all();
     }
 
     /**
