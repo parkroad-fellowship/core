@@ -79,7 +79,7 @@ class IncomeDistributionSheet implements Export, WithEvents, WithTitle
         $sheet->setCellValue("A{$total}", 'TOTAL');
         for ($column = 2; $column <= ($monthCount + 2); $column++) {
             $letter = Coordinate::stringFromColumnIndex($column);
-            $sheet->setCellValue("{$letter}{$total}", "=SUM({$letter}{$first}:{$letter}{$row})");
+            $sheet->setCellValue("{$letter}{$total}", $this->sum($letter, $first, $row));
         }
 
         $this->money($sheet, "B{$first}:{$totalColumn}{$total}");

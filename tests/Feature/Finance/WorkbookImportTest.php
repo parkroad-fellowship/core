@@ -112,6 +112,16 @@ it('imports two identical same-day transfers as two', function () {
         ->toBe(4);
 });
 
+it('previews an opening balance as Opening, not Receipts', function () {
+    $path = cashbook([
+        'Paybill 2026' => [['01/01/2026', 'Opening Balance', null, 2_000, null, null], giftRow('Jane Giver', 100)],
+    ]);
+
+    $preview = app(WorkbookImporter::class)->preview($path, 2026);
+
+    expect($preview->sheets[0])->opening->toBe(2_000)->receipts->toBe(100);
+});
+
 it('books a move into M-Shwari as a transfer, not income', function () {
     $summary = importCashbook(cashbook([
         'M-pesa 2026' => [transferRow(payments: 5_000)],

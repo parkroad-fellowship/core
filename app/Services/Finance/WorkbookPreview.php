@@ -10,7 +10,7 @@ namespace App\Services\Finance;
 class WorkbookPreview
 {
     /**
-     * @param  list<array{sheet: string, account_type: string, account_name: string|null, account_exists: bool, rows: int, mapped: int, unmapped: int, receipts: int, payments: int, samples: list<array<string, mixed>>}>  $sheets
+     * @param  list<array{sheet: string, account_type: string, account_name: string|null, account_exists: bool, rows: int, mapped: int, unmapped: int, receipts: int, payments: int, opening: int, samples: list<array<string, mixed>>}>  $sheets
      * @param  array<string, array{label: string, count: int, sheets: list<string>, example: string|null}>  $unmapped  keyed by normalised label
      * @param  list<array{type: string, name: string}>  $accountsToCreate
      * @param  array<string, int>  $mappedCounts  category name => rows

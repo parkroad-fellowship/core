@@ -1,5 +1,6 @@
 <?php
 
+use App\AI\Agents\StructuredPromptAgent;
 use App\Enums\PRFFinancialAccountType;
 use App\Enums\PRFFinancialReportType;
 use App\Enums\PRFProcessingStatus;
@@ -8,6 +9,7 @@ use App\Exports\Finance\CashbookExport;
 use App\Exports\Finance\MonthlyAccountabilityExport;
 use App\Http\Controllers\Finance\DownloadFinancialReportController;
 use App\Jobs\FinancialReport\CreateJob as CreateFinancialReportJob;
+use App\Jobs\FinancialReport\GenerateJob as GenerateFinancialReportJob;
 use App\Jobs\LedgerEntry\CreateJob as CreateLedgerEntryJob;
 use App\Jobs\Refund\CreateJob as CreateRefundJob;
 use App\Models\AccountingEvent;
@@ -16,8 +18,10 @@ use App\Models\AppSetting;
 use App\Models\FinancialReport;
 use App\Models\Refund;
 use App\Models\User;
+use App\Notifications\FinancialReport\FinancialReportFailedNotification;
 use App\Notifications\FinancialReport\FinancialReportReadyNotification;
 use App\Services\Finance\ChartOfAccounts;
+use App\Services\Finance\FinancialStatements;
 use Filament\Facades\Filament;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Carbon;
@@ -251,4 +255,97 @@ it('sends the treasurer back to the reports list when the file is gone', functio
     $response = app(DownloadFinancialReportController::class)($report->ulid);
 
     expect($response)->toBeInstanceOf(RedirectResponse::class);
+});
+
+/**
+ * @return list<mixed>
+ */
+function totalRow(Spreadsheet $book, string $title, string $labelColumn = 'A'): array
+{
+    $sheet = $book->getSheetByName($title);
+
+    foreach ($sheet->getRowIterator() as $row) {
+        $index = $row->getRowIndex();
+
+        if ($sheet->getCell("{$labelColumn}{$index}")->getValue() === 'TOTAL') {
+            return $sheet->rangeToArray("A{$index}:{$sheet->getHighestColumn()}{$index}", null, false, false)[0];
+        }
+    }
+
+    return [];
+}
+
+it('an account with no entries exports without a circular formula', function () {
+    app(ChartOfAccounts::class)->account(PRFFinancialAccountType::CASH);
+
+    $book = workbook(
+        new CashbookExport(Carbon::parse('2026-01-01'), Carbon::parse('2026-12-31'), 'Parkroad Fellowship'),
+    );
+    $sheet = $book->getSheetByName('Cash 2026');
+
+    expect($sheet->getCell('E4')->getValue())->toEqual(0)->and($sheet->getCell('F4')->getValue())->toEqual(0);
+});
+
+it('an empty month exports without one', function () {
+    $sheet = workbook(new MonthlyAccountabilityExport(Carbon::parse('2026-03-01'), Carbon::parse('2026-03-31')))
+        ->getSheetByName('March 2026');
+
+    // The total row sits straight under the two header rows.
+    expect($sheet->getCell('C3')->getValue())->toBe('TOTAL')->and($sheet->getCell('E3')->getValue())->toEqual(0);
+});
+
+it('the import year shows the opening balance as Opening', function () {
+    postLine((string) PRFFinancialAccountType::PAYBILL->value, 'opening_balance', 5_000, '2026-01-01');
+    postLine((string) PRFFinancialAccountType::PAYBILL->value, 'income.tithe_and_offering', 1_500);
+
+    $from = Carbon::parse('2026-01-01');
+    $to = Carbon::parse('2026-12-31');
+    $paybill = app(FinancialStatements::class)
+        ->cashBalances($from, $to)
+        ->first(fn(array $row): bool => $row['account']->type === PRFFinancialAccountType::PAYBILL);
+    $book = workbook(new CashbookExport($from, $to, 'Parkroad Fellowship'));
+
+    expect($paybill)
+        ->opening->toBe(5_000)
+        ->receipts->toBe(1_500)
+        ->closing->toBe(6_500)->and(totalRow($book, 'Paybill 2026', 'B')[4])->toBe('=SUM(E4:E4)');
+});
+
+it('regenerating rewrites the summary', function () {
+    Notification::fake();
+    fakePDFRendering();
+    configureIntegration([
+        'ai.provider' => 'azure-foundry',
+        'ai.endpoint' => 'https://prf-tenant.services.ai.azure.com',
+        'ai.model' => 'gpt-5.4-mini',
+        'ai.api_key' => 'tenant-ai-key',
+    ]);
+    StructuredPromptAgent::fake([
+        ['sections' => [['title' => 'Summary', 'body' => 'First reading.']]],
+        ['sections' => [['title' => 'Summary', 'body' => 'Second reading.']]],
+    ]);
+
+    $report = CreateFinancialReportJob::dispatchSync([
+        'type' => PRFFinancialReportType::IMPACT_SUMMARY->value,
+        'period_start' => '2026-01-01',
+        'period_end' => '2026-03-31',
+    ])->fresh();
+
+    GenerateFinancialReportJob::dispatchSync($report);
+
+    expect($report->reportSummaries()->count())
+        ->toBe(2)
+        ->and($report->latestReportSummary()->first()->content)
+        ->toContain('Second reading.');
+});
+
+it('a failed report tells the requester', function () {
+    Notification::fake();
+    $user = User::factory()->create();
+    $report = FinancialReport::factory()->create(['requested_by' => $user->id]);
+
+    new GenerateFinancialReportJob($report)->failed(new RuntimeException('disk full'));
+
+    expect($report->fresh()->status)->toBe(PRFProcessingStatus::FAILED);
+    Notification::assertSentTo($user, FinancialReportFailedNotification::class);
 });

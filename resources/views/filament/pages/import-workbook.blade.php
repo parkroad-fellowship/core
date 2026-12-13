@@ -162,6 +162,7 @@
                             <th class="px-6 py-3 font-medium">Sheet</th>
                             <th class="px-3 py-3 font-medium">Books into</th>
                             <th class="px-3 py-3 text-right font-medium">Rows</th>
+                            <th class="px-3 py-3 text-right font-medium">Opening (KES)</th>
                             <th class="px-3 py-3 text-right font-medium">Receipts (KES)</th>
                             <th class="px-6 py-3 text-right font-medium">Payments (KES)</th>
                         </tr>
@@ -183,6 +184,7 @@
                                         <span class="text-xs text-warning-600">({{ $sheet['unmapped'] }} unmapped)</span>
                                     @endif
                                 </td>
+                                <td class="px-3 py-3 text-right tabular-nums">{{ number_format($sheet['opening']) }}</td>
                                 <td class="px-3 py-3 text-right tabular-nums text-success-700 dark:text-success-400">{{ number_format($sheet['receipts']) }}</td>
                                 <td class="px-6 py-3 text-right tabular-nums text-danger-700 dark:text-danger-400">{{ number_format($sheet['payments']) }}</td>
                             </tr>

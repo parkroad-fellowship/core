@@ -62,7 +62,12 @@ class TreasurerReportSheet implements Export, WithEvents, WithTitle
             );
         }
         $balancesTotal = $row + 1;
-        $sheet->fromArray([['TOTAL', '=SUM(B5:B' . $row . ')', '=SUM(C5:C' . $row . ')']], null, "A{$balancesTotal}");
+        $sheet->fromArray(
+            [['TOTAL', $this->sum('B', 5, $row), $this->sum('C', 5, $row)]],
+            null,
+            "A{$balancesTotal}",
+            true,
+        );
         $this->totals($sheet, "A{$balancesTotal}:C{$balancesTotal}");
 
         $sheet->fromArray([['Receipts', 'Amount']], null, 'E4');
@@ -73,7 +78,7 @@ class TreasurerReportSheet implements Export, WithEvents, WithTitle
             $sheet->fromArray([[$line, $amount]], null, "E{$row}");
         }
         $receiptsTotal = $row + 1;
-        $sheet->fromArray([['TOTAL RECEIPTS', "=SUM(F5:F{$row})"]], null, "E{$receiptsTotal}");
+        $sheet->fromArray([['TOTAL RECEIPTS', $this->sum('F', 5, $row)]], null, "E{$receiptsTotal}", true);
         $this->totals($sheet, "E{$receiptsTotal}:F{$receiptsTotal}");
 
         $expenditureHeader = $receiptsTotal + 2;
@@ -86,9 +91,10 @@ class TreasurerReportSheet implements Export, WithEvents, WithTitle
         }
         $expenditureTotal = $row + 1;
         $sheet->fromArray(
-            [['TOTAL EXPENDITURE', '=SUM(F' . ($expenditureHeader + 1) . ":F{$row})"]],
+            [['TOTAL EXPENDITURE', $this->sum('F', $expenditureHeader + 1, $row)]],
             null,
             "E{$expenditureTotal}",
+            true,
         );
         $this->totals($sheet, "E{$expenditureTotal}:F{$expenditureTotal}");
 

@@ -89,8 +89,8 @@ class IncomeStatementSheet implements Export, WithEvents, WithTitle
 
         $total = $row + 1;
         $sheet->setCellValue("A{$total}", 'TOTAL');
-        $sheet->setCellValue("B{$total}", "=SUM(B{$first}:B{$row})");
-        $sheet->setCellValue("C{$total}", "=SUM(C{$first}:C{$row})");
+        $sheet->setCellValue("B{$total}", $this->sum('B', $first, $row));
+        $sheet->setCellValue("C{$total}", $this->sum('C', $first, $row));
         $this->borders($sheet, "A{$first}:C{$total}");
         $this->totals($sheet, "A{$total}:C{$total}");
 

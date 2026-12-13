@@ -79,12 +79,15 @@ class WorkbookImporter
 
             $receipts = 0;
             $payments = 0;
+            $opening = 0;
             $mapped = 0;
             $unmapped = 0;
             $samples = [];
 
             foreach ($rows as $row) {
-                if ($row['flow'] === PRFLedgerFlow::RECEIPT) {
+                if ($row['kind'] === 'opening') {
+                    $opening += $row['amount'] * $row['flow']->sign();
+                } elseif ($row['flow'] === PRFLedgerFlow::RECEIPT) {
                     $receipts += $row['amount'];
                 } else {
                     $payments += $row['amount'];
@@ -144,6 +147,7 @@ class WorkbookImporter
                 'unmapped' => $unmapped,
                 'receipts' => $receipts,
                 'payments' => $payments,
+                'opening' => $opening,
                 'samples' => $samples,
             ];
 
