@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\PRFApprovalStatus;
+use App\Enums\PRFEntryType;
 use App\Enums\PRFPaymentMethod;
 use App\Events\Requisition\RequisitionApproved;
 use App\Exports\Requisition\Export;
@@ -396,5 +397,46 @@ describe('an edit made on an older copy', function () {
             ->assertJsonPath('code', 'stale');
 
         expect(RequisitionItem::query()->find($item->id)->unit_price)->toBe(1_200);
+    });
+});
+
+describe('the credit of a recalled requisition', function () {
+    beforeEach(function () {
+        actingAsApprover($this->requisition);
+        addItem($this->requisition, 1_000);
+        ApproveJob::dispatchSync($this->requisition->ulid, [], auth()->id());
+        $this->recall = fn() => $this->postJson(route('api.requisitions.recall', $this->requisition->ulid), [
+            'approval_notes' => 'Changed my mind',
+        ]);
+        $this->debits = fn() => (int) AllocationEntry::query()
+            ->where('requisition_id', $this->requisition->id)
+            ->where('entry_type', PRFEntryType::DEBIT)
+            ->sum('amount');
+    });
+
+    it('is not reversed again by a second recall', function () {
+        ($this->recall)()->assertOk();
+        ($this->recall)()->assertUnprocessable();
+
+        expect(($this->debits)())->toBe(1_000);
+    });
+
+    it('is not reversed again when recalled while under review once more', function () {
+        ($this->recall)()->assertOk();
+        $this->requisition->update(['approval_status' => PRFApprovalStatus::UNDER_REVIEW]);
+
+        ($this->recall)()->assertOk();
+
+        expect(($this->debits)())->toBe(1_000);
+    });
+
+    it('is reversed at the latest total after a second approval', function () {
+        ($this->recall)()->assertOk();
+        addItem($this->requisition->fresh(), 500);
+        ApproveJob::dispatchSync($this->requisition->ulid, [], auth()->id());
+
+        ($this->recall)()->assertOk();
+
+        expect(($this->debits)())->toBe(2_500);
     });
 });
