@@ -32,8 +32,9 @@ class RecallJob
 
             $actor = Member::query()->where('user_id', $this->actorUserId)->firstOrFail();
 
+            // Marked as paid before the cashbook is as paid as a line: recalling it lets it be paid again.
             throw_if(
-                $requisition->ledgerEntries()->exists()
+                ($requisition->paid_outside_ledger_at !== null || $requisition->ledgerEntries()->exists())
                 && !User::query()->findOrFail($this->actorUserId)->can(LedgerEntry::permission('delete')),
                 RequisitionRecallNeedsCashbook::class,
             );
@@ -79,6 +80,7 @@ class RecallJob
                 'rejected_at' => null,
                 'review_requested_at' => null,
                 'paid_outside_ledger_at' => null,
+                'payout_confirmed_due_at' => null,
             ]);
 
             RequisitionRecalled::dispatch($requisition, $formerApproverId);

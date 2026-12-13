@@ -179,7 +179,7 @@ class WorkbookImporter
      * Post every mapped row of the import, all or nothing. A row already on the books (even from an
      * earlier import of the same workbook) is skipped; a row corrected since then replaces its line.
      *
-     * @return array{sheets: array<string, array{rows: int, posted: int, skipped: int, receipts: int, payments: int}>, posted: int, skipped: int, replaced: int, unmapped: int, unaccounted: list<array<string, mixed>>, voided: int, unmapped_rows: list<array<string, mixed>>, skipped_rows: list<array{sheet: string, row: int, reason: string}>, transfers_paired: int, transfers_unpaired: int, accounts_created: list<string>, categories_created: list<string>}
+     * @return array{sheets: array<string, array{rows: int, posted: int, skipped: int, receipts: int, payments: int}>, posted: int, skipped: int, replaced: int, unmapped: int, unaccounted: list<array<string, mixed>>, voided: int, unmapped_rows: list<array<string, mixed>>, skipped_rows: list<array{sheet: string, row: int, reason: string}>, transfers_paired: int, transfers_unpaired: int, accounts_created: list<string>, categories_created: list<string>, marked_paid: list<string>}
      */
     public function import(LedgerImport $import): array
     {
@@ -244,7 +244,7 @@ class WorkbookImporter
     }
 
     /**
-     * @return array{sheets: array<string, array{rows: int, posted: int, skipped: int, receipts: int, payments: int}>, posted: int, skipped: int, replaced: int, unmapped: int, unaccounted: list<array<string, mixed>>, voided: int, unmapped_rows: list<array<string, mixed>>, skipped_rows: list<array{sheet: string, row: int, reason: string}>, transfers_paired: int, transfers_unpaired: int, accounts_created: list<string>, categories_created: list<string>}
+     * @return array{sheets: array<string, array{rows: int, posted: int, skipped: int, receipts: int, payments: int}>, posted: int, skipped: int, replaced: int, unmapped: int, unaccounted: list<array<string, mixed>>, voided: int, unmapped_rows: list<array<string, mixed>>, skipped_rows: list<array{sheet: string, row: int, reason: string}>, transfers_paired: int, transfers_unpaired: int, accounts_created: list<string>, categories_created: list<string>, marked_paid: list<string>}
      */
     private function post(LedgerImport $import): array
     {
@@ -474,27 +474,42 @@ class WorkbookImporter
             $summary[$count] += 2;
         }
 
-        $this->markImportedHistoryAsPaid();
+        $summary['marked_paid'] = $this->markImportedHistoryAsPaid($import);
 
         return $summary;
     }
 
     /**
      * A requisition approved on or before the latest imported cashbook line was paid out in the
-     * workbook, so it is not awaiting payout.
+     * workbook, so it is not awaiting payout. One the treasurer has unmarked is left alone.
+     *
+     * @return list<string> ulids of the requisitions marked
      */
-    private function markImportedHistoryAsPaid(): void
+    private function markImportedHistoryAsPaid(LedgerImport $import): array
     {
         $latest = LedgerEntry::query()->whereNotNull('ledger_import_id')->max('transacted_on');
 
         if ($latest === null) {
-            return;
+            return [];
         }
 
-        Requisition::query()
+        $requisitions = Requisition::query()
             ->awaitingDisbursement()
+            ->whereNull('payout_confirmed_due_at')
             ->whereDate('approved_at', '<=', Carbon::parse($latest)->toDateString())
-            ->update(['paid_outside_ledger_at' => now()]);
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($requisitions as $requisition) {
+            $requisition->update(['paid_outside_ledger_at' => now()]);
+
+            activity()
+                ->performedOn($requisition)
+                ->withProperties(['ledger_import' => $import->ulid])
+                ->log('Marked as paid before the cashbook by an import');
+        }
+
+        return $requisitions->pluck('ulid')->values()->all();
     }
 
     /**

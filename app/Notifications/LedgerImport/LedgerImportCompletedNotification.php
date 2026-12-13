@@ -41,10 +41,11 @@ class LedgerImportCompletedNotification extends BaseNotification
             ->body(
                 $completed
                     ? sprintf(
-                        '%d lines posted, %d skipped as duplicates, %d left unmapped.',
+                        '%d lines posted, %d skipped as duplicates, %d left unmapped, %d requisitions marked as paid before the cashbook.',
                         $count('posted'),
                         $count('skipped'),
                         $count('unmapped'),
+                        count($summary['marked_paid'] ?? []),
                     )
                     : $import->error ?? 'No further details recorded.',
             )
@@ -76,6 +77,18 @@ class LedgerImportCompletedNotification extends BaseNotification
             $replaced = $summary['replaced'] ?? 0;
             $unaccounted = count($summary['unaccounted'] ?? []);
             $voided = $summary['voided'] ?? 0;
+
+            $markedPaid = $summary['marked_paid'] ?? [];
+
+            if ($markedPaid !== []) {
+                $mail->line(
+                    'Requisitions marked as paid before the cashbook: '
+                    . count($markedPaid)
+                    . ' ('
+                    . implode(', ', $markedPaid)
+                    . ').',
+                );
+            }
 
             $mail
                 ->line(

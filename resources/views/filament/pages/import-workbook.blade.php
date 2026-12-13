@@ -330,6 +330,16 @@
                                                     </ul>
                                                 </details>
                                             @endif
+                                            @if (($past->summary['marked_paid'] ?? []) !== [])
+                                                <details class="mt-1 text-xs">
+                                                    <summary class="cursor-pointer">Requisitions marked as paid before the cashbook ({{ count($past->summary['marked_paid']) }})</summary>
+                                                    <ul>
+                                                        @foreach ($past->summary['marked_paid'] as $ulid)
+                                                            <li>{{ $ulid }}</li>
+                                                        @endforeach
+                                                    </ul>
+                                                </details>
+                                            @endif
                                             @php($leftOut = [...($past->summary['unmapped_rows'] ?? []), ...($past->summary['skipped_rows'] ?? [])])
                                             @if ($leftOut !== [])
                                                 <details class="mt-1 text-xs">

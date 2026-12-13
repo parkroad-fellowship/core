@@ -37,7 +37,10 @@ class MarkPaidOutsideLedgerJob
 
             throw_if($requisition->ledgerEntries()->exists(), RequisitionAlreadyPaidOut::class);
 
-            $requisition->update(['paid_outside_ledger_at' => $requisition->paid_outside_ledger_at ?? now()]);
+            $requisition->update([
+                'paid_outside_ledger_at' => $requisition->paid_outside_ledger_at ?? now(),
+                'payout_confirmed_due_at' => null,
+            ]);
 
             return $requisition;
         });

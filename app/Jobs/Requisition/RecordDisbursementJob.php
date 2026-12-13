@@ -5,6 +5,7 @@ namespace App\Jobs\Requisition;
 use App\Enums\PRFApprovalStatus;
 use App\Events\Requisition\RequisitionPaidOut;
 use App\Exceptions\RequisitionAlreadyPaidOut;
+use App\Exceptions\RequisitionPaidOutsideLedger;
 use App\Models\FinancialAccount;
 use App\Models\Requisition;
 use App\Services\Finance\Ledger;
@@ -32,6 +33,7 @@ class RecordDisbursementJob
      *
      * @throws ValidationException
      * @throws RequisitionAlreadyPaidOut
+     * @throws RequisitionPaidOutsideLedger
      */
     public function handle(Ledger $ledger): Requisition
     {
@@ -52,6 +54,8 @@ class RecordDisbursementJob
 
             throw_if($requisition->ledgerEntries()->exists(), RequisitionAlreadyPaidOut::class);
 
+            throw_if($requisition->paid_outside_ledger_at !== null, RequisitionPaidOutsideLedger::class);
+
             $lines = $ledger->postDisbursement(
                 requisition: $requisition,
                 account: FinancialAccount::query()->where('ulid', $this->data['financial_account_ulid'])->firstOrFail(),
@@ -60,9 +64,6 @@ class RecordDisbursementJob
                 paidOn: filled($this->data['paid_on'] ?? null) ? Carbon::parse($this->data['paid_on']) : null,
                 recordedBy: $this->recordedBy,
             );
-
-            // A real line replaces the note that it was paid before the cashbook.
-            $requisition->update(['paid_outside_ledger_at' => null]);
 
             if ($lines['isNewPayout']) {
                 RequisitionPaidOut::dispatch($requisition);

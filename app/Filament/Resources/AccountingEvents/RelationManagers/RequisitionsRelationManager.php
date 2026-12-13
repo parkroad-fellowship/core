@@ -750,6 +750,7 @@ class RequisitionsRelationManager extends RelationManager
                                 userCan(LedgerEntry::permission('create'))
                                 && $record->approval_status === PRFApprovalStatus::APPROVED
                                 && !RequisitionResource::isDisbursed($record)
+                                && $record->paid_outside_ledger_at === null
                             ),
                         ),
                     Action::make('reject')

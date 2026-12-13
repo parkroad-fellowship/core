@@ -7,6 +7,7 @@ use App\Enums\PRFEntryType;
 use App\Events\Requisition\RequisitionApproved;
 use App\Events\Requisition\RequisitionPaidOut;
 use App\Exceptions\RequisitionAlreadyPaidOut;
+use App\Exceptions\RequisitionPaidOutsideLedger;
 use App\Exceptions\RequisitionTotalChanged;
 use App\Models\AllocationEntry;
 use App\Models\FinancialAccount;
@@ -77,6 +78,12 @@ class ApproveJob
             throw_if(
                 filled($this->data['financial_account_ulid'] ?? null) && $requisition->ledgerEntries()->exists(),
                 RequisitionAlreadyPaidOut::class,
+            );
+
+            // A rejected requisition keeps its mark, and must not be paid a second time.
+            throw_if(
+                filled($this->data['financial_account_ulid'] ?? null) && $requisition->paid_outside_ledger_at !== null,
+                RequisitionPaidOutsideLedger::class,
             );
 
             $requisition->update([
