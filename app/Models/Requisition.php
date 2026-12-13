@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Contracts\HasQueryBuilderCapabilities;
 use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFResponsibleDesk;
+use App\Exceptions\RequisitionLocked;
 use App\Helpers\Utils;
 use App\Models\Concerns\HasModelPermissions;
 use App\Models\Concerns\HasULID;
@@ -221,6 +222,27 @@ class Requisition extends Model implements HasQueryBuilderCapabilities
             $this->total_amount = $total;
             $this->syncOriginalAttribute('total_amount');
         });
+    }
+
+    /**
+     * Call first thing inside the transaction that writes an item or payment details. The rows stay
+     * locked until it commits, so an approval cannot slip in between this check and the write.
+     *
+     * @throws RequisitionLocked
+     */
+    public static function lockForChange(int ...$ids): void
+    {
+        $requisitions = self::query()
+            ->withTrashed()
+            ->whereKey($ids)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+
+        // Not each(): throw_if returns false for an open requisition, which would end the loop.
+        foreach ($requisitions as $requisition) {
+            throw_if($requisition->approval_status === PRFApprovalStatus::APPROVED, RequisitionLocked::class);
+        }
     }
 
     public function canBeRecalled(): bool

@@ -27,6 +27,8 @@ class ApproveRequest extends FormRequest
     public function rules(): array
     {
         return [
+            // The total the approver was looking at.
+            'expected_total' => ['required', 'integer', 'min:0'],
             'approval_notes' => ['sometimes', 'string'],
             // Optional: the account the treasurer paid it out of. Without it the disbursement is
             // booked later from the cashbook.

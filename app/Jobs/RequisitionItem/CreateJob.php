@@ -7,6 +7,7 @@ use App\Models\Requisition;
 use App\Models\RequisitionItem;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 
 class CreateJob
 {
@@ -31,6 +32,10 @@ class CreateJob
         $totalPrice = $data['unit_price'] * $data['quantity'];
         $data['total_price'] = $totalPrice;
 
-        return RequisitionItem::create($data);
+        return DB::transaction(function () use ($data): RequisitionItem {
+            Requisition::lockForChange($data['requisition_id']);
+
+            return RequisitionItem::create($data);
+        });
     }
 }

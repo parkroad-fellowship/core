@@ -7,8 +7,10 @@ use App\Http\Requests\RequisitionItem\CreateRequest;
 use App\Http\Requests\RequisitionItem\UpdateRequest;
 use App\Http\Resources\RequisitionItem\Resource;
 use App\Jobs\RequisitionItem\CreateJob;
+use App\Jobs\RequisitionItem\DeleteJob;
 use App\Jobs\RequisitionItem\UpdateJob;
 use App\Models\RequisitionItem;
+use Illuminate\Http\JsonResponse;
 use Spatie\QueryBuilder\QueryBuilder;
 
 /**
@@ -49,5 +51,14 @@ class RequisitionItemController extends Controller
             ->firstOrFail();
 
         return new Resource($requisitionItem);
+    }
+
+    public function destroy(string $ulid): JsonResponse
+    {
+        $this->authorize('delete', RequisitionItem::query()->where('ulid', $ulid)->firstOrFail());
+
+        DeleteJob::dispatchSync($ulid);
+
+        return response()->json(null, 204);
     }
 }

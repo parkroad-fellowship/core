@@ -1,13 +1,20 @@
 <?php
 
+use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFPaymentMethod;
+use App\Events\Requisition\RequisitionApproved;
 use App\Exports\Requisition\Export;
 use App\Jobs\PaymentInstruction\CreateJob as CreatePaymentInstructionJob;
+use App\Jobs\Requisition\ApproveJob;
 use App\Jobs\RequisitionItem\CreateJob as CreateItemJob;
+use App\Models\AllocationEntry;
 use App\Models\ExpenseCategory;
+use App\Models\Member;
 use App\Models\PaymentInstruction;
 use App\Models\Requisition;
 use App\Models\RequisitionItem;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Validation\ValidationException;
 
 function addItem(Requisition $requisition, int $unitPrice, int $quantity = 1): RequisitionItem
 {
@@ -36,6 +43,18 @@ function expectAmounts(Requisition $requisition, int $amount): void
 
     expect($requisition->total_amount)->toBe($amount);
     expect($requisition->paymentInstruction->amount)->toBe($amount);
+}
+
+function actingAsApprover(): void
+{
+    actingAsTenantUser();
+    Member::factory()->create(['user_id' => auth()->id()]);
+    Event::fake([RequisitionApproved::class]);
+}
+
+function markApproved(Requisition $requisition): void
+{
+    $requisition->update(['approval_status' => PRFApprovalStatus::APPROVED]);
 }
 
 beforeEach(function () {
@@ -170,4 +189,103 @@ it('prints the current total on the approval sheet', function () {
 
     expect($rows['Amount (KES):'][5])->toBe(69_760);
     expect($rows['Grand Total (KES):'][5])->toBe(69_760);
+});
+
+it('refuses a new item once approved', function () {
+    $item = addItem($this->requisition, 1_000);
+    markApproved($this->requisition);
+
+    actingAsTenantUser()->postJson(route('api.requisition-items.store'), [
+        'requisition_ulid' => $this->requisition->ulid,
+        'expense_category_ulid' => $item->expenseCategory->ulid,
+        'item_name' => 'Lunch',
+        'unit_price' => 500,
+        'quantity' => 1,
+    ])->assertUnprocessable()->assertJsonPath('code', 'requisition_locked');
+
+    actingAsTenantUser()->putJson(route('api.requisition-items.update', $item->ulid), [
+        'unit_price' => 2_000,
+    ])->assertUnprocessable()->assertJsonPath('code', 'requisition_locked');
+
+    $this
+        ->deleteJson(route('api.requisition-items.destroy', $item->ulid))
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'requisition_locked');
+
+    expect($this->requisition->requisitionItems()->count())->toBe(1);
+    expect($this->requisition->fresh()->total_amount)->toBe(1_000);
+});
+
+it('refuses a payment change once approved', function () {
+    addItem($this->requisition, 1_000);
+    $paymentInstruction = addPaymentInstruction($this->requisition);
+    markApproved($this->requisition);
+
+    actingAsTenantUser()->postJson(route('api.payment-instructions.store'), [
+        'requisition_ulid' => $this->requisition->ulid,
+        'payment_method' => PRFPaymentMethod::MPESA->value,
+        'recipient_name' => 'John',
+    ])->assertUnprocessable()->assertJsonPath('code', 'requisition_locked');
+
+    actingAsTenantUser()->putJson(route('api.payment-instructions.update', $paymentInstruction->ulid), [
+        'recipient_name' => 'John',
+    ])->assertUnprocessable()->assertJsonPath('code', 'requisition_locked');
+
+    $this
+        ->deleteJson(route('api.payment-instructions.destroy', $paymentInstruction->ulid))
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'requisition_locked');
+
+    expect($paymentInstruction->fresh()->recipient_name)->toBe('Jane');
+    expect($paymentInstruction->fresh()->trashed())->toBeFalse();
+});
+
+it('refuses approval when the total has changed since it was shown', function () {
+    actingAsApprover();
+    addItem($this->requisition, 1_000);
+
+    $this->postJson(route('api.requisitions.approve', $this->requisition->ulid), [
+        'expected_total' => 900,
+    ])->assertConflict()->assertJsonPath('code', 'total_changed')->assertJsonPath('total_amount', 1_000);
+
+    expect($this->requisition->fresh()->approval_status)->toBe(PRFApprovalStatus::PENDING);
+    expect(AllocationEntry::query()->where('requisition_id', $this->requisition->id)->count())->toBe(0);
+});
+
+it('approves when the total matches', function () {
+    actingAsApprover();
+    addItem($this->requisition, 1_000);
+
+    $this->postJson(route('api.requisitions.approve', $this->requisition->ulid))->assertJsonValidationErrors(
+        'expected_total',
+    );
+
+    $this->postJson(route('api.requisitions.approve', $this->requisition->ulid), [
+        'expected_total' => 1_000,
+    ])->assertOk();
+
+    expect($this->requisition->fresh()->approval_status)->toBe(PRFApprovalStatus::APPROVED);
+});
+
+it('does not credit twice when approved twice', function () {
+    actingAsApprover();
+    addItem($this->requisition, 1_000);
+
+    ApproveJob::dispatchSync($this->requisition->ulid, [], auth()->id());
+
+    expect(fn() => ApproveJob::dispatchSync($this->requisition->ulid, [], auth()->id()))
+        ->toThrow(ValidationException::class);
+    expect(AllocationEntry::query()->where('requisition_id', $this->requisition->id)->count())->toBe(1);
+});
+
+it('refuses moving an item into an approved requisition', function () {
+    $item = addItem($this->requisition, 1_000);
+    $approved = Requisition::factory()->create(['total_amount' => 0]);
+    markApproved($approved);
+
+    actingAsTenantUser()->putJson(route('api.requisition-items.update', $item->ulid), [
+        'requisition_ulid' => $approved->ulid,
+    ])->assertUnprocessable()->assertJsonPath('code', 'requisition_locked');
+
+    expect($item->fresh()->requisition_id)->toBe($this->requisition->id);
 });

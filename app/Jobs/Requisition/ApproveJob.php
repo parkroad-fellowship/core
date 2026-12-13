@@ -5,6 +5,7 @@ namespace App\Jobs\Requisition;
 use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFEntryType;
 use App\Events\Requisition\RequisitionApproved;
+use App\Exceptions\RequisitionTotalChanged;
 use App\Models\AllocationEntry;
 use App\Models\FinancialAccount;
 use App\Models\Member;
@@ -13,6 +14,7 @@ use App\Services\Finance\Ledger;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class ApproveJob
 {
@@ -20,7 +22,7 @@ class ApproveJob
 
     public function __construct(
         public string $ulid,
-        /** @var array{approval_notes?: string, financial_account_ulid?: string, charge?: int, reference?: string, paid_on?: string} */
+        /** @var array{expected_total?: int, approval_notes?: string, financial_account_ulid?: string, charge?: int, reference?: string, paid_on?: string} */
         public array $data,
         public int $approverUserId,
     ) {}
@@ -28,12 +30,34 @@ class ApproveJob
     /**
      * Approves the requisition and credits its accounting event. When the treasurer says which
      * account paid it out, the disbursement is also booked in the cashbook.
+     *
+     * The row stays locked while the status and total are checked, so two approvals credit once
+     * and no item can change the total in between.
+     *
+     * @throws ValidationException
+     * @throws RequisitionTotalChanged
      */
     public function handle(Ledger $ledger): Requisition
     {
-        return DB::transaction(function () use ($ledger): Requisition {
-            $approver = Member::query()->where('user_id', $this->approverUserId)->firstOrFail();
-            $requisition = Requisition::query()->where('ulid', $this->ulid)->firstOrFail();
+        // Read before the transaction, so the locked row below is the first thing it sees.
+        $approver = Member::query()->where('user_id', $this->approverUserId)->firstOrFail();
+
+        return DB::transaction(function () use ($ledger, $approver): Requisition {
+            $requisition = Requisition::query()->where('ulid', $this->ulid)->lockForUpdate()->firstOrFail();
+
+            if ($requisition->approval_status === PRFApprovalStatus::APPROVED) {
+                throw ValidationException::withMessages([
+                    'ulid' => 'You cannot approve an already approved requisition.',
+                ]);
+            }
+
+            // The API requires it; the admin panel confirms the total in its own dialog.
+            if (
+                array_key_exists('expected_total', $this->data)
+                && (int) $this->data['expected_total'] !== $requisition->total_amount
+            ) {
+                throw new RequisitionTotalChanged($requisition->total_amount);
+            }
 
             $requisition->update([
                 'approval_status' => PRFApprovalStatus::APPROVED,

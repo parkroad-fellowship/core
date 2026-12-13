@@ -7,6 +7,7 @@ use App\Models\ExpenseCategory;
 use App\Models\Requisition;
 use App\Models\RequisitionItem;
 use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Support\Facades\DB;
 
 class UpdateJob
 {
@@ -30,8 +31,16 @@ class UpdateJob
             'expense_category_ulid' => ExpenseCategory::class,
         ]);
 
-        $requisitionItem->update($attributes);
+        return DB::transaction(function () use ($requisitionItem, $attributes): RequisitionItem {
+            // Moving it changes both requisitions.
+            Requisition::lockForChange(
+                $requisitionItem->requisition_id,
+                $attributes['requisition_id'] ?? $requisitionItem->requisition_id,
+            );
 
-        return $requisitionItem;
+            $requisitionItem->update($attributes);
+
+            return $requisitionItem;
+        });
     }
 }

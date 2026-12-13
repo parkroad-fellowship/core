@@ -7,8 +7,10 @@ use App\Http\Requests\PaymentInstruction\CreateRequest;
 use App\Http\Requests\PaymentInstruction\UpdateRequest;
 use App\Http\Resources\PaymentInstruction\Resource;
 use App\Jobs\PaymentInstruction\CreateJob;
+use App\Jobs\PaymentInstruction\DeleteJob;
 use App\Jobs\PaymentInstruction\UpdateJob;
 use App\Models\PaymentInstruction;
+use Illuminate\Http\JsonResponse;
 use Spatie\QueryBuilder\QueryBuilder;
 
 /**
@@ -49,5 +51,14 @@ class PaymentInstructionController extends Controller
             ->firstOrFail();
 
         return new Resource($paymentInstruction);
+    }
+
+    public function destroy(string $ulid): JsonResponse
+    {
+        $this->authorize('delete', PaymentInstruction::query()->where('ulid', $ulid)->firstOrFail());
+
+        DeleteJob::dispatchSync($ulid);
+
+        return response()->json(null, 204);
     }
 }

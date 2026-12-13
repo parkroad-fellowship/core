@@ -6,6 +6,7 @@ use App\Jobs\Concerns\ResolvesULIDs;
 use App\Models\PaymentInstruction;
 use App\Models\Requisition;
 use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Support\Facades\DB;
 
 class UpdateJob
 {
@@ -28,8 +29,16 @@ class UpdateJob
             'requisition_ulid' => Requisition::class,
         ]);
 
-        $paymentInstruction->update($attributes);
+        return DB::transaction(function () use ($paymentInstruction, $attributes): PaymentInstruction {
+            // Moving it changes both requisitions.
+            Requisition::lockForChange(
+                $paymentInstruction->requisition_id,
+                $attributes['requisition_id'] ?? $paymentInstruction->requisition_id,
+            );
 
-        return $paymentInstruction;
+            $paymentInstruction->update($attributes);
+
+            return $paymentInstruction;
+        });
     }
 }
