@@ -2,7 +2,9 @@
 
 namespace App\Services\Finance;
 
+use App\Enums\PRFDeliveryStatus;
 use App\Enums\PRFFinancialAccountType;
+use App\Enums\PRFLedgerCategoryKind;
 use App\Enums\PRFLedgerChannel;
 use App\Enums\PRFLedgerFlow;
 use App\Jobs\AccountTransfer\CreateJob as CreateTransferJob;
@@ -163,47 +165,54 @@ class WorkbookImporter
             ...array_slice(array_values(array_filter($parsed['skipped'], $isTotal)), 0, 10),
         ];
 
-        return $preview;
-    }
-
-    /**
-     * Post every mapped row of the import, all or nothing. A row already on the books (even from an
-     * earlier import of the same workbook) is skipped; a row corrected since then replaces its line.
-     *
-     * @return array{sheets: array<string, array{rows: int, posted: int, skipped: int, receipts: int, payments: int}>, posted: int, skipped: int, replaced: int, unmapped: int, unmapped_rows: list<array<string, mixed>>, skipped_rows: list<array{sheet: string, row: int, reason: string}>, transfers_paired: int, transfers_unpaired: int, accounts_created: list<string>, categories_created: list<string>}
-     */
-    public function import(LedgerImport $import): array
-    {
-        return DB::transaction(fn(): array => $this->post($import));
-    }
-
-    /**
-     * @return array{sheets: array<string, array{rows: int, posted: int, skipped: int, receipts: int, payments: int}>, posted: int, skipped: int, replaced: int, unmapped: int, unmapped_rows: list<array<string, mixed>>, skipped_rows: list<array{sheet: string, row: int, reason: string}>, transfers_paired: int, transfers_unpaired: int, accounts_created: list<string>, categories_created: list<string>}
-     */
-    private function post(LedgerImport $import): array
-    {
-        $mapping = $import->mapping ?? [];
-        $parsed = $this->parse($this->resolvePath($import), $import->year, $mapping);
-
         $accounts = [];
-        $accountsCreated = [];
         foreach ($parsed['sheets'] as $sheetName => $sheet) {
-            $accounts[$sheetName] = $this->ensureAccount($sheet['type'], $sheetName, $accountsCreated);
-        }
+            $account = FinancialAccount::query()->active()->where('type', $sheet['type'])->orderBy('id')->first();
 
-        [$codeToCategoryId, $categoriesCreated] = $this->resolveCategories($parsed['rows'], $mapping);
-
-        $this->demoteRowsWithMissingCategories($parsed, $codeToCategoryId);
-
-        $rows = $parsed['rows'];
-        $pairs = $this->pairTransfers($rows);
-        $pairedRows = [];
-        foreach ($pairs['paired'] as $pair) {
-            $pairedRows[$pair['out']['index']] = true;
-            $pairedRows[$pair['in']['index']] = true;
+            if ($account !== null) {
+                $accounts[$sheetName] = $account;
+            }
         }
 
         ['posted' => $posted, 'corrected' => $corrected] = $this->matchPostedLines($import->year, $rows);
+        $claims = $this->claimExistingTransfers($accounts, $pairs['paired'], $posted + $corrected);
+        $unaccounted = $this->unaccountedLines($import->year, $parsed, $accounts, $posted + $corrected, $claims);
+
+        $void = [];
+        if ($import->void_unaccounted) {
+            foreach ($unaccounted as $entry) {
+                if ($entry['listing']['voidable']) {
+                    $void[$entry['line']->id] = $entry['line'];
+                }
+            }
+        }
+
+        $transferCategoryId = $this->chart->transfer()->id;
+
+        foreach ($posted as $index => $line) {
+            $row = $rows[$index];
+
+            // Remember where the row is now.
+            $line->updateQuietly([
+                'import_row_key' => $this->rowReference($import->year, $row),
+                'import_fingerprint' => $this->fingerprint($row),
+            ]);
+
+            // Same words and money, booked differently this time: that has to take effect too.
+            $categoryId = $row['kind'] === 'transfer'
+                ? $transferCategoryId
+                : $codeToCategoryId[(string) $row['category_code']] ?? null;
+
+            if (
+                $row['kind'] !== 'unmapped'
+                && $categoryId !== null
+                && !$line->trashed()
+                && (int) $line->ledger_category_id !== (int) $categoryId
+            ) {
+                $corrected[$index] = $line;
+                unset($posted[$index]);
+            }
+        }
 
         $carried = [];
         $amended = [];
@@ -215,7 +224,7 @@ class WorkbookImporter
             if ($line->account_transfer_id !== null) {
                 if (!isset($retiredTransfers[$line->account_transfer_id])) {
                     $retiredTransfers[$line->account_transfer_id] = true;
-                    $this->retireTransfer((int) $line->account_transfer_id, $posted, $corrected);
+                    $this->retireTransfer((int) $line->account_transfer_id, $posted, $corrected, $void);
                 }
 
                 continue;
@@ -223,8 +232,9 @@ class WorkbookImporter
 
             $categoryId = $codeToCategoryId[(string) $row['category_code']] ?? null;
 
-            if ($this->onlyWordingChanged($line, $row, $accounts[$row['sheet']], $categoryId)) {
+            if ($this->canAmend($line, $row, $accounts[$row['sheet']], $categoryId)) {
                 $line->update([
+                    'ledger_category_id' => $categoryId,
                     'description' => $row['description'],
                     'reference' => $row['reference'],
                     'ledger_import_id' => $import->id,
@@ -236,9 +246,21 @@ class WorkbookImporter
                 continue;
             }
 
-            // What was added to the line in the app stays with the corrected one.
-            $carried[$index] = $line->only(['member_id', 'giver_email', 'giver_phone', 'accounting_event_id']);
+            // What was added to the line in the app belongs to the person it names.
+            if (self::normaliseLabel($line->counterparty) === self::normaliseLabel($row['counterparty'])) {
+                $carried[$index] = $line->only(['member_id', 'giver_email', 'giver_phone', 'accounting_event_id']);
+            }
+
             $this->retireLine($line);
+        }
+
+        foreach ($void as $line) {
+            if ($line->account_transfer_id === null) {
+                $this->retireLine($line);
+            } elseif (!isset($retiredTransfers[$line->account_transfer_id])) {
+                $retiredTransfers[$line->account_transfer_id] = true;
+                $this->retireTransfer((int) $line->account_transfer_id, $posted, $corrected, $void);
+            }
         }
 
         $summary = [
@@ -247,6 +269,11 @@ class WorkbookImporter
             'skipped' => 0,
             'replaced' => count($corrected),
             'unmapped' => 0,
+            'unaccounted' => array_map(fn(array $entry): array => [
+                ...$entry['listing'],
+                'voided' => isset($void[$entry['line']->id]),
+            ], $unaccounted),
+            'voided' => count($void),
             'unmapped_rows' => [],
             'skipped_rows' => array_values(array_filter(
                 $parsed['skipped'],
@@ -321,9 +348,7 @@ class WorkbookImporter
             $summary['posted']++;
         }
 
-        $claimedTransfers = [];
-
-        foreach ($pairs['paired'] as $pair) {
+        foreach ($pairs['paired'] as $pairNumber => $pair) {
             $out = $pair['out']['index'];
             $in = $pair['in']['index'];
 
@@ -336,20 +361,164 @@ class WorkbookImporter
                 $leg = isset($posted[$out]) ? $pair['in'] : $pair['out'];
                 $this->postTransferLine($import, $accounts[$leg['sheet']], $leg);
                 $summary['transfers_unpaired']++;
+                $summary['sheets'][$leg['sheet']]['posted']++;
                 $summary['posted']++;
 
                 continue;
             }
 
-            if ($this->postTransferPair($import, $accounts, $pair, $claimedTransfers)) {
+            $count = isset($claims[$pairNumber]) ? 'skipped' : 'posted';
+
+            if ($count === 'posted') {
+                $this->postTransferPair($import, $accounts, $pair);
                 $summary['transfers_paired']++;
-                $summary['posted'] += 2;
-            } else {
-                $summary['skipped'] += 2;
             }
+
+            $summary['sheets'][$pair['from_sheet']][$count]++;
+            $summary['sheets'][$pair['to_sheet']][$count]++;
+            $summary[$count] += 2;
         }
 
         return $summary;
+    }
+
+    /**
+     * Transfers already on the books without a remembered row (recorded by hand, or imported
+     * before rows were remembered). Each stands for one pair only, so two identical transfers on
+     * one day stay two.
+     *
+     * @param  array<string, FinancialAccount>  $accounts
+     * @param  list<array<string, mixed>>  $pairs
+     * @param  array<int, LedgerEntry>  $matched
+     * @return array<int, int> pair number => transfer id
+     */
+    private function claimExistingTransfers(array $accounts, array $pairs, array $matched): array
+    {
+        $claims = [];
+
+        foreach ($pairs as $number => $pair) {
+            $from = $accounts[$pair['from_sheet']] ?? null;
+            $to = $accounts[$pair['to_sheet']] ?? null;
+
+            if (
+                $from === null
+                || $to === null
+                || isset($matched[$pair['out']['index']])
+                || isset($matched[$pair['in']['index']])
+            ) {
+                continue;
+            }
+
+            $id = AccountTransfer::query()
+                ->where('from_financial_account_id', $from->id)
+                ->where('to_financial_account_id', $to->id)
+                ->where('amount', $pair['amount'])
+                ->whereDate('transferred_on', $pair['transferred_on'])
+                ->whereNotIn('id', array_values($claims))
+                // Transfers whose lines already stand for a workbook row were matched by that row.
+                ->whereDoesntHave('ledgerEntries', fn($lines) => $lines->whereNotNull('import_fingerprint'))
+                ->orderBy('id')
+                ->value('id');
+
+            if ($id !== null) {
+                $claims[$number] = (int) $id;
+            }
+        }
+
+        return $claims;
+    }
+
+    /**
+     * Live lines earlier imports posted from the uploaded sheets that no row accounts for: the row
+     * was deleted, or changed too much to be recognised. Lines of rows that are still there but
+     * can't be read or booked are left out.
+     *
+     * @param  array<string, mixed>  $parsed
+     * @param  array<string, FinancialAccount>  $accounts
+     * @param  array<int, LedgerEntry>  $matched
+     * @param  array<int, int>  $claims
+     * @return list<array{line: LedgerEntry, listing: array<string, mixed>}>
+     */
+    private function unaccountedLines(int $year, array $parsed, array $accounts, array $matched, array $claims): array
+    {
+        $matchedIds = array_map(fn(LedgerEntry $line): int => $line->id, array_values($matched));
+
+        // Rows still in the workbook that can't be booked as they stand.
+        $unbookable = [];
+        $doubtfulSheets = [];
+        foreach ($parsed['skipped'] as $skipped) {
+            if ($skipped['reason'] !== 'TOTAL row') {
+                $unbookable[self::normaliseLabel($skipped['sheet']) . '|' . $skipped['row']] = true;
+                $doubtfulSheets[$skipped['sheet']] = true;
+            }
+        }
+        foreach ($parsed['rows'] as $row) {
+            if ($row['kind'] === 'unmapped') {
+                $unbookable[self::normaliseLabel($row['sheet']) . '|' . $row['row']] = true;
+                $doubtfulSheets[$row['sheet']] = true;
+            }
+        }
+
+        $found = [];
+
+        foreach (array_keys($parsed['sheets']) as $sheetName) {
+            $sheet = self::normaliseLabel($sheetName);
+            $account = $accounts[$sheetName] ?? null;
+
+            $lines = LedgerEntry::query()
+                ->where(function ($query) use ($year, $sheet, $account): void {
+                    $query->where('import_row_key', 'like', "{$year}|{$sheet}|%");
+
+                    if ($account !== null) {
+                        $query->orWhere(fn($legacy) => $legacy
+                            ->whereNull('import_fingerprint')
+                            ->where('financial_account_id', $account->id)
+                            ->whereYear('transacted_on', $year)
+                            ->where(
+                                fn($imported) => $imported->whereNotNull('ledger_import_id')->orWhere(
+                                    'source_key',
+                                    'like',
+                                    'import:%',
+                                ),
+                            ));
+                    }
+                })
+                ->orderBy('transacted_on')
+                ->orderBy('id')
+                ->get();
+
+            foreach ($lines as $line) {
+                $rowNumber = explode('|', (string) $line->import_row_key)[2] ?? null;
+
+                if (
+                    in_array($line->id, $matchedIds, true)
+                    || $line->account_transfer_id !== null && in_array((int) $line->account_transfer_id, $claims, true)
+                    || $rowNumber !== null && isset($unbookable[$sheet . '|' . $rowNumber])
+                ) {
+                    continue;
+                }
+
+                $found[] = [
+                    'line' => $line,
+                    'listing' => [
+                        'sheet' => $sheetName,
+                        'date' => $line->transacted_on->toDateString(),
+                        'amount' => $line->amount,
+                        'flow' => $line->flow->getLabel(),
+                        'counterparty' => $line->counterparty,
+                        'receipt_number' => $line->receipt_number,
+                        'receipt_sent' => $line
+                            ->receiptDeliveries()
+                            ->where('status', '!=', PRFDeliveryStatus::FAILED->value)
+                            ->exists(),
+                        // Without a remembered row, it may be one of the rows we couldn't book.
+                        'voidable' => $rowNumber !== null || !isset($doubtfulSheets[$sheetName]),
+                    ],
+                ];
+            }
+        }
+
+        return $found;
     }
 
     /**
@@ -375,49 +544,49 @@ class WorkbookImporter
             $lines->forget($line->id);
         };
 
-        foreach ($rows as $index => $row) {
-            $rowKey = $this->rowReference($year, $row);
-            $line = $lines->first(
-                fn(LedgerEntry $line): bool => (
-                    $line->import_row_key === $rowKey
-                    && $line->import_fingerprint === $this->fingerprint($row)
-                ),
-            );
+        // Live lines at their own row, then live lines that moved, then deleted lines, which only
+        // ever stand for the row they came from.
+        foreach (['here', 'moved', 'deleted'] as $pass) {
+            foreach ($rows as $index => $row) {
+                if (isset($posted[$index])) {
+                    continue;
+                }
 
-            if ($line !== null) {
-                $take($index, $line);
+                $rowKey = $this->rowReference($year, $row);
+                $onSheet = $year . '|' . self::normaliseLabel($row['sheet']) . '|';
+                $fingerprint = $this->fingerprint($row);
+
+                $line = $lines->first(
+                    fn(LedgerEntry $line): bool => (
+                        $line->import_fingerprint === $fingerprint
+                        && $line->trashed() === ($pass === 'deleted')
+                        && (
+                            $pass === 'moved'
+                                ? str_starts_with((string) $line->import_row_key, $onSheet)
+                                : $line->import_row_key === $rowKey
+                        )
+                    ),
+                );
+
+                if ($line !== null) {
+                    $take($index, $line);
+                }
             }
         }
 
+        // Lines imported before rows were remembered are known only by their content key.
         foreach ($rows as $index => $row) {
             if (isset($posted[$index])) {
                 continue;
             }
 
-            $onSheet = $year . '|' . self::normaliseLabel($row['sheet']) . '|';
-            $line = $lines->first(
-                fn(LedgerEntry $line): bool => (
-                    str_starts_with((string) $line->import_row_key, $onSheet)
-                    && $line->import_fingerprint === $this->fingerprint($row)
-                ),
-            );
-
-            if ($line === null) {
-                // Lines imported before rows were remembered are known only by their content key.
-                $line = LedgerEntry::withTrashed()
-                    ->whereNull('import_fingerprint')
-                    ->where('source_key', $this->contentKey($row))
-                    ->first();
-                $line?->updateQuietly([
-                    'import_row_key' => $this->rowReference($year, $row),
-                    'import_fingerprint' => $this->fingerprint($row),
-                ]);
-            } else {
-                $line->updateQuietly(['import_row_key' => $this->rowReference($year, $row)]);
-            }
+            $line = LedgerEntry::withTrashed()
+                ->whereNull('import_fingerprint')
+                ->where('source_key', $this->contentKey($row))
+                ->first();
 
             if ($line !== null) {
-                $take($index, $line);
+                $posted[$index] = $line;
             }
         }
 
@@ -461,20 +630,24 @@ class WorkbookImporter
     }
 
     /**
-     * A correction that moves no money and names the same person keeps the line and its receipt.
+     * A correction that moves no money, names the same person and doesn't change whether the line
+     * is receipted keeps the line and its receipt number.
      *
      * @param  array<string, mixed>  $row
      */
-    private function onlyWordingChanged(
-        LedgerEntry $line,
-        array $row,
-        FinancialAccount $account,
-        ?int $categoryId,
-    ): bool {
+    private function canAmend(LedgerEntry $line, array $row, FinancialAccount $account, ?int $categoryId): bool
+    {
+        if ($row['kind'] === 'transfer' || $categoryId === null) {
+            return false;
+        }
+
+        $receipted =
+            $row['flow'] === PRFLedgerFlow::RECEIPT
+            && LedgerCategory::query()->find($categoryId)?->kind === PRFLedgerCategoryKind::INCOME;
+
         return (
-            $row['kind'] !== 'transfer'
+            $receipted === ($line->receipt_number !== null)
             && (int) $line->financial_account_id === (int) $account->id
-            && (int) $line->ledger_category_id === (int) $categoryId
             && $line->flow === $row['flow']
             && $line->amount === $row['amount']
             && $line->transacted_on->isSameDay($row['date'])
@@ -507,12 +680,21 @@ class WorkbookImporter
      *
      * @param  array<int, LedgerEntry>  $posted
      * @param  array<int, LedgerEntry>  $corrected
+     * @param  array<int, LedgerEntry>  $void  lines the treasurer chose to remove, keyed by id
      */
-    private function retireTransfer(int $transferId, array &$posted, array $corrected): void
+    private function retireTransfer(int $transferId, array &$posted, array $corrected, array $void): void
     {
         $lines = LedgerEntry::query()->where('account_transfer_id', $transferId)->get();
         $correctedIds = array_map(fn(LedgerEntry $line): int => $line->id, $corrected);
         $keep = [];
+        // When every imported side is being voided, a charge added in the app goes with them.
+        $voidAll = $lines->every(
+            fn(LedgerEntry $line): bool => (
+                isset($void[$line->id])
+                || $line->import_fingerprint === null
+                && $line->ledger_import_id === null
+            ),
+        );
 
         foreach ($lines as $line) {
             $index = null;
@@ -525,7 +707,7 @@ class WorkbookImporter
 
             if ($index !== null) {
                 unset($posted[$index]);
-            } elseif (!in_array($line->id, $correctedIds, true)) {
+            } elseif (!$voidAll && !isset($void[$line->id]) && !in_array($line->id, $correctedIds, true)) {
                 $keep[] = Arr::except(
                     Arr::only($line->getAttributes(), $line->getFillable()),
                     [
@@ -1640,36 +1822,15 @@ class WorkbookImporter
 
     /**
      * A paired transfer becomes one AccountTransfer via its job, so both balances move and the
-     * lines keep the job's transfer:{id} source keys. A matching transfer already on the books
-     * (recorded by hand, or by an earlier import) stands for one pair only, so two identical
-     * transfers on one day stay two.
+     * lines keep the job's transfer:{id} source keys.
      *
      * @param  array<string, FinancialAccount>  $accounts
      * @param  array<string, mixed>  $pair
-     * @param  list<int>  $claimed
-     * @return bool Whether a transfer was created.
      */
-    private function postTransferPair(LedgerImport $import, array $accounts, array $pair, array &$claimed): bool
+    private function postTransferPair(LedgerImport $import, array $accounts, array $pair): void
     {
         $from = $accounts[$pair['from_sheet']];
         $to = $accounts[$pair['to_sheet']];
-
-        $existing = AccountTransfer::query()
-            ->where('from_financial_account_id', $from->id)
-            ->where('to_financial_account_id', $to->id)
-            ->where('amount', $pair['amount'])
-            ->whereDate('transferred_on', $pair['transferred_on'])
-            ->whereNotIn('id', $claimed)
-            // Transfers whose lines already stand for a workbook row were matched by that row.
-            ->whereDoesntHave('ledgerEntries', fn($lines) => $lines->whereNotNull('import_fingerprint'))
-            ->orderBy('id')
-            ->first();
-
-        if ($existing !== null) {
-            $claimed[] = $existing->id;
-
-            return false;
-        }
 
         $transfer = CreateTransferJob::dispatchSync([
             'from_financial_account_ulid' => $from->ulid,
@@ -1695,9 +1856,5 @@ class WorkbookImporter
                     'import_fingerprint' => $this->fingerprint($leg),
                 ]);
             });
-
-        $claimed[] = $transfer->id;
-
-        return true;
     }
 }

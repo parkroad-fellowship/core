@@ -24,6 +24,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
     'year',
     'status',
     'mapping',
+    'void_unaccounted',
     'summary',
     'error',
     'imported_by',
@@ -50,6 +51,7 @@ class LedgerImport extends Model implements HasQueryBuilderCapabilities
             'status' => PRFProcessingStatus::class,
             'year' => 'integer',
             'mapping' => 'array',
+            'void_unaccounted' => 'boolean',
             'summary' => 'array',
             'completed_at' => 'datetime',
         ];

@@ -13,6 +13,7 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Utilities\Get;
@@ -166,13 +167,31 @@ class ImportWorkbook extends Page
                     $text .=
                         ' '
                         . number_format($unmapped)
-                        . ' rows still have unmapped labels and will be left out. You can map them and import the same workbook again later; rows already posted are never duplicated, and a corrected row replaces its line.';
+                        . ' rows still have unmapped labels and will be left out. You can map them and import the same workbook again later; rows already posted are never duplicated.';
+                }
+
+                $unaccounted = count($preview['unaccounted_lines'] ?? []);
+
+                if ($unaccounted > 0) {
+                    $text .=
+                        ' '
+                        . number_format($unaccounted)
+                        . ' lines from earlier imports match no row in this workbook. They stay on the books, alongside anything posted now, unless you choose to void them below.';
                 }
 
                 return $text;
             })
+            ->schema([
+                Toggle::make('void_unaccounted')
+                    ->label('Void the lines that match no row')
+                    ->helperText(
+                        'Check the list in the preview first. Voided lines keep their receipt numbers; a receipt already sent is not recalled.',
+                    )
+                    ->default(false)
+                    ->visible(fn(): bool => ($this->getPreviewData()['unaccounted_lines'] ?? []) !== []),
+            ])
             ->modalSubmitActionLabel('Import now')
-            ->action(function (): void {
+            ->action(function (array $data): void {
                 $import = $this->getImport();
 
                 if (!$import instanceof LedgerImport) {
@@ -180,7 +199,11 @@ class ImportWorkbook extends Page
                 }
 
                 // Queued: the job only runs imports in this state, and prune leaves them alone.
-                $import->update(['status' => PRFProcessingStatus::PROCESSING, 'error' => null]);
+                $import->update([
+                    'status' => PRFProcessingStatus::PROCESSING,
+                    'error' => null,
+                    'void_unaccounted' => (bool) ($data['void_unaccounted'] ?? false),
+                ]);
                 ImportWorkbookJob::dispatch($import);
 
                 $this->importULID = null;

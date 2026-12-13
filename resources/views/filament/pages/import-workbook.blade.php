@@ -137,6 +137,19 @@
             </x-filament::section>
         @endif
 
+        @if (($preview['unaccounted_lines'] ?? []) !== [])
+            <x-filament::section icon="heroicon-o-exclamation-triangle" icon-color="warning">
+                <x-slot name="heading">Lines no row accounts for ({{ count($preview['unaccounted_lines']) }})</x-slot>
+                <x-slot name="description">Imported earlier, but the row is gone or changed too much to recognise. They stay on the books unless you choose to void them when you start the import.</x-slot>
+
+                <ul class="divide-y divide-gray-200 text-sm dark:divide-white/10">
+                    @foreach ($preview['unaccounted_lines'] as $line)
+                        <li class="py-1.5">{{ $line['date'] }} · {{ $line['sheet'] }} · {{ $line['flow'] }} KES {{ number_format($line['amount']) }} · {{ $line['counterparty'] }}@if ($line['receipt_number']) · {{ $line['receipt_number'] }} ({{ $line['receipt_sent'] ? 'receipt sent' : 'not sent' }})@endif @unless ($line['voidable'])<span class="text-gray-500">(cannot be voided: fix the unread rows on this sheet first)</span>@endunless</li>
+                    @endforeach
+                </ul>
+            </x-filament::section>
+        @endif
+
         {{-- Per-sheet totals to compare with the workbook --}}
         <x-filament::section icon="heroicon-o-banknotes">
             <x-slot name="heading">Compare with your Cash Balances sheet</x-slot>
@@ -305,6 +318,16 @@
                                     <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
                                         @if (is_array($past->summary))
                                             {{ number_format($past->summary['posted'] ?? 0) }} posted · {{ number_format($past->summary['skipped'] ?? 0) }} already on the books · {{ number_format($past->summary['replaced'] ?? 0) }} corrected · {{ number_format($past->summary['unmapped'] ?? 0) }} unmapped
+                                            @if (($past->summary['unaccounted'] ?? []) !== [])
+                                                <details class="mt-1 text-xs">
+                                                    <summary class="cursor-pointer">Lines no row accounts for ({{ count($past->summary['unaccounted']) }})</summary>
+                                                    <ul>
+                                                        @foreach ($past->summary['unaccounted'] as $line)
+                                                            <li>{{ $line['date'] }} KES {{ number_format($line['amount']) }} {{ $line['receipt_number'] }}{{ $line['receipt_sent'] ? ' (receipt sent)' : '' }}: {{ $line['voided'] ? 'voided' : 'still on the books' }}</li>
+                                                        @endforeach
+                                                    </ul>
+                                                </details>
+                                            @endif
                                             @php($leftOut = [...($past->summary['unmapped_rows'] ?? []), ...($past->summary['skipped_rows'] ?? [])])
                                             @if ($leftOut !== [])
                                                 <details class="mt-1 text-xs">

@@ -64,7 +64,7 @@ function cashbook(array $sheets, array $unloaded = []): string
  * @param  array<string, mixed>  $mapping
  * @return array<string, mixed>
  */
-function importCashbook(string $path, array $mapping = []): array
+function importCashbook(string $path, array $mapping = [], bool $void = false): array
 {
     $import = LedgerImport::create([
         'file_path' => $path,
@@ -72,6 +72,7 @@ function importCashbook(string $path, array $mapping = []): array
         'year' => 2026,
         'status' => PRFProcessingStatus::PROCESSING,
         'mapping' => $mapping,
+        'void_unaccounted' => $void,
     ]);
 
     return app(WorkbookImporter::class)->import($import);
@@ -227,4 +228,65 @@ it('stores which rows were left unmapped', function () {
         ->toHaveCount(1)
         ->and($summary['unmapped_rows'][0])
         ->toMatchArray(['sheet' => 'bank 2026', 'row' => 4, 'amount' => 900, 'label' => 'Furniture']);
+});
+
+it('lists the line of a deleted row and voids it only when asked', function () {
+    $both = [giftRow('Jane Giver', 100), giftRow('John Giver', 200)];
+    importCashbook(cashbook(['bank 2026' => $both]));
+    $fewer = cashbook(['bank 2026' => [giftRow('Jane Giver', 100)]]);
+
+    $preview = app(WorkbookImporter::class)->preview($fewer, 2026);
+    $kept = importCashbook($fewer);
+
+    expect(array_column($preview->unaccountedLines, 'amount'))
+        ->toBe([200])
+        ->and($preview->unaccountedLines[0]['receipt_sent'])
+        ->toBeFalse()
+        ->and($kept['voided'])
+        ->toBe(0)
+        ->and(LedgerEntry::query()->count())
+        ->toBe(2);
+
+    $voided = importCashbook($fewer, void: true);
+
+    expect($voided['voided'])->toBe(1)->and(LedgerEntry::query()->sole()->amount)->toBe(100);
+});
+
+it('reports the old line of a row that was moved and edited', function () {
+    importCashbook(cashbook(['bank 2026' => [giftRow('Jane Giver', 100)]]));
+
+    $summary = importCashbook(cashbook(['bank 2026' => [giftRow('John Giver', 500), giftRow('Jane Giver', 150)]]));
+
+    expect($summary['posted'])->toBe(2)->and(array_column($summary['unaccounted'], 'amount'))->toBe([100]);
+});
+
+it('applies a changed category, voiding the receipt when income becomes a refund', function () {
+    $path = cashbook(['bank 2026' => [['05/03/2026', 'Jane Giver', 'Gift', 500, null, 'Harambee']]]);
+    importCashbook($path, ['harambee' => 'income.other']);
+    $number = LedgerEntry::query()->sole()->receipt_number;
+
+    importCashbook($path, ['harambee' => 'income.gik']);
+    $line = LedgerEntry::query()->sole();
+
+    expect($line->ledgerCategory->code)->toBe('income.gik')->and($line->receipt_number)->toBe($number);
+
+    importCashbook($path, ['harambee' => 'expense.desk.5']);
+    $refund = LedgerEntry::query()->sole();
+
+    expect($refund->ledgerCategory->code)
+        ->toBe('refund.desk.5')
+        ->and($refund->receipt_number)
+        ->toBeNull()
+        ->and(LedgerEntry::onlyTrashed()->sole()->receipt_number)
+        ->toBe($number);
+});
+
+it('does not give a new payer the details of the old one', function () {
+    importCashbook(cashbook(['bank 2026' => [giftRow('Jane Giver', 100)]]));
+    LedgerEntry::query()->sole()->updateQuietly(['giver_email' => 'jane@example.com']);
+
+    importCashbook(cashbook(['bank 2026' => [giftRow('John Giver', 100)]]));
+    $line = LedgerEntry::query()->sole();
+
+    expect($line->counterparty)->toBe('John Giver')->and($line->giver_email)->toBeNull();
 });

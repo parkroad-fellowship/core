@@ -74,12 +74,15 @@ class LedgerImportCompletedNotification extends BaseNotification
             $unmapped = $summary['unmapped'] ?? 0;
             $paired = $summary['transfers_paired'] ?? 0;
             $replaced = $summary['replaced'] ?? 0;
+            $unaccounted = count($summary['unaccounted'] ?? []);
+            $voided = $summary['voided'] ?? 0;
 
             $mail
                 ->line(
                     "Your {$import->year} workbook import finished: {$posted} lines posted, {$skipped} skipped as duplicates, {$unmapped} left unmapped.",
                 )
                 ->line("Corrected rows that replaced earlier lines: {$replaced}.")
+                ->line("Earlier lines no row accounts for: {$unaccounted}, of which {$voided} were voided.")
                 ->line("Transfers paired: {$paired}. Unpaired transfers were booked as single transfer lines.")
                 ->line('Open Treasurer → Cashbook to review the imported lines.');
         } else {
