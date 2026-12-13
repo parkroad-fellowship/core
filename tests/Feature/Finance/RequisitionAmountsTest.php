@@ -445,10 +445,44 @@ describe('the credit of a recalled requisition', function () {
     it('is reversed at the latest total after a second approval', function () {
         ($this->recall)()->assertOk();
         addItem($this->requisition->fresh(), 500);
+        $this->requisition->update(['approval_status' => PRFApprovalStatus::UNDER_REVIEW]);
         ApproveJob::dispatchSync($this->requisition->ulid, [], auth()->id());
 
         ($this->recall)()->assertOk();
 
         expect(($this->debits)())->toBe(2_500);
+    });
+
+    it('can be edited by the requester again', function () {
+        ($this->recall)()->assertOk();
+
+        $this->putJson(route('api.requisitions.update', $this->requisition->ulid), [
+            'remarks' => 'Bus hire and lunch',
+        ])->assertOk();
+
+        expect($this->requisition->fresh()->remarks)->toBe('Bus hire and lunch');
+    });
+
+    it('is not approved until it has been sent again', function () {
+        ($this->recall)()->assertOk();
+
+        expect(fn() => ApproveJob::dispatchSync($this->requisition->ulid, [], auth()->id()))
+            ->toThrow(ValidationException::class);
+        expect($this->requisition->fresh()->approval_status)->toBe(PRFApprovalStatus::RECALLED);
+    });
+
+    it('can be sent again to another approver by its requester', function () {
+        ($this->recall)()->assertOk();
+        $this->requisition->update(['member_id' => Member::query()->where('user_id', auth()->id())->value('id')]);
+        addPaymentInstruction($this->requisition->fresh());
+        $another = Member::factory()->create();
+
+        $this->postJson(route('api.requisitions.request-review', $this->requisition->ulid), [
+            'appointed_approver_ulid' => $another->ulid,
+        ])->assertOk();
+
+        expect($this->requisition->fresh())
+            ->approval_status->toBe(PRFApprovalStatus::UNDER_REVIEW)
+            ->appointed_approver_id->toBe($another->id);
     });
 });

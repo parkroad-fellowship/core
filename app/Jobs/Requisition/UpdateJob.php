@@ -43,9 +43,14 @@ class UpdateJob
         return DB::transaction(function () use ($attributes): Requisition {
             $requisition = Requisition::query()->where('ulid', $this->ulid)->lockForUpdate()->firstOrFail();
 
-            // Once sent, what the approver reads and where its credit is booked must not move.
+            // Once sent, what the approver reads and where its credit is booked must not move. A recall
+            // hands it back to the requester, with its credit reversed.
             throw_if(
-                $requisition->approval_status !== PRFApprovalStatus::PENDING,
+                !in_array(
+                    $requisition->approval_status,
+                    [PRFApprovalStatus::PENDING, PRFApprovalStatus::RECALLED],
+                    true,
+                ),
                 InvalidStateTransition::class,
                 'This requisition has been sent for approval, so it can no longer be edited.',
             );

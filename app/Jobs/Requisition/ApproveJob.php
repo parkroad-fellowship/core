@@ -62,6 +62,13 @@ class ApproveJob
                 ]);
             }
 
+            // The requester may still be changing it.
+            if ($requisition->approval_status === PRFApprovalStatus::RECALLED) {
+                throw ValidationException::withMessages([
+                    'ulid' => 'This requisition was recalled. It has to be sent for approval again first.',
+                ]);
+            }
+
             // Checked again on the locked row, as the approver may have been changed since the request
             // was validated. Only the API sends the expected total.
             if (
