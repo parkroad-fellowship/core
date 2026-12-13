@@ -19,6 +19,7 @@ use App\Filament\Resources\Pledges\Pages\EditPledge;
 use App\Filament\Resources\Pledges\RelationManagers\PledgeInstallmentsRelationManager;
 use App\Filament\Resources\Requisitions\RequisitionResource;
 use App\Jobs\AccountTransfer\CreateJob as CreateTransferJob;
+use App\Jobs\FinancialAccount\SetOpeningBalanceJob;
 use App\Jobs\LedgerEntry\CreateJob as CreateLedgerEntryJob;
 use App\Jobs\Pledge\RecordInstallmentJob;
 use App\Jobs\Requisition\ApproveJob;
@@ -127,21 +128,44 @@ it('refuses restoring the line of a deleted transfer', function () {
     expect(fn() => LedgerEntry::withTrashed()->find($line->id)->restore())->toThrow(LedgerLineOwnerDeleted::class);
 });
 
-it('asks for the cashbook permission before instalments are bulk deleted', function () {
-    $installment = receiptedInstallment();
+function actingAsInstallmentKeeper(): void
+{
     actingAsTenantUser([]);
     auth()->user()->givePermissionTo(PledgeInstallment::permission('viewAny'), PledgeInstallment::permission('delete'));
-    $manager = ['ownerRecord' => $installment->pledge, 'pageClass' => EditPledge::class];
+}
 
-    Livewire::test(PledgeInstallmentsRelationManager::class, $manager)->assertActionHidden(
-        TestAction::make('delete')->table()->bulk(),
+function bulkDeleteInstallments(Pledge $pledge, array $installments)
+{
+    return Livewire::test(PledgeInstallmentsRelationManager::class, [
+        'ownerRecord' => $pledge,
+        'pageClass' => EditPledge::class,
+    ])
+        ->selectTableRecords(array_map(fn(PledgeInstallment $installment) => $installment->getKey(), $installments))
+        ->callAction(TestAction::make('delete')->table()->bulk());
+}
+
+it('lets an instalment with no cashbook line be bulk deleted without the cashbook permission', function () {
+    $pledge = Pledge::factory()->create();
+    $installment = PledgeInstallment::factory()->create(['pledge_id' => $pledge->id]);
+    actingAsInstallmentKeeper();
+
+    bulkDeleteInstallments($pledge, [$installment])->assertNotified('Deleted 1');
+
+    $this->assertSoftDeleted($installment);
+});
+
+it('keeps an instalment in the cashbook from someone without the cashbook permission', function () {
+    $receipted = receiptedInstallment();
+    $plain = PledgeInstallment::factory()->create(['pledge_id' => $receipted->pledge_id]);
+    actingAsInstallmentKeeper();
+
+    bulkDeleteInstallments($receipted->pledge, [$receipted, $plain])->assertNotified(
+        'Skipped 1: in the cashbook, ask the treasurer',
     );
 
-    actingAsTenantUser(['super admin']);
-
-    Livewire::test(PledgeInstallmentsRelationManager::class, $manager)->assertActionVisible(
-        TestAction::make('delete')->table()->bulk(),
-    );
+    $this->assertNotSoftDeleted($receipted);
+    $this->assertNotSoftDeleted($receipted->ledgerEntry()->sole());
+    $this->assertSoftDeleted($plain);
 });
 
 it('unapproves a membership when its fee line goes, and approves it when it returns', function () {
@@ -307,8 +331,33 @@ it('keeps the amount entered when a Friend membership is picked', function () {
 
 it('counts only money received towards a membership fee', function () {
     $membership = yearlyMembership();
+    LedgerEntry::factory()->payment()->create(['membership_id' => $membership->id, 'amount' => 500]);
 
-    LedgerEntry::factory()->create(['membership_id' => $membership->id, 'flow' => PRFLedgerFlow::PAYMENT]);
+    receiptedIncome(['membership_ulid' => $membership->ulid, 'amount' => 200]);
 
-    expect($membership->fresh()->approved)->toBeFalse();
+    expect($membership->fresh())->approved->toBeFalse()->amount->toBe(200);
+});
+
+it('keeps imported opening balances of other years', function () {
+    $lastYear = LedgerEntry::factory()->create([
+        'financial_account_id' => $this->paybill->id,
+        'ledger_category_id' => $this->chart->openingBalance()->id,
+        'transacted_on' => today()->subYear()->startOfYear(),
+        'source_key' => 'import:last-year',
+    ]);
+    $thisYear = LedgerEntry::factory()->create([
+        'financial_account_id' => $this->paybill->id,
+        'ledger_category_id' => $this->chart->openingBalance()->id,
+        'transacted_on' => today()->startOfYear(),
+        'source_key' => 'import:this-year',
+    ]);
+
+    SetOpeningBalanceJob::dispatchSync([
+        'financial_account_ulid' => $this->paybill->ulid,
+        'amount' => 1_000,
+        'transacted_on' => today()->startOfYear()->toDateString(),
+    ]);
+
+    $this->assertNotSoftDeleted($lastYear);
+    $this->assertSoftDeleted($thisYear);
 });

@@ -7,12 +7,14 @@ use App\Jobs\LedgerEntry\CreateJob as CreateLedgerEntryJob;
 use App\Models\FinancialAccount;
 use App\Models\LedgerEntry;
 use App\Services\Finance\ChartOfAccounts;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Posts what an account held when its cashbook was opened. An account has one opening line, so
- * setting it again replaces the last one.
+ * Posts what an account held when its cashbook was opened. Setting it again replaces the lines set
+ * before; opening lines imported from the workbooks of other years are history and stay.
  */
 class SetOpeningBalanceJob
 {
@@ -39,6 +41,10 @@ class SetOpeningBalanceJob
             $account
                 ->ledgerEntries()
                 ->where('ledger_category_id', $category->id)
+                ->where(fn(Builder $lines) => $lines
+                    ->whereNull('source_key')
+                    ->orWhere('source_key', 'not like', 'import:%')
+                    ->orWhereYear('transacted_on', Carbon::parse($this->data['transacted_on'])->year))
                 ->get()
                 ->each(fn(LedgerEntry $entry) => $entry->delete());
 
