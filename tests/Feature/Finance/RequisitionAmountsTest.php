@@ -45,10 +45,11 @@ function expectAmounts(Requisition $requisition, int $amount): void
     expect($requisition->paymentInstruction->amount)->toBe($amount);
 }
 
-function actingAsApprover(): void
+function actingAsApprover(Requisition $requisition): void
 {
     actingAsTenantUser();
-    Member::factory()->create(['user_id' => auth()->id()]);
+    $approver = Member::factory()->create(['user_id' => auth()->id()]);
+    $requisition->update(['appointed_approver_id' => $approver->id]);
     Event::fake([RequisitionApproved::class]);
 }
 
@@ -241,7 +242,7 @@ it('refuses a payment change once approved', function () {
 });
 
 it('refuses approval when the total has changed since it was shown', function () {
-    actingAsApprover();
+    actingAsApprover($this->requisition);
     addItem($this->requisition, 1_000);
 
     $this->postJson(route('api.requisitions.approve', $this->requisition->ulid), [
@@ -253,7 +254,7 @@ it('refuses approval when the total has changed since it was shown', function ()
 });
 
 it('approves when the total matches', function () {
-    actingAsApprover();
+    actingAsApprover($this->requisition);
     addItem($this->requisition, 1_000);
 
     $this->postJson(route('api.requisitions.approve', $this->requisition->ulid))->assertJsonValidationErrors(
@@ -268,7 +269,7 @@ it('approves when the total matches', function () {
 });
 
 it('refuses approval of your own requisition', function () {
-    actingAsApprover();
+    actingAsApprover($this->requisition);
     addItem($this->requisition, 1_000);
     $this->requisition->update(['member_id' => Member::query()->where('user_id', auth()->id())->sole()->id]);
 
@@ -280,7 +281,7 @@ it('refuses approval of your own requisition', function () {
     expect(AllocationEntry::query()->where('requisition_id', $this->requisition->id)->count())->toBe(0);
 
     // Someone else can still approve it.
-    actingAsApprover();
+    actingAsApprover($this->requisition);
 
     $this->postJson(route('api.requisitions.approve', $this->requisition->ulid), [
         'expected_total' => 1_000,
@@ -290,7 +291,7 @@ it('refuses approval of your own requisition', function () {
 });
 
 it('does not credit twice when approved twice', function () {
-    actingAsApprover();
+    actingAsApprover($this->requisition);
     addItem($this->requisition, 1_000);
 
     ApproveJob::dispatchSync($this->requisition->ulid, [], auth()->id());

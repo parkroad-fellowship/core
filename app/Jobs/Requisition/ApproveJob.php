@@ -54,6 +54,17 @@ class ApproveJob
                 ]);
             }
 
+            // Checked again on the locked row, as the approver may have been changed since the request
+            // was validated. Only the API sends the expected total.
+            if (
+                array_key_exists('expected_total', $this->data)
+                && $requisition->appointed_approver_id !== $approver->id
+            ) {
+                throw ValidationException::withMessages([
+                    'ulid' => 'Only the appointed approver can approve this requisition.',
+                ]);
+            }
+
             // The API requires it; the admin panel confirms the total in its own dialog.
             if (
                 array_key_exists('expected_total', $this->data)

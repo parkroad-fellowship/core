@@ -91,7 +91,8 @@ it('refuses a future paid-on date', function () {
 it('refuses an approver without cashbook rights naming an account', function () {
     $requisition = Requisition::factory()->create(['total_amount' => 6_000]);
     $client = actingAsTenantUser(['chairperson', 'member']);
-    Member::factory()->create(['user_id' => auth()->id()]);
+    $approver = Member::factory()->create(['user_id' => auth()->id()]);
+    $requisition->update(['appointed_approver_id' => $approver->id]);
 
     $client->postJson(route('api.requisitions.approve', $requisition->ulid), [
         'expected_total' => 6_000,
@@ -120,7 +121,8 @@ it('lists approved requisitions with no payout', function () {
 
 it('sends the paid-out event again when a recalled requisition is re-approved and paid', function () {
     $client = actingAsTenantUser();
-    Member::factory()->create(['user_id' => auth()->id()]);
+    $approver = Member::factory()->create(['user_id' => auth()->id()]);
+    $this->requisition->update(['appointed_approver_id' => $approver->id]);
     $client->postJson($this->url, ['financial_account_ulid' => $this->bank->ulid])->assertOk();
     $client->postJson(route('api.requisitions.recall', $this->requisition->ulid), [
         'approval_notes' => 'Check it',
@@ -169,7 +171,8 @@ it('refuses to approve with an account while an old payout line is still live', 
         'amount' => 1_000,
     ]);
     $client = actingAsTenantUser();
-    Member::factory()->create(['user_id' => auth()->id()]);
+    $approver = Member::factory()->create(['user_id' => auth()->id()]);
+    $requisition->update(['appointed_approver_id' => $approver->id]);
 
     $client->postJson(route('api.requisitions.approve', $requisition->ulid), [
         'expected_total' => 6_000,

@@ -74,6 +74,11 @@ class ApproveRequest extends FormRequest
                 if ($approverMemberId !== null && $requisition->member_id === $approverMemberId) {
                     $validator->errors()->add('ulid', 'You cannot approve your own requisition.');
                 }
+
+                // No appointed approver, or a user with no member record, means nobody may approve.
+                if ($approverMemberId === null || $requisition->appointed_approver_id !== $approverMemberId) {
+                    $validator->errors()->add('ulid', 'Only the appointed approver can approve this requisition.');
+                }
             },
         ];
     }

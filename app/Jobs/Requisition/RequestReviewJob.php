@@ -7,6 +7,8 @@ use App\Events\Requisition\RequisitionReviewRequested;
 use App\Models\Member;
 use App\Models\Requisition;
 use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class RequestReviewJob
 {
@@ -25,14 +27,25 @@ class RequestReviewJob
             ])
             ->firstOrFail();
 
-        $requisition = Requisition::query()->where('ulid', $this->ulid)->firstOrFail();
+        DB::transaction(function () use ($appointedApprover): void {
+            // Locked so an approval cannot land between this check and the write.
+            $requisition = Requisition::query()->where('ulid', $this->ulid)->lockForUpdate()->firstOrFail();
 
-        $requisition->update([
-            'approval_status' => PRFApprovalStatus::UNDER_REVIEW,
-            'review_requested_at' => now(),
-            'appointed_approver_id' => $appointedApprover->id,
-        ]);
+            // Sending an approved requisition back to review would unapprove it without reversing
+            // its credit and cashbook lines. It has to be recalled first.
+            if ($requisition->approval_status === PRFApprovalStatus::APPROVED) {
+                throw ValidationException::withMessages([
+                    'ulid' => 'Recall this approved requisition before requesting another review.',
+                ]);
+            }
 
-        RequisitionReviewRequested::dispatch($requisition, $appointedApprover);
+            $requisition->update([
+                'approval_status' => PRFApprovalStatus::UNDER_REVIEW,
+                'review_requested_at' => now(),
+                'appointed_approver_id' => $appointedApprover->id,
+            ]);
+
+            RequisitionReviewRequested::dispatch($requisition, $appointedApprover);
+        });
     }
 }

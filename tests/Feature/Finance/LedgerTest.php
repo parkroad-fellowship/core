@@ -171,6 +171,7 @@ describe('auto-posting', function () {
         $requisition = Requisition::factory()->create([
             'responsible_desk' => PRFResponsibleDesk::PRAYER_DESK,
             'total_amount' => 6_000,
+            'appointed_approver_id' => $approver->id,
         ]);
 
         ApproveJob::dispatchSync(
