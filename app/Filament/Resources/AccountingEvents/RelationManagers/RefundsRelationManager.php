@@ -60,7 +60,7 @@ class RefundsRelationManager extends RelationManager
                 ->minValue(1)
                 ->prefix('KES')
                 ->helperText(
-                    'Unspent money returned to the fellowship, including any token of appreciation handed over with it.',
+                    'Unspent money returned to the fellowship, including any money received that was handed over with it.',
                 ),
 
             Select::make('financial_account_ulid')

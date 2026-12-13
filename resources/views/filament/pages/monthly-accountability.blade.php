@@ -23,7 +23,7 @@
         <ul class="mt-3 space-y-1.5 text-gray-600 dark:text-gray-300">
             <li><strong>Sent</strong> is what was disbursed to the mission or event through approved requisitions.</li>
             <li><strong>Spent</strong> is what the desk recorded as real expenses (hover it for the breakdown; show the category columns from the table’s column toggle).</li>
-            <li><strong>To refund</strong> = Sent − Spent + Token. <strong>Balance</strong> = To refund − Refunded, and should be <strong>zero</strong>.</li>
+            <li><strong>To refund</strong> = Sent − Spent + Money received. <strong>Balance</strong> = To refund − Refunded, and should be <strong>zero</strong>.</li>
             <li>The <strong>status</strong> is suggested from the numbers until you confirm it. Use <em>Fully accounted</em> or <em>Needs attention</em> to record your verdict for the month.</li>
             <li>Missing expenses or refunds are added on the mission or event itself (<em>Open requisitions &amp; refunds</em>).</li>
         </ul>

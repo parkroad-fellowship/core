@@ -2,7 +2,6 @@
 
 namespace App\Http\Requests\AllocationEntry;
 
-use App\Models\AllocationEntry;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -13,7 +12,7 @@ class AddTokenRequest extends FormRequest
      */
     public function authorize(): bool
     {
-        return $this->user()->can(AllocationEntry::permission('edit'));
+        return $this->user()->can('record money received');
     }
 
     /**

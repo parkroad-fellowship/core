@@ -173,7 +173,7 @@ class LedgerEntryResource extends Resource
         return match (true) {
             str_starts_with($sourceKey, 'payment:') => 'Paystack payment',
             str_starts_with($sourceKey, 'requisition:') => 'Requisition disbursement',
-            str_starts_with($sourceKey, 'allocation_entry:') => 'Token of appreciation',
+            str_starts_with($sourceKey, 'allocation_entry:') => 'Money received',
             str_starts_with($sourceKey, 'refund:') => 'Mission refund',
             str_starts_with($sourceKey, 'transfer:') => 'Account transfer',
             str_starts_with($sourceKey, 'import:') => 'Workbook import',

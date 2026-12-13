@@ -132,7 +132,7 @@ it('builds the monthly accountability workbook like the missions sheet', functio
             'Accounting event',
             'Amount disbursed (Ksh)',
             'Expenses',
-            'Token of appreciation',
+            'Money received',
             'Refund Done',
             'Balance',
             'Remarks',

@@ -212,9 +212,7 @@ class ReceiptIncome extends CreateRecord
                         ->searchable()
                         ->preload()
                         ->native(false)
-                        ->helperText(
-                            'Links the token of appreciation to the mission, so it shows in Monthly Accountability.',
-                        ),
+                        ->helperText('Links the money received to the mission, so it shows in Monthly Accountability.'),
 
                     Textarea::make('description')->label('Description')->rows(2)->columnSpanFull(),
                 ]),

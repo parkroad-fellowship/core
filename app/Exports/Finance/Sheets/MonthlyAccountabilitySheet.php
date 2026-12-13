@@ -67,7 +67,7 @@ class MonthlyAccountabilitySheet implements Export, WithEvents, WithTitle
             3 => 'Accounting event',
             4 => 'Desk',
             5 => 'Amount disbursed (Ksh)',
-            $token => 'Token of appreciation',
+            $token => 'Money received',
             $toRefund => "Surplus/\nDeficit (To be refunded)",
             $refunded => 'Refund Done',
             $balance => 'Balance',

@@ -394,6 +394,7 @@ return [
             'export requisition',
             'request review requisition',
             'approve requisition',
+            'record money received',
             'recall requisition',
 
             'viewAny requisition item',
@@ -819,6 +820,7 @@ return [
             'delete requisition',
             'restore requisition',
             'approve requisition',
+            'record money received',
             'recall requisition',
 
             'viewAny requisition item',
@@ -1099,6 +1101,7 @@ return [
             'delete requisition',
             'restore requisition',
             'approve requisition',
+            'record money received',
             'recall requisition',
 
             'viewAny requisition item',
@@ -2196,6 +2199,7 @@ return [
             'delete requisition',
             'restore requisition',
             'approve requisition',
+            'record money received',
             'recall requisition',
 
             'viewAny requisition item',

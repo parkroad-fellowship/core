@@ -16,7 +16,6 @@ use App\Filament\Resources\AccountingEvents\RelationManagers\RefundsRelationMana
 use App\Filament\Resources\AccountingEvents\RelationManagers\RequisitionsRelationManager;
 use App\Jobs\AllocationEntry\AddTokenJob;
 use App\Models\AccountingEvent;
-use App\Models\AllocationEntry;
 use App\Models\FinancialAccount;
 use App\Models\Mission;
 use App\Models\PRFEvent;
@@ -243,13 +242,13 @@ class AccountingEventResource extends Resource
     }
 
     /**
-     * Records a token of appreciation given at this event. When it was handed straight to
+     * Records money received at this event. When it was handed straight to
      * the treasurer, it is also receipted into the picked account via AddTokenJob.
      */
     public static function addTokenAction(): Action
     {
         return Action::make('add_token')
-            ->label('Add token of appreciation')
+            ->label('Add money received')
             ->icon('heroicon-o-gift')
             ->color('success')
             ->modalDescription(
@@ -264,7 +263,7 @@ class AccountingEventResource extends Resource
                     ->prefix('KES'),
 
                 PersonalInfoSchema::memberSearchSelect('member_ulid', 'Collected by')
-                    ->helperText('The missioner who received the token from the school or host.')
+                    ->helperText('The missioner who received the money from the school or host.')
                     ->required(),
 
                 Textarea::make('narration')->label('Narration')->required()->rows(2)->columnSpanFull(),
@@ -309,8 +308,8 @@ class AccountingEventResource extends Resource
                         : null,
                 ]);
             })
-            ->successNotificationTitle('Token of appreciation recorded')
-            ->visible(fn(): bool => userCan(AllocationEntry::permission('create')));
+            ->successNotificationTitle('Money received recorded')
+            ->visible(fn(): bool => userCan('record money received'));
     }
 
     public static function getRelations(): array

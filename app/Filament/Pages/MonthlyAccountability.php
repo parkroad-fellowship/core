@@ -38,7 +38,7 @@ use UnitEnum;
 
 /**
  * The treasurer's monthly check that every shilling sent to a mission or event is accounted for:
- * sent − spent + token − refunded should be zero. Mirrors the "Monthly Missions Financials" sheet,
+ * sent − spent + money received − refunded should be zero. Mirrors the "Monthly Missions Financials" sheet,
  * for every desk.
  */
 class MonthlyAccountability extends Page implements HasTable
@@ -67,7 +67,7 @@ class MonthlyAccountability extends Page implements HasTable
 
     public function getSubheading(): ?string
     {
-        return 'For every mission and event: money sent, real spending, tokens received and refunds. A balance of zero means it is fully accounted for.';
+        return 'For every mission and event: money sent, real spending, money received and refunds. A balance of zero means it is fully accounted for.';
     }
 
     public function table(Table $table): Table
@@ -120,15 +120,15 @@ class MonthlyAccountability extends Page implements HasTable
                     ->toggleable(isToggledHiddenByDefault: true),
 
                 TextColumn::make('tokens')
-                    ->label('Token')
-                    ->tooltip('Tokens of appreciation from the school or host')
+                    ->label('Money received')
+                    ->tooltip('Money received from the school or host')
                     ->state(fn(AccountingEvent $record): int => $this->rowFor($record)->tokens)
                     ->money('KES', divideBy: 1)
                     ->alignEnd(),
 
                 TextColumn::make('to_refund')
                     ->label('To refund')
-                    ->tooltip('Sent − spent + token')
+                    ->tooltip('Sent − spent + money received')
                     ->state(fn(AccountingEvent $record): int => $this->rowFor($record)->toRefund())
                     ->money('KES', divideBy: 1)
                     ->alignEnd(),

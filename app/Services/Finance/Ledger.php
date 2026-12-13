@@ -180,7 +180,7 @@ class Ledger
     }
 
     /**
-     * A token of appreciation handed straight to the treasurer: income, linked to its event.
+     * Money received and handed straight to the treasurer: income, linked to its event.
      */
     public function postToken(AllocationEntry $token, FinancialAccount $account, ?int $recordedBy = null): LedgerEntry
     {
@@ -193,7 +193,7 @@ class Ledger
             'amount' => (int) $token->amount,
             'transacted_on' => Carbon::parse($token->created_at ?? now()),
             'counterparty' => $token->accountingEvent?->name,
-            'description' => $token->narration ?: 'Token of appreciation',
+            'description' => $token->narration ?: 'Money received',
             'accounting_event_id' => $token->accounting_event_id,
             'allocation_entry_id' => $token->id,
             'source_key' => "allocation_entry:{$token->id}:token",
@@ -242,7 +242,7 @@ class Ledger
                     ...$shared,
                     'ledger_category_id' => $appreciation->id,
                     'amount' => $tokenPortion,
-                    'description' => 'Token of appreciation (handed over with refund)',
+                    'description' => 'Money received (handed over with refund)',
                     'source_key' => "refund:{$refund->id}:token",
                 ]);
             }

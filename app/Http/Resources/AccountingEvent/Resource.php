@@ -72,7 +72,7 @@ class Resource extends JsonResource
                 'amount' => $amount,
             ])->values(),
             'transaction_costs' => $row->transactionCosts,
-            'tokens_of_appreciation' => $row->tokens,
+            'money_received' => $row->tokens,
             'to_refund' => $row->toRefund(),
             'refunded' => $row->refunded,
             'balance' => $row->balance(),
