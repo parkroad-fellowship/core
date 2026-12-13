@@ -127,7 +127,7 @@ class Ledger
      * Money sent out for an approved requisition, plus the transfer charge, booked against the
      * requisition desk's expense line and linked to its accounting event.
      *
-     * A line deleted earlier (by mistake, or by a recall) comes back only if the account, amount
+     * A line the treasurer deleted earlier comes back only if the account, amount
      * and date are the ones given now; otherwise it is discarded and posted afresh. It is a new
      * payout unless one was already booked, and then deleted, during the current approval.
      *
@@ -218,7 +218,8 @@ class Ledger
             return $this->post($attributes);
         }
 
-        $deleted->restore();
+        // Quietly: the caller has checked the requisition and posts the charge itself.
+        $deleted->restoreQuietly();
         $deleted->update(Arr::whereNotNull($attributes));
 
         return $deleted;

@@ -35,11 +35,11 @@ class PayoutNotices
 
             Notification::send($recipients, new RequisitionApprovedNotification($requisition, $fileName));
 
-            // Recalled, or paid out already: "you will be told when it is paid" would be wrong.
+            // Recalled, or paid out already (in the cashbook or before it): "you will be told when it is paid" would be wrong.
             if (
                 $requisition->approval_status !== PRFApprovalStatus::APPROVED
                 || $requisition->paid_out_notified_at !== null
-                || $requisition->ledgerEntries()->exists()
+                || $requisition->isPaidOut()
             ) {
                 return;
             }

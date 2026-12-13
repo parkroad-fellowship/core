@@ -3,9 +3,11 @@
 namespace App\Http\Requests\AllocationEntry;
 
 use App\Enums\PRFEntryType;
+use App\Models\LedgerEntry;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class AddTokenRequest extends FormRequest
 {
@@ -33,6 +35,24 @@ class AddTokenRequest extends FormRequest
             'received_on' => ['sometimes', 'nullable', 'date', 'before_or_equal:today'],
             'narration' => ['required', 'string'],
             'financial_account_ulid' => ['sometimes', 'nullable', 'string', 'exists:financial_accounts,ulid'],
+        ];
+    }
+
+    /**
+     * @return array<int, callable>
+     */
+    public function after(): array
+    {
+        return [
+            function (Validator $validator): void {
+                // Naming an account posts to the cashbook.
+                if ($this->filled('financial_account_ulid') && !$this->user()->can(LedgerEntry::permission('create'))) {
+                    $validator->errors()->add(
+                        'financial_account_ulid',
+                        'Only someone who keeps the cashbook can say which account received it.',
+                    );
+                }
+            },
         ];
     }
 }

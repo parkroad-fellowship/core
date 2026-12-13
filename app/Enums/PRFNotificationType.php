@@ -33,6 +33,7 @@ enum PRFNotificationType: string
     case REQUISITION_PAID_OUT = 'requisition_paid_out';
     case ACCOUNTING_EVENT_FINANCIALS_READY = 'accounting_event_financials_ready';
     case FINANCIAL_REPORT_READY = 'financial_report_ready';
+    case FINANCIAL_REPORT_FAILED = 'financial_report_failed';
     case LEDGER_ENTRY_RECEIPTED = 'ledger_entry_receipted';
     case LEDGER_IMPORT_COMPLETED = 'ledger_import_completed';
     case MEMBER_CREDENTIALS_ISSUED = 'member_credentials_issued';

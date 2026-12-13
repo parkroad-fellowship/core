@@ -2,14 +2,25 @@
 
 use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFFinancialAccountType;
+use App\Enums\PRFProcessingStatus;
 use App\Events\Requisition\RequisitionApproved;
 use App\Events\Requisition\RequisitionPaidOut;
 use App\Events\Requisition\RequisitionRecalled;
+use App\Filament\Resources\Requisitions\Pages\ListRequisitions;
+use App\Filament\Widgets\RequisitionsAwaitingDisbursementWidget;
 use App\Models\LedgerEntry;
+use App\Models\LedgerImport;
 use App\Models\Member;
 use App\Models\Requisition;
 use App\Services\Finance\ChartOfAccounts;
+use App\Services\Finance\WorkbookImporter;
+use Filament\Actions\Testing\TestAction;
+use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Event;
+use Livewire\Livewire;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Spatie\Activitylog\Models\Activity;
 
 function approvedRequisition(int $total = 6_000): Requisition
 {
@@ -18,6 +29,35 @@ function approvedRequisition(int $total = 6_000): Requisition
         'approved_at' => now(),
         'total_amount' => $total,
     ]);
+}
+
+/**
+ * Imports a one-line cashbook dated today.
+ */
+function importTodaysHistory(): array
+{
+    $book = new Spreadsheet();
+    $sheet = $book->getActiveSheet()->setTitle('Paybill ' . today()->year);
+    $sheet->fromArray(
+        ['Date', 'Paid to', 'Description', 'Reference', 'Receipts', 'Payments', null, null, 'Desk/Category'],
+        null,
+        'A2',
+    );
+    $sheet->fromArray(
+        [today()->format('d/m/Y'), 'Jane Giver', 'Gift', null, 100, null, null, null, 'Member Contribution'],
+        null,
+        'A4',
+    );
+
+    $path = tempnam(sys_get_temp_dir(), 'history') . '.xlsx';
+    new Xlsx($book)->save($path);
+
+    return app(WorkbookImporter::class)->import(LedgerImport::create([
+        'file_path' => $path,
+        'original_name' => 'cashbook.xlsx',
+        'year' => today()->year,
+        'status' => PRFProcessingStatus::PROCESSING,
+    ]));
 }
 
 beforeEach(function () {
@@ -66,19 +106,23 @@ it('uses the account entered when an old deleted line was on another account', f
     Event::assertDispatchedTimes(RequisitionPaidOut::class, 1);
 });
 
-it('removes the payout from the cashbook when the requisition is recalled', function () {
+it('refuses to recall once paid, even with cashbook rights, and leaves the lines', function () {
     $client = actingAsTenantUser();
     Member::factory()->create(['user_id' => auth()->id()]);
     $client->postJson($this->url, ['financial_account_ulid' => $this->bank->ulid, 'charge' => 78])->assertOk();
 
     $client->postJson(route('api.requisitions.recall', $this->requisition->ulid), [
         'approval_notes' => 'Wrong amount',
-    ])->assertOk();
+    ])->assertUnprocessable()->assertJsonPath('code', 'paid_out');
 
-    expect(LedgerEntry::query()->where('requisition_id', $this->requisition->id)->count())
-        ->toBe(0)
+    expect($this->requisition->fresh()->approval_status)
+        ->toBe(PRFApprovalStatus::APPROVED)
+        ->and($this->requisition->fresh()->canBeRecalled())
+        ->toBeFalse()
+        ->and(LedgerEntry::query()->where('requisition_id', $this->requisition->id)->count())
+        ->toBe(2)
         ->and($this->bank->fresh()->balance)
-        ->toBe(0);
+        ->toBe(-6_078);
 });
 
 it('refuses a future paid-on date', function () {
@@ -119,25 +163,21 @@ it('lists approved requisitions with no payout', function () {
         ->assertJsonPath('meta.awaiting_payout_count', 1);
 });
 
-it('sends the paid-out event again when a recalled requisition is re-approved and paid', function () {
+it('can be recalled after the treasurer removes a mistaken payout line', function () {
     $client = actingAsTenantUser();
-    $approver = Member::factory()->create(['user_id' => auth()->id()]);
-    $this->requisition->update(['appointed_approver_id' => $approver->id]);
+    Member::factory()->create(['user_id' => auth()->id()]);
     $client->postJson($this->url, ['financial_account_ulid' => $this->bank->ulid])->assertOk();
+    $line = LedgerEntry::query()->where('requisition_id', $this->requisition->id)->sole();
+
+    $client->deleteJson(route('api.ledger-entries.destroy', $line->ulid))->assertNoContent();
     $client->postJson(route('api.requisitions.recall', $this->requisition->ulid), [
-        'approval_notes' => 'Check it',
-    ])->assertOk();
-    $this->travel(1)->minutes();
-    $client->postJson(route('api.requisitions.approve', $this->requisition->ulid), [
-        'expected_total' => 6_000,
+        'approval_notes' => 'Changed my mind',
     ])->assertOk();
 
-    $client->postJson($this->url, ['financial_account_ulid' => $this->bank->ulid])->assertOk();
-
-    Event::assertDispatchedTimes(RequisitionPaidOut::class, 2);
+    expect($this->requisition->fresh()->approval_status)->toBe(PRFApprovalStatus::RECALLED);
 });
 
-it('refuses to recall a paid-out requisition without cashbook rights', function () {
+it('refuses to recall a paid-out requisition', function () {
     LedgerEntry::factory()->create(['requisition_id' => $this->requisition->id]);
     $client = actingAsTenantUser(['chairperson', 'member']);
     Member::factory()->create(['user_id' => auth()->id()]);
@@ -152,7 +192,7 @@ it('refuses to recall a paid-out requisition without cashbook rights', function 
         ->toBe(1);
 });
 
-it('recalls an unpaid requisition without cashbook rights', function () {
+it('recalls an unpaid requisition', function () {
     $client = actingAsTenantUser(['chairperson', 'member']);
     Member::factory()->create(['user_id' => auth()->id()]);
 
@@ -180,4 +220,89 @@ it('refuses to approve with an account while an old payout line is still live', 
     ])->assertUnprocessable()->assertJsonPath('code', 'already_paid_out');
 
     expect($requisition->fresh()->approval_status)->toBe(PRFApprovalStatus::PENDING);
+});
+
+it('requisitions covered by an import are not awaiting payout', function () {
+    $later = approvedRequisition();
+    $later->update(['approved_at' => now()->addDay()]);
+    $client = actingAsTenantUser();
+
+    importTodaysHistory();
+
+    expect($this->requisition->fresh()->paid_outside_ledger_at)
+        ->not
+        ->toBeNull()
+        ->and($later->fresh()->paid_outside_ledger_at)
+        ->toBeNull();
+
+    $client
+        ->getJson(route('api.requisitions.index', ['filter' => ['awaiting_payout' => 1]]))
+        ->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.ulid', $later->ulid)
+        ->assertJsonPath('meta.awaiting_payout_count', 1);
+});
+
+it('one can be marked as paid before the cashbook without posting a line', function () {
+    Filament::setCurrentPanel('admin');
+    actingAsTenantUser();
+
+    Livewire::test(RequisitionsAwaitingDisbursementWidget::class)
+        ->callAction(TestAction::make('paid_before_cashbook')->table($this->requisition))
+        ->assertCanNotSeeTableRecords([$this->requisition]);
+
+    expect($this->requisition->fresh()->paid_outside_ledger_at)
+        ->not
+        ->toBeNull()
+        ->and(LedgerEntry::query()->count())
+        ->toBe(0);
+});
+
+it('refuses to recall a requisition marked as paid', function () {
+    $this->requisition->update(['paid_outside_ledger_at' => now()]);
+    $client = actingAsTenantUser();
+    Member::factory()->create(['user_id' => auth()->id()]);
+
+    $client->postJson(route('api.requisitions.recall', $this->requisition->ulid), [
+        'approval_notes' => 'Wrong',
+    ])->assertUnprocessable()->assertJsonPath('code', 'paid_out');
+
+    expect($this->requisition->fresh())
+        ->approval_status->toBe(PRFApprovalStatus::APPROVED)
+        ->paid_outside_ledger_at->not->toBeNull();
+});
+
+it('refuses to record a payout on a requisition marked as paid', function () {
+    $this->requisition->update(['paid_outside_ledger_at' => now()]);
+
+    actingAsTenantUser()->postJson($this->url, [
+        'financial_account_ulid' => $this->bank->ulid,
+    ])->assertUnprocessable()->assertJsonPath('code', 'paid_outside_ledger');
+
+    expect(LedgerEntry::query()->count())->toBe(0);
+});
+
+it('can be unmarked, paid, and is not marked again by an import', function () {
+    Filament::setCurrentPanel('admin');
+    $this->requisition->update(['paid_outside_ledger_at' => now()]);
+    $client = actingAsTenantUser();
+
+    Livewire::test(ListRequisitions::class)->callAction(TestAction::make('not_paid_yet')->table($this->requisition));
+
+    $summary = importTodaysHistory();
+
+    expect($summary['marked_paid'])->toBe([])->and($this->requisition->fresh()->paid_outside_ledger_at)->toBeNull();
+
+    $client->postJson($this->url, ['financial_account_ulid' => $this->bank->ulid])->assertOk();
+});
+
+it('lists and logs what an import marked as paid', function () {
+    actingAsTenantUser();
+
+    $summary = importTodaysHistory();
+
+    expect($summary['marked_paid'])
+        ->toBe([$this->requisition->ulid])
+        ->and(Activity::query()->where('description', 'Marked as paid before the cashbook by an import')->count())
+        ->toBe(1);
 });

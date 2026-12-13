@@ -13,12 +13,12 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Utilities\Get;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 /**
@@ -60,7 +60,10 @@ class ImportWorkbook extends Page
 
     public function getSubheading(): ?string
     {
-        return 'Bring the treasurer’s cashbook workbook into the app. Nothing is posted until you review the preview and start the import.';
+        return (
+            'Bring the treasurer’s cashbook workbook into the app. Nothing is posted until you review the preview and start the import. '
+            . 'Start the import within 24 hours or the upload is removed.'
+        );
     }
 
     /**
@@ -102,14 +105,14 @@ class ImportWorkbook extends Page
             ->schema([
                 FileUpload::make('file')
                     ->label('Workbook (.xlsx)')
-                    ->disk(LedgerImport::DISK)
-                    ->directory('finance-imports')
+                    ->disk(LedgerImport::diskName())
+                    ->directory(LedgerImport::directory())
                     ->visibility('private')
                     ->storeFileNamesIn('original_name')
                     ->acceptedFileTypes(['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])
                     ->maxSize(20480)
                     ->helperText(
-                        'Up to 20 MB. The file is deleted from the server once the import finishes or is cancelled.',
+                        'Up to 20 MB. Start the import within 24 hours or the upload is removed. The file is also deleted once the import finishes or is cancelled.',
                     )
                     ->required(),
                 TextInput::make('year')
@@ -169,10 +172,28 @@ class ImportWorkbook extends Page
                         . ' rows still have unmapped labels and will be left out. You can map them and import the same workbook again later; rows already posted are never duplicated.';
                 }
 
+                $unaccounted = count($preview['unaccounted_lines'] ?? []);
+
+                if ($unaccounted > 0) {
+                    $text .=
+                        ' '
+                        . number_format($unaccounted)
+                        . ' lines from earlier imports match no row in this workbook. They stay on the books, alongside anything posted now, unless you choose to void them below.';
+                }
+
                 return $text;
             })
+            ->schema([
+                Toggle::make('void_unaccounted')
+                    ->label('Void the lines that match no row')
+                    ->helperText(
+                        'Check the list in the preview first. Voided lines keep their receipt numbers; a receipt already sent is not recalled.',
+                    )
+                    ->default(false)
+                    ->visible(fn(): bool => ($this->getPreviewData()['unaccounted_lines'] ?? []) !== []),
+            ])
             ->modalSubmitActionLabel('Import now')
-            ->action(function (): void {
+            ->action(function (array $data): void {
                 $import = $this->getImport();
 
                 if (!$import instanceof LedgerImport) {
@@ -180,7 +201,11 @@ class ImportWorkbook extends Page
                 }
 
                 // Queued: the job only runs imports in this state, and prune leaves them alone.
-                $import->update(['status' => PRFProcessingStatus::PROCESSING, 'error' => null]);
+                $import->update([
+                    'status' => PRFProcessingStatus::PROCESSING,
+                    'error' => null,
+                    'void_unaccounted' => (bool) ($data['void_unaccounted'] ?? false),
+                ]);
                 ImportWorkbookJob::dispatch($import);
 
                 $this->importULID = null;
@@ -209,7 +234,7 @@ class ImportWorkbook extends Page
                 $import = $this->getImport();
 
                 if ($import instanceof LedgerImport) {
-                    Storage::disk(LedgerImport::DISK)->delete((string) $import->file_path);
+                    $import->deleteUpload();
                     $import->update([
                         'status' => PRFProcessingStatus::FAILED,
                         'error' => 'Discarded before importing.',
@@ -243,7 +268,9 @@ class ImportWorkbook extends Page
                     ->searchable()
                     ->native(false)
                     ->required()
-                    ->helperText('A receipt on an expense desk is booked as that desk’s refund automatically.'),
+                    ->helperText(
+                        'A receipt on an expense desk is booked as that desk’s refund automatically. Choose Inter-account transfer for money moved between our own accounts.',
+                    ),
             ])
             ->modalSubmitActionLabel('Save mapping')
             ->action(function (array $data, array $arguments): void {
@@ -379,9 +406,9 @@ class ImportWorkbook extends Page
                 function () use ($import): array {
                     $importer = app(WorkbookImporter::class);
 
-                    return $importer
-                        ->preview($importer->resolvePath($import), $import->year, $import->mapping ?? [])
-                        ->toArray();
+                    return $importer->withWorkbook($import, fn(string $path): array => $importer
+                        ->preview($path, $import->year, $import->mapping ?? [])
+                        ->toArray());
                 },
             );
 
@@ -419,7 +446,7 @@ class ImportWorkbook extends Page
 
         $categories = LedgerCategory::query()
             ->where('is_active', true)
-            ->whereNotIn('kind', [PRFLedgerCategoryKind::TRANSFER, PRFLedgerCategoryKind::OPENING_BALANCE])
+            ->where('kind', '!=', PRFLedgerCategoryKind::OPENING_BALANCE)
             ->orderBy('sort')
             ->orderBy('name')
             ->get();

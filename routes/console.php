@@ -39,8 +39,9 @@ Schedule::command(PollPaymentStatusCommand::class)->everyFiveMinutes()->withoutO
 // Treasurer: last month's accountability workbook and impact summary, on the 1st at 06:00.
 Schedule::command(SendMonthlyReportsCommand::class)->monthlyOn(1, '06:00')->withoutOverlapping()->onOneServer();
 
-// Treasurer: delete abandoned workbook uploads and fail their stale pending imports, daily.
-Schedule::command(PruneImportsCommand::class)->daily()->withoutOverlapping()->onOneServer();
+// Treasurer: fail unstarted and stuck workbook imports and delete their uploads. Hourly, so the
+// 24 hour and 6 hour limits mean what they say.
+Schedule::command(PruneImportsCommand::class)->hourly()->withoutOverlapping()->onOneServer();
 
 // Idempotency keys are kept for 7 days.
 Schedule::command(\App\Console\Commands\Idempotency\PruneKeysCommand::class)

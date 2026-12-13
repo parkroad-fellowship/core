@@ -47,6 +47,8 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
     'charge_suggestion_discarded_at',
     'paid_out_notified_at',
     'approval_notified_at',
+    'paid_outside_ledger_at',
+    'payout_confirmed_due_at',
 ])]
 class Requisition extends Model implements HasQueryBuilderCapabilities
 {
@@ -71,6 +73,8 @@ class Requisition extends Model implements HasQueryBuilderCapabilities
             'charge_suggestion_discarded_at' => 'datetime',
             'paid_out_notified_at' => 'datetime',
             'approval_notified_at' => 'datetime',
+            'paid_outside_ledger_at' => 'datetime',
+            'payout_confirmed_due_at' => 'datetime',
         ];
     }
 
@@ -266,7 +270,8 @@ class Requisition extends Model implements HasQueryBuilderCapabilities
 
     /**
      * Approved with money still to be paid out: no live cashbook line yet. Requisitions approved
-     * before the cashbook existed were paid out in the imported history, so they are left out.
+     * before the cashbook existed, or marked as paid before it (by an import or by hand), were paid
+     * out in the imported history, so they are left out.
      *
      * @param  Builder<Requisition>  $query
      */
@@ -276,6 +281,7 @@ class Requisition extends Model implements HasQueryBuilderCapabilities
         $query
             ->where('approval_status', PRFApprovalStatus::APPROVED)
             ->where('total_amount', '>', 0)
+            ->whereNull('paid_outside_ledger_at')
             ->where('approved_at', '>=', FinancialAccount::withTrashed()->min('created_at') ?? now())
             ->whereNotExists(
                 fn(QueryBuilder $entries) => $entries
@@ -337,8 +343,16 @@ class Requisition extends Model implements HasQueryBuilderCapabilities
 
     public function canBeRecalled(): bool
     {
-        // A requisition can be recalled if it is approved
-        return in_array($this->approval_status, [PRFApprovalStatus::APPROVED]);
+        // Approved, and the money has not gone out yet.
+        return $this->approval_status === PRFApprovalStatus::APPROVED && !$this->isPaidOut();
+    }
+
+    /**
+     * A live cashbook line, or the mark for a payout made before the cashbook.
+     */
+    public function isPaidOut(): bool
+    {
+        return $this->paid_outside_ledger_at !== null || $this->ledgerEntries()->exists();
     }
 
     /**

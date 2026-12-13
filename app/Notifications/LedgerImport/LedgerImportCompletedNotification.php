@@ -29,11 +29,28 @@ class LedgerImportCompletedNotification extends BaseNotification
             $skipped = $summary['skipped'] ?? 0;
             $unmapped = $summary['unmapped'] ?? 0;
             $paired = $summary['transfers_paired'] ?? 0;
+            $replaced = $summary['replaced'] ?? 0;
+            $unaccounted = count($summary['unaccounted'] ?? []);
+            $voided = $summary['voided'] ?? 0;
+
+            $markedPaid = $summary['marked_paid'] ?? [];
+
+            if ($markedPaid !== []) {
+                $mail->line(
+                    'Requisitions marked as paid before the cashbook: '
+                    . count($markedPaid)
+                    . ' ('
+                    . implode(', ', $markedPaid)
+                    . ').',
+                );
+            }
 
             $mail
                 ->line(
                     "Your {$import->year} workbook import finished: {$posted} lines posted, {$skipped} skipped as duplicates, {$unmapped} left unmapped.",
                 )
+                ->line("Corrected rows that replaced earlier lines: {$replaced}.")
+                ->line("Earlier lines no row accounts for: {$unaccounted}, of which {$voided} were voided.")
                 ->line("Transfers paired: {$paired}. Unpaired transfers were booked as single transfer lines.")
                 ->line('Open Treasurer → Cashbook to review the imported lines.');
         } else {
@@ -68,10 +85,11 @@ class LedgerImportCompletedNotification extends BaseNotification
         $count = fn(string $key): int => is_numeric($summary[$key] ?? null) ? (int) $summary[$key] : 0;
 
         return sprintf(
-            '%d lines posted, %d skipped as duplicates, %d left unmapped.',
+            '%d lines posted, %d skipped as duplicates, %d left unmapped, %d requisitions marked as paid before the cashbook.',
             $count('posted'),
             $count('skipped'),
             $count('unmapped'),
+            count($summary['marked_paid'] ?? []),
         );
     }
 

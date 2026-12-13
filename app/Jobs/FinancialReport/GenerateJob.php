@@ -16,6 +16,7 @@ use App\Helpers\Utils;
 use App\Models\FinancialReport;
 use App\Models\Member;
 use App\Models\ReportSummary;
+use App\Notifications\FinancialReport\FinancialReportFailedNotification;
 use App\Notifications\FinancialReport\FinancialReportReadyNotification;
 use App\Services\AI\ReportSummarizer;
 use App\Services\Finance\ImpactSummaryService;
@@ -43,9 +44,17 @@ class GenerateJob implements ShouldQueue, ShouldBeUnique
 {
     use Queueable;
 
+    /**
+     * Summaries up to this one belong to an earlier run. Set when the job is queued, so a
+     * regeneration writes a fresh narrative while a retry reuses the one it already paid for.
+     */
+    public int $narrativeAfter = 0;
+
     public function __construct(
         public FinancialReport $report,
-    ) {}
+    ) {
+        $this->narrativeAfter = (int) $report->reportSummaries()->max('id');
+    }
 
     public function uniqueId(): string
     {
@@ -126,6 +135,7 @@ class GenerateJob implements ShouldQueue, ShouldBeUnique
         $written = ReportSummary::query()
             ->where($attributes)
             ->where('status', PRFProcessingStatus::COMPLETED)
+            ->where('id', '>', $this->narrativeAfter)
             ->latest('id')
             ->first();
 
@@ -162,5 +172,7 @@ class GenerateJob implements ShouldQueue, ShouldBeUnique
         $this->report->update(['status' => PRFProcessingStatus::FAILED, 'error' => $exception->getMessage()]);
 
         Log::error('Financial report failed', ['report' => $this->report->ulid, 'error' => $exception->getMessage()]);
+
+        $this->report->requestedBy?->notify(new FinancialReportFailedNotification($this->report));
     }
 }

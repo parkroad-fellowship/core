@@ -5,6 +5,7 @@ namespace App\Http\Requests\AccountingEvent;
 use App\Enums\PRFAccountEventStatus;
 use App\Enums\PRFReconciliationStatus;
 use App\Models\AccountingEvent;
+use App\Models\LedgerEntry;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -16,6 +17,14 @@ class UpdateRequest extends FormRequest
      */
     public function authorize(): bool
     {
+        // The accountability verdict belongs to whoever keeps the cashbook, not to the desk being checked.
+        if (
+            $this->hasAny(['reconciliation_status', 'reconciliation_remarks'])
+            && !$this->user()->can(LedgerEntry::permission('create'))
+        ) {
+            return false;
+        }
+
         return $this->user()->can(AccountingEvent::permission('edit'));
     }
 

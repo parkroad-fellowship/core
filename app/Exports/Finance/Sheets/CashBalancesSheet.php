@@ -63,12 +63,13 @@ class CashBalancesSheet implements Export, WithEvents, WithTitle
                 null,
                 "A{$row}",
             );
+            $this->text($sheet, "A{$row}", strtoupper($balance['account']->name));
         }
 
         $total = $row + 1;
         $sheet->setCellValue("A{$total}", 'TOTAL');
         foreach (['B', 'C', 'D', 'E'] as $column) {
-            $sheet->setCellValue("{$column}{$total}", "=SUM({$column}3:{$column}{$row})");
+            $sheet->setCellValue("{$column}{$total}", $this->sum($column, 3, $row));
         }
 
         $this->money($sheet, "B3:E{$total}");

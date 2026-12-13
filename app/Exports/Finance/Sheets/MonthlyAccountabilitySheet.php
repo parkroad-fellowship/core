@@ -83,7 +83,7 @@ class MonthlyAccountabilitySheet implements Export, WithEvents, WithTitle
         $sheet->setCellValue($col($firstExpense) . '1', 'Expenses');
         $sheet->mergeCells($col($firstExpense) . '1:' . $col($lastExpense) . '1');
         foreach ($this->categories->values() as $offset => $category) {
-            $sheet->setCellValue($col($firstExpense + $offset) . '2', $category->name);
+            $this->text($sheet, $col($firstExpense + $offset) . '2', $category->name);
         }
         $sheet->setCellValue($col($lastExpense) . '2', 'Transaction costs');
 
@@ -107,6 +107,7 @@ class MonthlyAccountabilitySheet implements Export, WithEvents, WithTitle
             $values[] = $line->transactionCosts;
             $values[] = $line->tokens;
             $sheet->fromArray([$values], null, "A{$row}");
+            $this->text($sheet, "C{$row}", $line->event->name);
 
             $expenseRange = $col($firstExpense) . $row . ':' . $col($lastExpense) . $row;
             $sheet->setCellValue($col($toRefund) . $row, "=E{$row}-SUM({$expenseRange})+" . $col($token) . $row);
@@ -116,14 +117,14 @@ class MonthlyAccountabilitySheet implements Export, WithEvents, WithTitle
                 $col($balance) . $row,
                 '=' . $col($toRefund) . $row . '-' . $col($refunded) . $row . '-' . $col($refundCharges) . $row,
             );
-            $sheet->setCellValue($col($remarks) . $row, $line->remarks());
+            $this->text($sheet, $col($remarks) . $row, $line->remarks());
             $sheet->setCellValue($col($status) . $row, $line->status()->getLabel());
         }
 
         $total = $row + 1;
         $sheet->setCellValue("C{$total}", 'TOTAL');
         for ($index = 5; $index <= $balance; $index++) {
-            $sheet->setCellValue($col($index) . $total, '=SUM(' . $col($index) . '3:' . $col($index) . "{$row})");
+            $sheet->setCellValue($col($index) . $total, $this->sum($col($index), 3, $row));
         }
 
         $sheet->getStyle("B3:B{$total}")->getNumberFormat()->setFormatCode('dd/mm/yyyy');

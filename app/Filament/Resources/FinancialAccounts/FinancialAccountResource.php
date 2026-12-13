@@ -4,16 +4,16 @@ namespace App\Filament\Resources\FinancialAccounts;
 
 use App\Enums\PRFFinancialAccountType;
 use App\Enums\PRFLedgerFlow;
+use App\Exceptions\AccountHasLines;
 use App\Filament\Forms\Schemas\ContentSchema;
 use App\Filament\Resources\FinancialAccounts\Pages\CreateFinancialAccount;
 use App\Filament\Resources\FinancialAccounts\Pages\EditFinancialAccount;
 use App\Filament\Resources\FinancialAccounts\Pages\ListFinancialAccounts;
 use App\Filament\Resources\FinancialAccounts\Pages\ViewFinancialAccount;
 use App\Filament\Resources\FinancialAccounts\RelationManagers\LedgerEntriesRelationManager;
-use App\Jobs\LedgerEntry\CreateJob as CreateLedgerEntryJob;
+use App\Jobs\FinancialAccount\SetOpeningBalanceJob;
 use App\Models\FinancialAccount;
 use App\Models\LedgerEntry;
-use App\Services\Finance\ChartOfAccounts;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
@@ -40,8 +40,10 @@ use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rules\Unique;
 use Throwable;
 
 class FinancialAccountResource extends Resource
@@ -79,7 +81,10 @@ class FinancialAccountResource extends Resource
                                 placeholder: 'e.g., Paybill, M-Pesa, Bank',
                                 helperText: 'A unique name for this account within your fellowship',
                             )
-                                ->unique(ignoreRecord: true)
+                                ->unique(ignoreRecord: true, modifyRuleUsing: fn(Unique $rule) => $rule->where(
+                                    'tenant_id',
+                                    tenant('id'),
+                                ))
                                 ->prefixIcon('heroicon-o-wallet'),
 
                             Select::make('type')
@@ -114,6 +119,37 @@ class FinancialAccountResource extends Resource
                 ->collapsible()
                 ->persistCollapsed(),
         ]);
+    }
+
+    public static function refuseIfItHasLines(Action $action, FinancialAccount $account): void
+    {
+        if (!$account->hasLines()) {
+            return;
+        }
+
+        Notification::make()->danger()->title('Account not deleted')->body(new AccountHasLines()->getMessage())->send();
+
+        $action->halt();
+    }
+
+    /**
+     * Deletes the selected accounts that have no cashbook lines, and says how many were left alone.
+     *
+     * @param  Collection<int, FinancialAccount>  $records
+     */
+    public static function deleteEmpty(Collection $records): void
+    {
+        [$used, $empty] = $records
+            ->reject(fn(FinancialAccount $account): bool => $account->trashed())
+            ->partition(fn(FinancialAccount $account): bool => $account->hasLines());
+
+        $empty->each(fn(FinancialAccount $account) => $account->delete());
+
+        Notification::make()
+            ->status($used->isEmpty() ? 'success' : 'warning')
+            ->title("Deleted {$empty->count()}, skipped {$used->count()}")
+            ->body($used->isEmpty() ? null : new AccountHasLines()->getMessage())
+            ->send();
     }
 
     public static function table(Table $table): Table
@@ -201,7 +237,14 @@ class FinancialAccountResource extends Resource
 
                 static::setOpeningBalanceAction(),
 
-                DeleteAction::make()->visible(fn() => userCan(FinancialAccount::permission('delete'))),
+                DeleteAction::make()
+                    ->visible(fn() => userCan(FinancialAccount::permission('delete')))
+                    ->before(
+                        fn(DeleteAction $action, FinancialAccount $record) => static::refuseIfItHasLines(
+                            $action,
+                            $record,
+                        ),
+                    ),
                 RestoreAction::make()->visible(fn() => userCan(FinancialAccount::permission('restore'))),
                 ForceDeleteAction::make()->visible(
                     fn(FinancialAccount $record) => (
@@ -212,7 +255,10 @@ class FinancialAccountResource extends Resource
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make()->visible(fn() => userCan(FinancialAccount::permission('delete'))),
+                    DeleteBulkAction::make()
+                        ->visible(fn() => userCan(FinancialAccount::permission('delete')))
+                        ->action(fn(Collection $records) => static::deleteEmpty($records))
+                        ->deselectRecordsAfterCompletion(),
                     RestoreBulkAction::make()->visible(fn() => userCan(FinancialAccount::permission('delete'))),
                 ]),
             ])
@@ -338,18 +384,12 @@ class FinancialAccountResource extends Resource
                 TextInput::make('description')->label('Description')->default('Opening balance')->maxLength(255),
             ])
             ->action(function (array $data, ?FinancialAccount $record = null): void {
-                $amount = (int) $data['amount'];
-
                 try {
-                    $category = app(ChartOfAccounts::class)->openingBalance();
-
-                    CreateLedgerEntryJob::dispatchSync([
+                    SetOpeningBalanceJob::dispatchSync([
                         'financial_account_ulid' => $data['financial_account_ulid'] ?? $record?->ulid,
-                        'ledger_category_ulid' => $category->ulid,
-                        'amount' => abs($amount),
-                        'flow' => ($amount < 0 ? PRFLedgerFlow::PAYMENT : PRFLedgerFlow::RECEIPT)->value,
+                        'amount' => (int) $data['amount'],
                         'transacted_on' => $data['transacted_on'],
-                        'description' => $data['description'] ?? 'Opening balance',
+                        'description' => $data['description'] ?? null,
                         'recorded_by' => Auth::id(),
                     ]);
                 } catch (Throwable $exception) {
@@ -368,7 +408,12 @@ class FinancialAccountResource extends Resource
                     ->body('The account balance has been updated.')
                     ->send();
             })
-            ->visible(fn(): bool => userCan(LedgerEntry::permission('create')))
+            ->visible(
+                fn(?FinancialAccount $record = null): bool => (
+                    userCan(LedgerEntry::permission('create')) && !$record?->trashed()
+                ),
+            )
+            ->modalDescription('This replaces any opening balance already recorded for the account.')
             ->tooltip('Post the account starting balance to the cashbook');
     }
 

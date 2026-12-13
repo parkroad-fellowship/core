@@ -7,6 +7,7 @@ use App\Http\Requests\LedgerEntry\CreateRequest;
 use App\Http\Requests\LedgerEntry\UpdateRequest;
 use App\Http\Resources\LedgerEntry\Resource;
 use App\Jobs\LedgerEntry\CreateJob;
+use App\Jobs\LedgerEntry\DeleteJob;
 use App\Jobs\LedgerEntry\UpdateJob;
 use App\Models\LedgerEntry;
 use Illuminate\Http\JsonResponse;
@@ -41,5 +42,14 @@ class LedgerEntryController extends Controller
         UpdateJob::dispatchSync([...$request->validated()], $ulid);
 
         return $this->showResource($ulid);
+    }
+
+    public function destroy(string $ulid): JsonResponse
+    {
+        $this->authorize('delete', LedgerEntry::query()->where('ulid', $ulid)->firstOrFail());
+
+        DeleteJob::dispatchSync($ulid);
+
+        return response()->json(null, 204);
     }
 }

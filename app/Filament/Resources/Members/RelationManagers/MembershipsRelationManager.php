@@ -262,7 +262,7 @@ class MembershipsRelationManager extends RelationManager
 
                         TextInput::make('amount')
                             ->label('Amount (KES)')
-                            ->numeric()
+                            ->integer()
                             ->required()
                             ->minValue(1)
                             ->prefix('KES')
@@ -308,7 +308,8 @@ class MembershipsRelationManager extends RelationManager
                     ->visible(
                         fn(Membership $record): bool => (
                             userCan(LedgerEntry::permission('create'))
-                            && (!$record->approved || !(int) $record->amount)
+                            && !$record->trashed()
+                            && LedgerEntry::query()->where('membership_id', $record->id)->doesntExist()
                         ),
                     )
                     ->tooltip('Receipt the membership fee into the cashbook'),

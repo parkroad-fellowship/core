@@ -9,6 +9,7 @@ use App\Models\LedgerCategory;
 use App\Models\LedgerEntry;
 use App\Models\Member;
 use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Validation\ValidationException;
 
 class UpdateJob
 {
@@ -23,9 +24,21 @@ class UpdateJob
         public string $ulid,
     ) {}
 
+    /**
+     * Lines posted from elsewhere (payments, transfers, disbursements, imports…) are corrected at
+     * their source, whoever asks.
+     *
+     * @throws ValidationException
+     */
     public function handle(): LedgerEntry
     {
         $entry = LedgerEntry::query()->where('ulid', $this->ulid)->firstOrFail();
+
+        if (filled($entry->source_key)) {
+            throw ValidationException::withMessages([
+                'ulid' => 'This line was posted automatically and cannot be edited.',
+            ]);
+        }
 
         $entry->update($this->resolveULIDs($this->data, [
             'financial_account_ulid' => FinancialAccount::class,

@@ -116,6 +116,7 @@ class RequisitionsAwaitingDisbursementWidget extends BaseWidget
 
                         Notification::make()->success()->title('Disbursement recorded')->send();
                     }),
+                RequisitionResource::paidBeforeCashbookAction(),
             ])
             ->description('Approved requisitions whose payout hasn’t been recorded in the cashbook yet.')
             ->emptyStateIcon('heroicon-o-check-badge')

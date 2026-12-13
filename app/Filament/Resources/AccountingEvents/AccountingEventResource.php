@@ -17,6 +17,7 @@ use App\Filament\Resources\AccountingEvents\RelationManagers\RequisitionsRelatio
 use App\Jobs\AllocationEntry\AddTokenJob;
 use App\Models\AccountingEvent;
 use App\Models\FinancialAccount;
+use App\Models\LedgerEntry;
 use App\Models\Mission;
 use App\Models\PRFEvent;
 use Filament\Actions\Action;
@@ -276,6 +277,7 @@ class AccountingEventResource extends Resource
 
                 Toggle::make('handed_to_treasurer')
                     ->label('Handed to the treasurer')
+                    ->visible(fn(): bool => userCan(LedgerEntry::permission('create')))
                     ->live()
                     ->helperText(
                         'Turn on if the money is already in one of the fellowship’s accounts. Otherwise it is counted when the missioner’s refund comes in.',
@@ -292,14 +294,22 @@ class AccountingEventResource extends Resource
                     )
                     ->searchable()
                     ->preload()
-                    ->visible(fn(Get $get): bool => (bool) $get('handed_to_treasurer'))
+                    ->visible(
+                        fn(Get $get): bool => (
+                            userCan(LedgerEntry::permission('create')) && (bool) $get('handed_to_treasurer')
+                        ),
+                    )
                     ->required(fn(Get $get): bool => (bool) $get('handed_to_treasurer')),
 
                 DatePicker::make('received_on')
                     ->label('Received on')
                     ->default(fn(): string => now()->toDateString())
                     ->maxDate(now())
-                    ->visible(fn(Get $get): bool => (bool) $get('handed_to_treasurer')),
+                    ->visible(
+                        fn(Get $get): bool => (
+                            userCan(LedgerEntry::permission('create')) && (bool) $get('handed_to_treasurer')
+                        ),
+                    ),
             ])
             ->action(function (array $data, AccountingEvent $record): void {
                 AddTokenJob::dispatchSync([

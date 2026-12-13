@@ -7,12 +7,14 @@ use App\Enums\PRFLedgerChannel;
 use App\Enums\PRFLedgerFlow;
 use App\Enums\PRFReceiptChannel;
 use App\Enums\PRFResponsibleDesk;
+use App\Exceptions\LedgerLineHasOwner;
 use App\Filament\Resources\AccountTransfers\AccountTransferResource;
 use App\Filament\Resources\LedgerEntries\Pages\ListLedgerEntries;
 use App\Filament\Resources\LedgerEntries\Pages\ReceiptIncome;
 use App\Filament\Resources\LedgerEntries\Pages\RecordPayment;
 use App\Filament\Resources\LedgerEntries\Pages\ViewLedgerEntry;
 use App\Filament\Resources\LedgerEntries\RelationManagers\ReceiptDeliveriesRelationManager;
+use App\Jobs\LedgerEntry\DeleteJob;
 use App\Jobs\LedgerEntry\UpdateJob;
 use App\Jobs\ReceiptDelivery\CreateJob as CreateReceiptDeliveryJob;
 use App\Models\FinancialAccount;
@@ -48,9 +50,12 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use InvalidArgumentException;
+use Throwable;
 
 /**
  * The treasurer's cashbook: every shilling in or out, receipted income and payments.
@@ -157,6 +162,68 @@ class LedgerEntryResource extends Resource
     }
 
     /**
+     * Deletes the selected lines that nothing else owns, and says how many were left alone.
+     *
+     * @param  Collection<int, LedgerEntry>  $records
+     */
+    public static function deleteUnowned(Collection $records): void
+    {
+        [$owned, $free] = $records
+            ->reject(fn(LedgerEntry $record): bool => $record->trashed())
+            ->partition(fn(LedgerEntry $record): bool => $record->hasOwner());
+
+        // A payout takes its charge with it, which may also be selected.
+        $free->each(function (LedgerEntry $record): void {
+            if ($record->fresh()?->trashed() === false) {
+                DeleteJob::dispatchSync($record->ulid);
+            }
+        });
+
+        Notification::make()
+            ->status($owned->isEmpty() ? 'success' : 'warning')
+            ->title("Deleted {$free->count()}, skipped {$owned->count()}")
+            ->body($owned->isEmpty() ? null : new LedgerLineHasOwner()->getMessage())
+            ->send();
+    }
+
+    /**
+     * Restores the selected lines that may come back, and says how many were left deleted.
+     *
+     * @param  Collection<int, LedgerEntry>  $records
+     */
+    public static function restoreAllowed(Collection $records): void
+    {
+        $refused = 0;
+        $reasons = [];
+
+        // Payout lines before their charges, which they bring back with them.
+        $ordered = $records->sortBy(fn(LedgerEntry $record): bool => !$record->isPayout());
+
+        foreach ($ordered as $record) {
+            $line = LedgerEntry::withTrashed()->find($record->id);
+
+            if ($line === null || !$line->trashed()) {
+                continue;
+            }
+
+            $refusal = $line->restoreRefusal();
+
+            if ($refusal === null) {
+                $line->restore();
+            } else {
+                $refused++;
+                $reasons[$refusal->getMessage()] = true;
+            }
+        }
+
+        Notification::make()
+            ->status($refused === 0 ? 'success' : 'warning')
+            ->title($refused === 0 ? 'Restored' : "Skipped {$refused}")
+            ->body($refused === 0 ? null : implode(' ', array_keys($reasons)))
+            ->send();
+    }
+
+    /**
      * Lines the app posted from elsewhere (as opposed to keyed in by the treasurer).
      */
     public static function isAutoPosted(LedgerEntry $record): bool
@@ -187,7 +254,7 @@ class LedgerEntryResource extends Resource
         return $schema->components([
             Section::make('Cashbook line')
                 ->columnSpanFull()
-                ->description('Correct what was recorded. Auto-posted lines are best fixed at their source.')
+                ->description('Correct what was recorded.')
                 ->icon('heroicon-o-book-open')
                 ->schema([
                     Grid::make(2)
@@ -411,15 +478,12 @@ class LedgerEntryResource extends Resource
                         fn(LedgerEntry $record): bool => (
                             userCan(LedgerEntry::permission('edit'))
                             && $record->account_transfer_id === null
+                            && $record->source_key === null
                             && !$record->trashed()
                         ),
                     )
                     ->modalHeading('Edit cashbook line')
-                    ->modalDescription(fn(LedgerEntry $record): string => static::isAutoPosted($record)
-                        ? 'Warning: this line was auto-posted ('
-                            . static::sourceLabel($record->source_key)
-                            . '). Fixing it at the source is safer than editing it here.'
-                        : 'Update the recorded details for this cashbook line.')
+                    ->modalDescription('Update the recorded details for this cashbook line.')
                     ->fillForm(fn(LedgerEntry $record): array => [
                         'financial_account_ulid' => $record->financialAccount?->ulid,
                         'ledger_category_ulid' => $record->ledgerCategory?->ulid,
@@ -447,9 +511,26 @@ class LedgerEntryResource extends Resource
                     Action::make('print_pdf')
                         ->label('Print / Download PDF')
                         ->icon('heroicon-o-printer')
-                        ->action(fn(LedgerEntry $record) => response()->streamDownload(function () use ($record): void {
-                            print app(ReceiptDocument::class)->pdf($record);
-                        }, app(ReceiptDocument::class)->filename($record))),
+                        ->action(function (LedgerEntry $record) {
+                            // Rendered before the download starts, so a failure can still be shown.
+                            try {
+                                $pdf = app(ReceiptDocument::class)->pdf($record);
+                            } catch (Throwable $exception) {
+                                report($exception);
+
+                                Notification::make()
+                                    ->danger()
+                                    ->title('Receipt not downloaded')
+                                    ->body('The PDF could not be made. Please try again shortly.')
+                                    ->send();
+
+                                return null;
+                            }
+
+                            return response()->streamDownload(function () use ($pdf): void {
+                                print $pdf;
+                            }, app(ReceiptDocument::class)->filename($record));
+                        }),
 
                     Action::make('email_receipt')
                         ->label('Email receipt')
@@ -496,7 +577,7 @@ class LedgerEntryResource extends Resource
                                     'recipient' => $data['phone'],
                                     'requested_by' => auth()->id(),
                                 ]);
-                            } catch (InvalidArgumentException $exception) {
+                            } catch (InvalidArgumentException|ModelNotFoundException $exception) {
                                 Notification::make()
                                     ->danger()
                                     ->title('Receipt not shared')
@@ -543,28 +624,34 @@ class LedgerEntryResource extends Resource
                 DeleteAction::make()
                     ->visible(
                         fn(LedgerEntry $record): bool => (
-                            userCan(LedgerEntry::permission('delete'))
-                            && $record->account_transfer_id === null
+                            userCan(LedgerEntry::permission('delete')) && !$record->hasOwner()
                         ),
                     )
-                    ->modalDescription(fn(LedgerEntry $record): string => match (true) {
-                        !static::isAutoPosted($record)
-                            => 'The line is removed from the balances. You can restore it from the Deleted filter.',
-                        $record->requisition_id !== null
-                            => 'This line is part of a requisition payout. Deleting it removes it from the balances. '
-                            . 'Once all the payout\'s lines, including any charge, are deleted, the payout can be recorded again on the requisition. '
-                            . 'You can also restore it from the Deleted filter.',
-                        default => 'This line was posted automatically ('
+                    ->modalDescription(fn(LedgerEntry $record): string => static::isAutoPosted($record)
+                        ? 'This line was posted automatically ('
                             . static::sourceLabel($record->source_key)
-                            . '). Deleting it removes it from the balances; it will not be posted again. You can restore it from the Deleted filter.',
-                    }),
+                            . '). Deleting it removes it from the balances; it will not be posted again. You can restore it from the Deleted filter.'
+                        : 'The line is removed from the balances. You can restore it from the Deleted filter.')
+                    ->using(fn(LedgerEntry $record): bool => DeleteJob::dispatchSync($record->ulid)),
 
-                RestoreAction::make()->visible(fn(): bool => userCan(LedgerEntry::permission('delete'))),
+                RestoreAction::make()->visible(
+                    fn(LedgerEntry $record): bool => (
+                        userCan(LedgerEntry::permission('delete'))
+                        && $record->trashed()
+                        && $record->canBeRestored()
+                    ),
+                ),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make()->visible(fn(): bool => userCan(LedgerEntry::permission('delete'))),
-                    RestoreBulkAction::make()->visible(fn(): bool => userCan(LedgerEntry::permission('delete'))),
+                    DeleteBulkAction::make()
+                        ->visible(fn(): bool => userCan(LedgerEntry::permission('delete')))
+                        ->action(fn(Collection $records) => static::deleteUnowned($records))
+                        ->deselectRecordsAfterCompletion(),
+                    RestoreBulkAction::make()
+                        ->visible(fn(): bool => userCan(LedgerEntry::permission('delete')))
+                        ->action(fn(Collection $records) => static::restoreAllowed($records))
+                        ->deselectRecordsAfterCompletion(),
                 ]),
             ])
             ->defaultSort(fn(Builder $query): Builder => $query->orderByDesc('transacted_on')->orderByDesc('id'))
@@ -724,7 +811,7 @@ class LedgerEntryResource extends Resource
                 'recipient' => $recipient,
                 'requested_by' => auth()->id(),
             ]);
-        } catch (InvalidArgumentException $exception) {
+        } catch (InvalidArgumentException|ModelNotFoundException $exception) {
             Notification::make()->danger()->title('Receipt not sent')->body($exception->getMessage())->send();
 
             return;

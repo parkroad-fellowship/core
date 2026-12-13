@@ -1,13 +1,21 @@
 <?php
 
+use App\Enums\PRFMorphType;
 use App\Enums\PRFReconciliationStatus;
 use App\Enums\PRFResponsibleDesk;
+use App\Filament\Pages\MonthlyAccountability;
+use App\Filament\Resources\Missions\MissionResource;
+use App\Filament\Resources\Missions\Pages\ViewMission;
+use App\Filament\Resources\Missions\RelationManagers\AccountingEventRelationManager;
 use App\Models\AccountingEvent;
 use App\Models\AllocationEntry;
 use App\Models\ExpenseCategory;
 use App\Models\Refund;
 use App\Services\Finance\AccountabilityService;
+use Filament\Actions\Testing\TestAction;
+use Filament\Facades\Filament;
 use Illuminate\Support\Carbon;
+use Livewire\Livewire;
 
 /*
  | Chongoria Girls (March 2026) from the treasurer's missions workbook: KES 28,700 disbursed,
@@ -103,4 +111,29 @@ it('lets the treasurer record a verdict with remarks through the API', function 
         ->assertJsonPath('data.accountability.remarks', 'Receipts for snacks pending');
 
     expect($event->fresh()->reconciled_at)->not->toBeNull();
+});
+
+it('links to a screen the treasurer can open', function () {
+    Filament::setCurrentPanel('admin');
+    test()->actingAs(tenantUser(createOrGetTenant(), ['treasurer']));
+
+    $event = AccountingEvent::factory()->create(['due_date' => '2026-03-06']);
+    $other = AccountingEvent::factory()->create([
+        'due_date' => '2026-03-07',
+        'accounting_eventable_id' => 999_999,
+        'accounting_eventable_type' => PRFMorphType::EVENT,
+    ]);
+    $mission = $event->accountingEventable;
+
+    Livewire::test(MonthlyAccountability::class)
+        ->filterTable('month', '2026-03')
+        ->assertActionHasUrl(
+            TestAction::make('open_event')->table($event),
+            MissionResource::getUrl('view', ['record' => $mission, 'relation' => 1]),
+        )
+        ->assertActionHidden(TestAction::make('open_event')->table($other));
+
+    Livewire::test(ViewMission::class, ['record' => $mission->ulid])->assertOk();
+
+    expect(AccountingEventRelationManager::canViewForRecord($mission, ViewMission::class))->toBeTrue();
 });

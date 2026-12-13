@@ -5,6 +5,7 @@ namespace App\Jobs\Requisition;
 use App\Enums\PRFApprovalStatus;
 use App\Events\Requisition\RequisitionPaidOut;
 use App\Exceptions\RequisitionAlreadyPaidOut;
+use App\Exceptions\RequisitionPaidOutsideLedger;
 use App\Models\FinancialAccount;
 use App\Models\Requisition;
 use App\Services\Finance\Ledger;
@@ -32,6 +33,7 @@ class RecordDisbursementJob
      *
      * @throws ValidationException
      * @throws RequisitionAlreadyPaidOut
+     * @throws RequisitionPaidOutsideLedger
      */
     public function handle(Ledger $ledger): Requisition
     {
@@ -51,6 +53,8 @@ class RecordDisbursementJob
             }
 
             throw_if($requisition->ledgerEntries()->exists(), RequisitionAlreadyPaidOut::class);
+
+            throw_if($requisition->paid_outside_ledger_at !== null, RequisitionPaidOutsideLedger::class);
 
             $lines = $ledger->postDisbursement(
                 requisition: $requisition,

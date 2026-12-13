@@ -5,8 +5,10 @@ namespace App\Filament\Resources\Requisitions;
 use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFResponsibleDesk;
 use App\Enums\PRFTransactionType;
+use App\Exceptions\NoAccount;
 use App\Exceptions\RequisitionAlreadyPaidOut;
-use App\Exceptions\RequisitionRecallNeedsCashbook;
+use App\Exceptions\RequisitionPaidOutsideLedger;
+use App\Exceptions\RequisitionRecallAfterPayment;
 use App\Filament\Forms\Schemas\ContentSchema;
 use App\Filament\Forms\Schemas\StatusSchema;
 use App\Filament\Resources\Requisitions\Pages\CreateRequisition;
@@ -16,12 +18,15 @@ use App\Filament\Resources\Requisitions\Pages\ViewRequisition;
 use App\Filament\Resources\Requisitions\RelationManagers\RequisitionItemsRelationManager;
 use App\Helpers\Utils;
 use App\Jobs\Requisition\ApproveJob;
+use App\Jobs\Requisition\MarkNotPaidOutsideLedgerJob;
+use App\Jobs\Requisition\MarkPaidOutsideLedgerJob;
 use App\Jobs\Requisition\RecallJob;
 use App\Jobs\Requisition\RecordDisbursementJob;
 use App\Jobs\Requisition\RejectJob;
 use App\Jobs\Requisition\RequestReviewJob;
 use App\Models\FinancialAccount;
 use App\Models\LedgerEntry;
+use App\Models\Member;
 use App\Models\Requisition;
 use Closure;
 use Filament\Actions\Action;
@@ -54,11 +59,13 @@ use Filament\Tables\Filters\QueryBuilder\Constraints\NumberConstraint;
 use Filament\Tables\Filters\QueryBuilder\Constraints\RelationshipConstraint;
 use Filament\Tables\Filters\QueryBuilder\Constraints\TextConstraint;
 use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
@@ -325,6 +332,12 @@ class RequisitionResource extends Resource
                     ->icon('heroicon-m-chart-bar')
                     ->placeholder('No budget assigned'),
 
+                TextColumn::make('paid_outside_ledger_at')
+                    ->label('Payout')
+                    ->formatStateUsing(fn(): string => 'Before the cashbook')
+                    ->badge()
+                    ->color('gray'),
+
                 TextColumn::make('responsible_desk')
                     ->label('Department')
                     ->formatStateUsing(fn(?PRFResponsibleDesk $state): string => $state?->getLabel() ?? '')
@@ -419,6 +432,8 @@ class RequisitionResource extends Resource
             ->striped()
             ->filters([
                 TrashedFilter::make()->label('Deleted Records')->placeholder('All Records'),
+
+                TernaryFilter::make('paid_outside_ledger_at')->label('Paid before the cashbook')->nullable(),
 
                 PRFApprovalStatus::getTableFilter(),
 
@@ -631,8 +646,12 @@ class RequisitionResource extends Resource
                                 userCan(LedgerEntry::permission('create'))
                                 && $record->approval_status === PRFApprovalStatus::APPROVED
                                 && !static::isDisbursed($record)
+                                && $record->paid_outside_ledger_at === null
                             ),
                         ),
+
+                    static::paidBeforeCashbookAction(),
+                    static::notPaidYetAction(),
 
                     Action::make('reject')
                         ->label('Reject')
@@ -733,14 +752,12 @@ class RequisitionResource extends Resource
                                 $action->cancel();
                             }
                         })
-                        ->successNotificationTitle('Requisition recalled successfully'),
-                    // ->visible(fn (Requisition $record) => userCan(Requisition::permission('recall')) &&
-                    //     in_array($record->approval_status, [
-                    //         PRFApprovalStatus::PENDING->value,
-                    //         PRFApprovalStatus::UNDER_REVIEW->value,
-                    //         PRFApprovalStatus::APPROVED->value,
-                    //     ])
-                    // )
+                        ->successNotificationTitle('Requisition recalled successfully')
+                        ->visible(
+                            fn(Requisition $record) => (
+                                userCan(Requisition::permission('recall')) && $record->canBeRecalled()
+                            ),
+                        ),
                     DeleteAction::make()
                         ->successNotificationTitle('Requisition deleted successfully')
                         ->visible(
@@ -789,7 +806,7 @@ class RequisitionResource extends Resource
                                 ->helperText('These notes will be applied to all selected requisitions')
                                 ->rows(3),
 
-                            ...static::disbursementFields(),
+                            ...static::disbursementFields(perPayout: false),
                         ])
                         ->action(function (Collection $records, array $data): void {
                             $count = 0;
@@ -888,14 +905,83 @@ class RequisitionResource extends Resource
     }
 
     /**
+     * For a payout made before the cashbook began that no import covered. Posts no line.
+     */
+    public static function paidBeforeCashbookAction(): Action
+    {
+        return Action::make('paid_before_cashbook')
+            ->label('Paid before the cashbook')
+            ->icon('heroicon-o-archive-box')
+            ->color('gray')
+            ->requiresConfirmation()
+            ->modalHeading('Paid before the cashbook')
+            ->modalDescription('It will stop awaiting payout. Nothing is posted to the cashbook.')
+            ->action(function (Requisition $record): void {
+                if (!static::attempt(fn() => MarkPaidOutsideLedgerJob::dispatchSync($record->ulid))) {
+                    return;
+                }
+
+                Notification::make()->success()->title('Marked as paid before the cashbook')->send();
+            })
+            ->visible(
+                fn(Requisition $record) => (
+                    userCan(LedgerEntry::permission('create'))
+                    && $record->approval_status === PRFApprovalStatus::APPROVED
+                    && $record->paid_outside_ledger_at === null
+                    && !static::isDisbursed($record)
+                ),
+            );
+    }
+
+    /**
+     * Undoes a wrong "paid before the cashbook" mark, so the payout can be recorded.
+     */
+    public static function notPaidYetAction(): Action
+    {
+        return Action::make('not_paid_yet')
+            ->label('Not paid yet')
+            ->icon('heroicon-o-arrow-uturn-left')
+            ->color('warning')
+            ->requiresConfirmation()
+            ->modalHeading('Not paid yet')
+            ->modalDescription('It will await payout again. Check the imported cashbook does not already hold it.')
+            ->action(function (Requisition $record): void {
+                if (!static::attempt(fn() => MarkNotPaidOutsideLedgerJob::dispatchSync($record->ulid))) {
+                    return;
+                }
+
+                Notification::make()->success()->title('Awaiting payout again')->send();
+            })
+            ->visible(
+                fn(Requisition $record) => (
+                    userCan(LedgerEntry::permission('create'))
+                    && $record->paid_outside_ledger_at !== null
+                ),
+            );
+    }
+
+    /**
      * Runs a requisition job, showing a refusal as a notification. False when it was refused.
      */
     public static function attempt(Closure $job): bool
     {
         try {
             $job();
-        } catch (RequisitionAlreadyPaidOut|RequisitionRecallNeedsCashbook|ValidationException $exception) {
+        } catch (
+            RequisitionAlreadyPaidOut|RequisitionPaidOutsideLedger|RequisitionRecallAfterPayment|ValidationException|NoAccount $exception
+        ) {
             Notification::make()->danger()->title($exception->getMessage())->send();
+
+            return false;
+        } catch (ModelNotFoundException $exception) {
+            Notification::make()
+                ->danger()
+                ->title(
+                    $exception->getModel() === Member::class
+                        ? 'Your login has no member profile, so you cannot do this.'
+                        : 'A record this needs no longer exists.',
+                )
+                ->send();
 
             return false;
         }
@@ -903,12 +989,6 @@ class RequisitionResource extends Resource
         return true;
     }
 
-    /**
-     * Optional cashbook posting for an approval: which account paid, the M-Pesa charge,
-     * a reference and the date. A blank account means "don't touch the cashbook".
-     *
-     * @return array<int, mixed>
-     */
     /**
      * Whether the payout is already in the cashbook (uses the preloaded `ledger_entries_exists`).
      */
@@ -918,9 +998,12 @@ class RequisitionResource extends Resource
     }
 
     /**
+     * Optional cashbook posting for an approval: which account paid, the M-Pesa charge,
+     * a reference and the date. A blank account means "don't touch the cashbook".
+     *
      * @return array<int, \Filament\Schemas\Components\Component>
      */
-    public static function disbursementFields(bool $accountRequired = false): array
+    public static function disbursementFields(bool $accountRequired = false, bool $perPayout = true): array
     {
         return [
             Section::make('Paid out from')
@@ -954,6 +1037,7 @@ class RequisitionResource extends Resource
 
                     Grid::make(2)
                         ->columnSpanFull()
+                        ->visible($perPayout)
                         ->schema([
                             TextInput::make('charge')
                                 ->label('Transaction charge')

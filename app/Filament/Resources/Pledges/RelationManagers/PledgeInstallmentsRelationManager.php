@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Pledges\RelationManagers;
 use App\Enums\PRFPledgeInstallmentMethod;
 use App\Jobs\Pledge\RecordInstallmentJob;
 use App\Models\FinancialAccount;
+use App\Models\LedgerEntry;
 use App\Models\PledgeInstallment;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\CreateAction;
@@ -16,6 +17,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
@@ -23,6 +25,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Facades\Auth;
 
@@ -54,7 +57,7 @@ class PledgeInstallmentsRelationManager extends RelationManager
                 ->schema([
                     TextInput::make('amount')
                         ->label('Amount received')
-                        ->numeric()
+                        ->integer()
                         ->required()
                         ->minValue(1)
                         ->prefix('KES')
@@ -78,6 +81,7 @@ class PledgeInstallmentsRelationManager extends RelationManager
                         ->columnSpanFull(),
                     Select::make('financial_account_ulid')
                         ->label('Received in')
+                        ->visible(fn(): bool => userCan(LedgerEntry::permission('create')))
                         ->options(
                             fn(): array => FinancialAccount::query()
                                 ->active()
@@ -126,12 +130,50 @@ class PledgeInstallmentsRelationManager extends RelationManager
                     ], Auth::user()))
                     ->visible(fn(): bool => userCan(PledgeInstallment::permission('create'))),
                 BulkActionGroup::make([
-                    DeleteBulkAction::make(),
-                    ForceDeleteBulkAction::make(),
-                    RestoreBulkAction::make(),
+                    DeleteBulkAction::make()
+                        ->visible(fn(): bool => userCan(PledgeInstallment::permission('delete')))
+                        ->action(fn(Collection $records) => self::deleteAllowed($records))
+                        ->deselectRecordsAfterCompletion(),
+                    ForceDeleteBulkAction::make()->visible(fn(): bool => self::canChangeInstalments('forceDelete')),
+                    RestoreBulkAction::make()->visible(fn(): bool => self::canChangeInstalments('restore')),
                 ]),
             ])
             ->defaultSort('fulfilled_on', 'desc');
+    }
+
+    /**
+     * Deleting an instalment takes its cashbook line with it, so without the cashbook's permission
+     * only instalments that have no line go.
+     *
+     * @param  Collection<int, PledgeInstallment>  $records
+     */
+    private static function deleteAllowed(Collection $records): void
+    {
+        $keepsCashbook = userCan(LedgerEntry::permission('delete'));
+
+        [$kept, $free] = $records
+            ->reject(fn(PledgeInstallment $record): bool => $record->trashed())
+            ->partition(fn(PledgeInstallment $record): bool => !$keepsCashbook && $record->ledgerEntry()->exists());
+
+        $free->each(fn(PledgeInstallment $record) => $record->delete());
+
+        Notification::make()
+            ->status($kept->isEmpty() ? 'success' : 'warning')
+            ->title(
+                $kept->isEmpty()
+                    ? "Deleted {$free->count()}"
+                    : "Skipped {$kept->count()}: in the cashbook, ask the treasurer",
+            )
+            ->send();
+    }
+
+    /**
+     * Restoring or force deleting an instalment reaches its cashbook line, so it takes the
+     * cashbook's permission too.
+     */
+    private static function canChangeInstalments(string $ability): bool
+    {
+        return userCan(PledgeInstallment::permission($ability)) && userCan(LedgerEntry::permission('delete'));
     }
 
     public static function getEloquentQuery(): Builder
