@@ -412,12 +412,12 @@ it('keeps a charge added by hand when both sides of its transfer are voided', fu
     expect($again['voided'])->toBe(0)->and(LedgerEntry::query()->where('amount', 33)->count())->toBe(1);
 });
 
-it('voids nothing on a sheet where a row was read as a TOTAL row', function () {
+it('voids nothing on a sheet where a dated row was read as a TOTAL row', function () {
     importCashbook(cashbook(['bank 2026' => [giftRow('Jane Giver', 100), giftRow('John Giver', 200)]]));
     $doubtful = cashbook([
         'bank 2026' => [
             giftRow('Jane Giver', 100),
-            ['05/03/2026', 'Total Energies', 'Fuel', null, 900, 'Transport'],
+            ['05/03/2026', 'Totally Fresh Ltd', 'Fruit', null, 900, 'Transport'],
         ],
     ]);
 
@@ -440,4 +440,19 @@ it('does not read an underscore in a sheet name as a wildcard', function () {
     $preview = app(WorkbookImporter::class)->preview(cashbook(['bank_2026' => [giftRow('Jane Giver', 100)]]), 2026);
 
     expect($preview->unaccountedLines)->toBeEmpty();
+});
+
+it('still voids on a sheet with an undated totals row', function () {
+    importCashbook(cashbook(['bank 2026' => [giftRow('Jane Giver', 100), giftRow('John Giver', 200)]]));
+    $totalled = cashbook([
+        'bank 2026' => [
+            giftRow('Jane Giver', 100),
+            [null, 'TOTAL', null, 100, null, null],
+        ],
+    ]);
+
+    $preview = app(WorkbookImporter::class)->preview($totalled, 2026);
+    $summary = importCashbook($totalled, void: true);
+
+    expect(array_column($preview->unaccountedLines, 'voidable'))->toBe([true])->and($summary['voided'])->toBe(1);
 });

@@ -541,11 +541,11 @@ class WorkbookImporter
         $unbookable = [];
         $doubtfulSheets = [];
         foreach ($parsed['skipped'] as $skipped) {
-            // A TOTAL row is recognised by its wording, so it may be a payment to "Total ...".
-            $doubtfulSheets[$skipped['sheet']] = true;
-
             if ($skipped['reason'] !== 'TOTAL row') {
                 $unbookable[self::normaliseLabel($skipped['sheet']) . '|' . $skipped['row']] = true;
+                $doubtfulSheets[$skipped['sheet']] = true;
+            } elseif ($skipped['dated'] ?? false) {
+                $doubtfulSheets[$skipped['sheet']] = true;
             }
         }
         foreach ($parsed['rows'] as $row) {
@@ -881,7 +881,7 @@ class WorkbookImporter
     }
 
     /**
-     * @return array{rows: list<array<string, mixed>>, sheets: array<string, array{type: PRFFinancialAccountType}>, skipped: list<array{sheet: string, row: int, reason: string}>, unmapped: array<string, array{label: string, count: int, sheets: list<string>, example: string|null}>}
+     * @return array{rows: list<array<string, mixed>>, sheets: array<string, array{type: PRFFinancialAccountType}>, skipped: list<array{sheet: string, row: int, reason: string, dated?: bool}>, unmapped: array<string, array{label: string, count: int, sheets: list<string>, example: string|null}>}
      */
     private function parse(string $path, int $year, array $mapping): array
     {
@@ -965,7 +965,7 @@ class WorkbookImporter
     }
 
     /**
-     * @param  array{rows: list<array<string, mixed>>, sheets: array<string, array{type: PRFFinancialAccountType}>, skipped: list<array{sheet: string, row: int, reason: string}>, unmapped: array<string, array{label: string, count: int, sheets: list<string>, example: string|null}>}  $parsed
+     * @param  array{rows: list<array<string, mixed>>, sheets: array<string, array{type: PRFFinancialAccountType}>, skipped: list<array{sheet: string, row: int, reason: string, dated?: bool}>, unmapped: array<string, array{label: string, count: int, sheets: list<string>, example: string|null}>}  $parsed
      * @param  array<string, string|array<string, mixed>>  $mapping
      */
     private function parseSheet(
@@ -998,7 +998,14 @@ class WorkbookImporter
 
             foreach ([$counterparty, $description, $reference, $label] as $text) {
                 if ($text !== null && str_starts_with(self::normaliseLabel($text), 'total')) {
-                    $parsed['skipped'][] = ['sheet' => $sheetName, 'row' => $rowNumber, 'reason' => 'TOTAL row'];
+                    $rawDate = $this->cellValue($sheet, $columns['date'], $rowNumber);
+                    $parsed['skipped'][] = [
+                        'sheet' => $sheetName,
+                        'row' => $rowNumber,
+                        'reason' => 'TOTAL row',
+                        // A dated one may be a payment to "Total ..." and not a summary.
+                        'dated' => $this->parseDate($rawDate, $sheet, $columns['date'], $rowNumber) !== null,
+                    ];
 
                     continue 2;
                 }
@@ -1110,7 +1117,7 @@ class WorkbookImporter
     /**
      * Decide the category of one cashbook movement and add it to the parsed rows.
      *
-     * @param  array{rows: list<array<string, mixed>>, sheets: array<string, array{type: PRFFinancialAccountType}>, skipped: list<array{sheet: string, row: int, reason: string}>, unmapped: array<string, array{label: string, count: int, sheets: list<string>, example: string|null}>}  $parsed
+     * @param  array{rows: list<array<string, mixed>>, sheets: array<string, array{type: PRFFinancialAccountType}>, skipped: list<array{sheet: string, row: int, reason: string, dated?: bool}>, unmapped: array<string, array{label: string, count: int, sheets: list<string>, example: string|null}>}  $parsed
      * @param  array<string, mixed>  $row
      * @param  array<string, string|array<string, mixed>>  $mapping
      */
@@ -1373,7 +1380,7 @@ class WorkbookImporter
      * Rows whose label doesn't resolve to a chart category — plus every transfer row when the
      * transfer category itself is missing — can't be posted, so they join the unmapped list.
      *
-     * @param  array{rows: list<array<string, mixed>>, sheets: array<string, array{type: PRFFinancialAccountType}>, skipped: list<array{sheet: string, row: int, reason: string}>, unmapped: array<string, array{label: string, count: int, sheets: list<string>, example: string|null}>}  $parsed
+     * @param  array{rows: list<array<string, mixed>>, sheets: array<string, array{type: PRFFinancialAccountType}>, skipped: list<array{sheet: string, row: int, reason: string, dated?: bool}>, unmapped: array<string, array{label: string, count: int, sheets: list<string>, example: string|null}>}  $parsed
      * @param  array<string, int>  $codeToCategoryId
      */
     private function demoteRowsWithMissingCategories(array &$parsed, array $codeToCategoryId): void
