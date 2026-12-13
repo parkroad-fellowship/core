@@ -6,6 +6,7 @@ use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFEntryType;
 use App\Events\Requisition\RequisitionApproved;
 use App\Events\Requisition\RequisitionPaidOut;
+use App\Exceptions\RequisitionAlreadyPaidOut;
 use App\Exceptions\RequisitionTotalChanged;
 use App\Models\AllocationEntry;
 use App\Models\FinancialAccount;
@@ -37,6 +38,7 @@ class ApproveJob
      *
      * @throws ValidationException
      * @throws RequisitionTotalChanged
+     * @throws RequisitionAlreadyPaidOut
      */
     public function handle(Ledger $ledger): Requisition
     {
@@ -59,6 +61,12 @@ class ApproveJob
             ) {
                 throw new RequisitionTotalChanged($requisition->total_amount);
             }
+
+            // A line left in the cashbook would be kept as it is, whatever account was chosen.
+            throw_if(
+                filled($this->data['financial_account_ulid'] ?? null) && $requisition->ledgerEntries()->exists(),
+                RequisitionAlreadyPaidOut::class,
+            );
 
             $requisition->update([
                 'approval_status' => PRFApprovalStatus::APPROVED,

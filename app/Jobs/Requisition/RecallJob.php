@@ -5,9 +5,12 @@ namespace App\Jobs\Requisition;
 use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFEntryType;
 use App\Events\Requisition\RequisitionRecalled;
+use App\Exceptions\RequisitionRecallNeedsCashbook;
 use App\Models\AllocationEntry;
+use App\Models\LedgerEntry;
 use App\Models\Member;
 use App\Models\Requisition;
+use App\Models\User;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Support\Facades\DB;
 
@@ -28,6 +31,12 @@ class RecallJob
             $requisition = Requisition::query()->where('ulid', $this->ulid)->lockForUpdate()->firstOrFail();
 
             $actor = Member::query()->where('user_id', $this->actorUserId)->firstOrFail();
+
+            throw_if(
+                $requisition->ledgerEntries()->exists()
+                && !User::query()->findOrFail($this->actorUserId)->can(LedgerEntry::permission('delete')),
+                RequisitionRecallNeedsCashbook::class,
+            );
 
             // Create a reversing DEBIT entry to cancel out the original CREDIT,
             // preserving the full audit trail instead of deleting history.

@@ -697,8 +697,8 @@ class RequisitionsRelationManager extends RelationManager
 
                             ...RequisitionResource::disbursementFields(),
                         ])
-                        ->action(function (Requisition $record, array $data): void {
-                            ApproveJob::dispatchSync(
+                        ->action(function (Requisition $record, array $data, Action $action): void {
+                            if (!RequisitionResource::attempt(fn() => ApproveJob::dispatchSync(
                                 $record->ulid,
                                 [
                                     'approval_notes' => $data['approval_notes'] ?? null,
@@ -708,7 +708,9 @@ class RequisitionsRelationManager extends RelationManager
                                     'paid_on' => $data['paid_on'] ?? null,
                                 ],
                                 Auth::id(),
-                            );
+                            ))) {
+                                $action->cancel();
+                            }
                         })
                         ->visible(function (Requisition $record) {
                             $currentUser = Auth::user();
@@ -733,8 +735,14 @@ class RequisitionsRelationManager extends RelationManager
                             ),
                         )
                         ->schema(RequisitionResource::disbursementFields(accountRequired: true))
-                        ->action(function (Requisition $record, array $data): void {
-                            RecordDisbursementJob::dispatchSync($record->ulid, $data, Auth::id());
+                        ->action(function (Requisition $record, array $data, Action $action): void {
+                            if (!RequisitionResource::attempt(fn() => RecordDisbursementJob::dispatchSync(
+                                $record->ulid,
+                                $data,
+                                Auth::id(),
+                            ))) {
+                                $action->cancel();
+                            }
                         })
                         ->successNotificationTitle('Disbursement recorded')
                         ->visible(
@@ -835,14 +843,16 @@ class RequisitionsRelationManager extends RelationManager
                                 Requisition $record,
                             ) => "Are you sure you want to recall requisition {$record->ulid}? All approvers and desk members will be notified not to take any action on this requisition.",
                         )
-                        ->action(function (Requisition $record): void {
-                            RecallJob::dispatchSync(
+                        ->action(function (Requisition $record, Action $action): void {
+                            if (!RequisitionResource::attempt(fn() => RecallJob::dispatchSync(
                                 $record->ulid,
                                 [
                                     'approval_notes' => 'Requisition recalled by requester',
                                 ],
                                 Auth::id(),
-                            );
+                            ))) {
+                                $action->cancel();
+                            }
                         })
                         ->successNotificationTitle('Requisition recalled successfully'),
                     DeleteAction::make()

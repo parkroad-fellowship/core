@@ -117,3 +117,64 @@ it('lists approved requisitions with no payout', function () {
         ->assertJsonPath('data.0.paid_out_at', null)
         ->assertJsonPath('meta.awaiting_payout_count', 1);
 });
+
+it('sends the paid-out event again when a recalled requisition is re-approved and paid', function () {
+    $client = actingAsTenantUser();
+    Member::factory()->create(['user_id' => auth()->id()]);
+    $client->postJson($this->url, ['financial_account_ulid' => $this->bank->ulid])->assertOk();
+    $client->postJson(route('api.requisitions.recall', $this->requisition->ulid), [
+        'approval_notes' => 'Check it',
+    ])->assertOk();
+    $this->travel(1)->minutes();
+    $client->postJson(route('api.requisitions.approve', $this->requisition->ulid), [
+        'expected_total' => 6_000,
+    ])->assertOk();
+
+    $client->postJson($this->url, ['financial_account_ulid' => $this->bank->ulid])->assertOk();
+
+    Event::assertDispatchedTimes(RequisitionPaidOut::class, 2);
+});
+
+it('refuses to recall a paid-out requisition without cashbook rights', function () {
+    LedgerEntry::factory()->create(['requisition_id' => $this->requisition->id]);
+    $client = actingAsTenantUser(['chairperson', 'member']);
+    Member::factory()->create(['user_id' => auth()->id()]);
+
+    $client->postJson(route('api.requisitions.recall', $this->requisition->ulid), [
+        'approval_notes' => 'Wrong',
+    ])->assertUnprocessable()->assertJsonPath('code', 'paid_out');
+
+    expect($this->requisition->fresh()->approval_status)
+        ->toBe(PRFApprovalStatus::APPROVED)
+        ->and(LedgerEntry::query()->where('requisition_id', $this->requisition->id)->count())
+        ->toBe(1);
+});
+
+it('recalls an unpaid requisition without cashbook rights', function () {
+    $client = actingAsTenantUser(['chairperson', 'member']);
+    Member::factory()->create(['user_id' => auth()->id()]);
+
+    $client->postJson(route('api.requisitions.recall', $this->requisition->ulid), [
+        'approval_notes' => 'Wrong',
+    ])->assertOk();
+
+    expect($this->requisition->fresh()->approval_status)->toBe(PRFApprovalStatus::RECALLED);
+});
+
+it('refuses to approve with an account while an old payout line is still live', function () {
+    $requisition = Requisition::factory()->create(['total_amount' => 6_000]);
+    LedgerEntry::factory()->create([
+        'requisition_id' => $requisition->id,
+        'financial_account_id' => $this->paybill->id,
+        'amount' => 1_000,
+    ]);
+    $client = actingAsTenantUser();
+    Member::factory()->create(['user_id' => auth()->id()]);
+
+    $client->postJson(route('api.requisitions.approve', $requisition->ulid), [
+        'expected_total' => 6_000,
+        'financial_account_ulid' => $this->bank->ulid,
+    ])->assertUnprocessable()->assertJsonPath('code', 'already_paid_out');
+
+    expect($requisition->fresh()->approval_status)->toBe(PRFApprovalStatus::PENDING);
+});

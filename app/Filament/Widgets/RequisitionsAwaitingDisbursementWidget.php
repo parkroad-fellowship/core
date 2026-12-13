@@ -3,6 +3,7 @@
 namespace App\Filament\Widgets;
 
 use App\Enums\PRFResponsibleDesk;
+use App\Filament\Resources\Requisitions\RequisitionResource;
 use App\Helpers\Utils;
 use App\Jobs\Requisition\RecordDisbursementJob;
 use App\Models\FinancialAccount;
@@ -100,7 +101,7 @@ class RequisitionsAwaitingDisbursementWidget extends BaseWidget
                     )
                     ->modalSubmitActionLabel('Record payout')
                     ->action(function (Requisition $record, array $data): void {
-                        RecordDisbursementJob::dispatchSync(
+                        if (!RequisitionResource::attempt(fn() => RecordDisbursementJob::dispatchSync(
                             $record->ulid,
                             [
                                 'financial_account_ulid' => $data['financial_account_ulid'],
@@ -109,7 +110,9 @@ class RequisitionsAwaitingDisbursementWidget extends BaseWidget
                                 'paid_on' => $data['paid_on'] ?? null,
                             ],
                             Auth::id(),
-                        );
+                        ))) {
+                            return;
+                        }
 
                         Notification::make()->success()->title('Disbursement recorded')->send();
                     }),

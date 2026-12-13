@@ -547,11 +547,17 @@ class LedgerEntryResource extends Resource
                             && $record->account_transfer_id === null
                         ),
                     )
-                    ->modalDescription(fn(LedgerEntry $record): string => static::isAutoPosted($record)
-                        ? 'This line was posted automatically ('
+                    ->modalDescription(fn(LedgerEntry $record): string => match (true) {
+                        !static::isAutoPosted($record)
+                            => 'The line is removed from the balances. You can restore it from the Deleted filter.',
+                        $record->requisition_id !== null
+                            => 'This line is part of a requisition payout. Deleting it removes it from the balances. '
+                            . 'Once all the payout\'s lines, including any charge, are deleted, the payout can be recorded again on the requisition. '
+                            . 'You can also restore it from the Deleted filter.',
+                        default => 'This line was posted automatically ('
                             . static::sourceLabel($record->source_key)
-                            . '). Deleting it removes it from the balances; it will not be posted again. You can restore it from the Deleted filter.'
-                        : 'The line is removed from the balances. You can restore it from the Deleted filter.'),
+                            . '). Deleting it removes it from the balances; it will not be posted again. You can restore it from the Deleted filter.',
+                    }),
 
                 RestoreAction::make()->visible(fn(): bool => userCan(LedgerEntry::permission('delete'))),
             ])

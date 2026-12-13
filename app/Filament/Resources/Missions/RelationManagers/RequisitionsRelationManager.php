@@ -6,6 +6,7 @@ use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFMorphType;
 use App\Enums\PRFPaymentMethod;
 use App\Enums\PRFResponsibleDesk;
+use App\Filament\Resources\Requisitions\RequisitionResource;
 use App\Jobs\Requisition\RecallJob;
 use App\Jobs\Requisition\RequestReviewJob;
 use App\Models\AccountingEvent;
@@ -660,14 +661,16 @@ class RequisitionsRelationManager extends RelationManager
                                 Requisition $record,
                             ) => "Are you sure you want to recall requisition {$record->ulid}? All approvers and desk members will be notified not to take any action on this requisition.",
                         )
-                        ->action(function (Requisition $record): void {
-                            RecallJob::dispatchSync(
+                        ->action(function (Requisition $record, Action $action): void {
+                            if (!RequisitionResource::attempt(fn() => RecallJob::dispatchSync(
                                 $record->ulid,
                                 [
                                     'approval_notes' => 'Requisition recalled by requester',
                                 ],
                                 Auth::id(),
-                            );
+                            ))) {
+                                $action->cancel();
+                            }
                         })
                         ->successNotificationTitle('Requisition recalled successfully'),
                 ])

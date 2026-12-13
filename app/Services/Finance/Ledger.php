@@ -129,7 +129,7 @@ class Ledger
      *
      * A line deleted earlier (by mistake, or by a recall) comes back only if the account, amount
      * and date are the ones given now; otherwise it is discarded and posted afresh. It is a new
-     * payout unless one for the same amount was booked before.
+     * payout unless one was already booked, and then deleted, during the current approval.
      *
      * @return array{disbursement: LedgerEntry, charge: LedgerEntry|null, isNewPayout: bool}
      */
@@ -163,10 +163,12 @@ class Ledger
 
             $disbursementKey = "requisition:{$requisition->id}:disbursement";
             $chargeKey = "requisition:{$requisition->id}:charge";
-            $isNewPayout = LedgerEntry::withTrashed()
-                ->where('source_key', $disbursementKey)
-                ->where('amount', (int) $requisition->total_amount)
-                ->doesntExist();
+            $isNewPayout =
+                LedgerEntry::query()->where('source_key', $disbursementKey)->doesntExist()
+                && LedgerEntry::onlyTrashed()
+                    ->where('source_key', $disbursementKey)
+                    ->where('deleted_at', '>=', $requisition->approved_at ?? $requisition->created_at)
+                    ->doesntExist();
 
             $disbursement = $this->postPayout([
                 ...$shared,

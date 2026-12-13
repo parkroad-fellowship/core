@@ -5,6 +5,8 @@ namespace App\Filament\Resources\Requisitions;
 use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFResponsibleDesk;
 use App\Enums\PRFTransactionType;
+use App\Exceptions\RequisitionAlreadyPaidOut;
+use App\Exceptions\RequisitionRecallNeedsCashbook;
 use App\Filament\Forms\Schemas\ContentSchema;
 use App\Filament\Forms\Schemas\StatusSchema;
 use App\Filament\Resources\Requisitions\Pages\CreateRequisition;
@@ -21,6 +23,7 @@ use App\Jobs\Requisition\RequestReviewJob;
 use App\Models\FinancialAccount;
 use App\Models\LedgerEntry;
 use App\Models\Requisition;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkAction;
@@ -58,6 +61,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
 
 class RequisitionResource extends Resource
 {
@@ -568,8 +572,8 @@ class RequisitionResource extends Resource
 
                             ...static::disbursementFields(),
                         ])
-                        ->action(function (array $data, Requisition $record): void {
-                            ApproveJob::dispatchSync(
+                        ->action(function (array $data, Requisition $record, Action $action): void {
+                            if (!static::attempt(fn() => ApproveJob::dispatchSync(
                                 $record->ulid,
                                 [
                                     'approval_notes' => $data['approval_notes'] ?? null,
@@ -579,7 +583,9 @@ class RequisitionResource extends Resource
                                     'paid_on' => $data['paid_on'] ?? null,
                                 ],
                                 Auth::id(),
-                            );
+                            ))) {
+                                $action->cancel();
+                            }
                         })
                         ->successNotificationTitle('Requisition approved successfully')
                         ->visible(
@@ -609,8 +615,14 @@ class RequisitionResource extends Resource
                             ),
                         )
                         ->schema(static::disbursementFields(accountRequired: true))
-                        ->action(function (array $data, Requisition $record): void {
-                            RecordDisbursementJob::dispatchSync($record->ulid, $data, Auth::id());
+                        ->action(function (array $data, Requisition $record, Action $action): void {
+                            if (!static::attempt(fn() => RecordDisbursementJob::dispatchSync(
+                                $record->ulid,
+                                $data,
+                                Auth::id(),
+                            ))) {
+                                $action->cancel();
+                            }
                         })
                         ->successNotificationTitle('Disbursement recorded')
                         ->visible(
@@ -711,14 +723,16 @@ class RequisitionResource extends Resource
                                 Requisition $record,
                             ) => "Are you sure you want to recall requisition {$record->ulid}? All approvers and desk members will be notified not to take any action on this requisition.",
                         )
-                        ->action(function (Requisition $record): void {
-                            RecallJob::dispatchSync(
+                        ->action(function (Requisition $record, Action $action): void {
+                            if (!static::attempt(fn() => RecallJob::dispatchSync(
                                 $record->ulid,
                                 [
                                     'approval_notes' => 'Requisition recalled by requester',
                                 ],
                                 Auth::id(),
-                            );
+                            ))) {
+                                $action->cancel();
+                            }
                         })
                         ->successNotificationTitle('Requisition recalled successfully'),
                     // ->visible(fn (Requisition $record) => userCan(Requisition::permission('recall')) &&
@@ -784,7 +798,7 @@ class RequisitionResource extends Resource
                                 if ($record->approval_status === PRFApprovalStatus::PENDING) {
                                     // Same path as the API. Charges and references differ per payout, so a
                                     // bulk approval only shares the account and date.
-                                    ApproveJob::dispatchSync(
+                                    if (static::attempt(fn() => ApproveJob::dispatchSync(
                                         $record->ulid,
                                         [
                                             'approval_notes' => $data['approval_notes'] ?? null,
@@ -792,8 +806,9 @@ class RequisitionResource extends Resource
                                             'paid_on' => $data['paid_on'] ?? null,
                                         ],
                                         (int) Auth::id(),
-                                    );
-                                    $count++;
+                                    ))) {
+                                        $count++;
+                                    }
                                 }
                             }
 
@@ -855,6 +870,22 @@ class RequisitionResource extends Resource
                 ),
             ])
             ->paginated([10, 25, 50, 100]);
+    }
+
+    /**
+     * Runs a requisition job, showing a refusal as a notification. False when it was refused.
+     */
+    public static function attempt(Closure $job): bool
+    {
+        try {
+            $job();
+        } catch (RequisitionAlreadyPaidOut|RequisitionRecallNeedsCashbook|ValidationException $exception) {
+            Notification::make()->danger()->title($exception->getMessage())->send();
+
+            return false;
+        }
+
+        return true;
     }
 
     /**
