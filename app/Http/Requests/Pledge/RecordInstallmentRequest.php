@@ -3,10 +3,12 @@
 namespace App\Http\Requests\Pledge;
 
 use App\Enums\PRFPledgeInstallmentMethod;
+use App\Models\LedgerEntry;
 use App\Models\Pledge;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 /**
  * Request used when the Treasurer (or an internal client) records a
@@ -44,6 +46,24 @@ class RecordInstallmentRequest extends FormRequest
             'financial_account_ulid' => ['required', 'string', 'exists:financial_accounts,ulid'],
             'reference' => ['nullable', 'string', 'max:255'],
             'send_receipt' => ['sometimes', 'boolean'],
+        ];
+    }
+
+    /**
+     * @return array<int, callable>
+     */
+    public function after(): array
+    {
+        return [
+            function (Validator $validator): void {
+                // Every installment recorded here is receipted into an account.
+                if (!$this->user()->can(LedgerEntry::permission('create'))) {
+                    $validator->errors()->add(
+                        'financial_account_ulid',
+                        'Only someone who keeps the cashbook can say which account received it.',
+                    );
+                }
+            },
         ];
     }
 }

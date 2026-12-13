@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Pledges\RelationManagers;
 use App\Enums\PRFPledgeInstallmentMethod;
 use App\Jobs\Pledge\RecordInstallmentJob;
 use App\Models\FinancialAccount;
+use App\Models\LedgerEntry;
 use App\Models\PledgeInstallment;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\CreateAction;
@@ -78,6 +79,7 @@ class PledgeInstallmentsRelationManager extends RelationManager
                         ->columnSpanFull(),
                     Select::make('financial_account_ulid')
                         ->label('Received in')
+                        ->visible(fn(): bool => userCan(LedgerEntry::permission('create')))
                         ->options(
                             fn(): array => FinancialAccount::query()
                                 ->active()

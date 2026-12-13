@@ -44,6 +44,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rules\Unique;
 use Throwable;
 
 class FinancialAccountResource extends Resource
@@ -81,7 +82,10 @@ class FinancialAccountResource extends Resource
                                 placeholder: 'e.g., Paybill, M-Pesa, Bank',
                                 helperText: 'A unique name for this account within your fellowship',
                             )
-                                ->unique(ignoreRecord: true)
+                                ->unique(ignoreRecord: true, modifyRuleUsing: fn(Unique $rule) => $rule->where(
+                                    'tenant_id',
+                                    tenant('id'),
+                                ))
                                 ->prefixIcon('heroicon-o-wallet'),
 
                             Select::make('type')

@@ -5,6 +5,7 @@ namespace App\Filament\Resources\AccountingEvents\RelationManagers;
 use App\Jobs\Refund\CreateJob;
 use App\Models\AccountingEvent;
 use App\Models\FinancialAccount;
+use App\Models\LedgerEntry;
 use App\Models\Refund;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
@@ -65,6 +66,7 @@ class RefundsRelationManager extends RelationManager
 
             Select::make('financial_account_ulid')
                 ->label('Received in')
+                ->visible(fn(): bool => userCan(LedgerEntry::permission('create')))
                 ->options(
                     fn(): array => FinancialAccount::query()->active()->orderBy('name')->pluck('name', 'ulid')->all(),
                 )

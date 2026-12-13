@@ -14,6 +14,7 @@ use App\Models\AccountingEvent;
 use App\Models\AllocationEntry;
 use App\Models\ExpenseCategory;
 use App\Models\FinancialReport;
+use App\Models\LedgerEntry;
 use App\Services\Finance\AccountabilityRow;
 use App\Services\Finance\AccountabilityService;
 use BackedEnum;
@@ -530,7 +531,7 @@ class MonthlyAccountability extends Page implements HasTable
 
     protected function canReconcile(): bool
     {
-        return userCan(AccountingEvent::permission('edit'));
+        return userCan(LedgerEntry::permission('create'));
     }
 
     protected function export(Carbon $from, Carbon $to): void
