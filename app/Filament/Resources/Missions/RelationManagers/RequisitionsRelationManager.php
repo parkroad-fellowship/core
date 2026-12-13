@@ -239,8 +239,8 @@ class RequisitionsRelationManager extends RelationManager
                                             TextInput::make('amount')
                                                 ->label('Amount')
                                                 ->numeric()
-                                                ->required()
-                                                ->minValue(0)
+                                                ->disabled()
+                                                ->dehydrated(false)
                                                 ->prefix('KES')
                                                 ->placeholder('0.00')
                                                 ->live()
@@ -260,7 +260,7 @@ class RequisitionsRelationManager extends RelationManager
                                                         ? 'Total items: KES ' . number_format($totalAmount)
                                                         : '';
                                                 })
-                                                ->helperText('Amount to be paid'),
+                                                ->helperText('Follows the requisition total'),
 
                                             TextInput::make('reference')
                                                 ->label('Reference/Description')

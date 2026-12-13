@@ -44,6 +44,21 @@ class ExpenseCategory extends Model implements HasQueryBuilderCapabilities
         ];
     }
 
+    /**
+     * The database cascade would remove the items silently and leave requisition totals stale, so
+     * they are removed through the model first.
+     */
+    protected static function booted(): void
+    {
+        static::forceDeleting(function (ExpenseCategory $expenseCategory): void {
+            RequisitionItem::query()
+                ->withTrashed()
+                ->where('expense_category_id', $expenseCategory->id)
+                ->get()
+                ->each->forceDelete();
+        });
+    }
+
     public const INCLUDES = [
         'expenses',
     ];

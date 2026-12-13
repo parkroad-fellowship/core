@@ -21,9 +21,9 @@ class CreateJob
 
         $requisition = Requisition::where('ulid', $data['requisition_ulid'])->firstOrFail();
         $data['requisition_id'] = $requisition->id;
-        $data['amount'] = $requisition->total_amount;
         Arr::forget($data, 'requisition_ulid');
 
-        return PaymentInstruction::create($data);
+        // The model sets the amount from the requisition total once the record exists.
+        return PaymentInstruction::create($data)->refresh();
     }
 }

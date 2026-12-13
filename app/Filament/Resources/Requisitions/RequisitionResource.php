@@ -275,15 +275,14 @@ class RequisitionResource extends Resource
                 ->schema([
                     TextInput::make('total_amount')
                         ->label('Total Amount Requested')
-                        ->required()
+                        ->disabled()
+                        ->dehydrated(false)
                         ->numeric()
                         ->default(0)
                         ->prefix('KES')
-                        ->step(0.01)
                         ->placeholder('e.g., 25,000')
                         ->helperText('The total amount in Kenyan Shillings needed for this expense')
-                        ->formatStateUsing(fn(?int $state) => $state ? $state : 0)
-                        ->dehydrateStateUsing(fn(?string $state) => $state ? (int) $state : 0),
+                        ->formatStateUsing(fn(?int $state) => $state ? $state : 0),
                 ])
                 ->collapsible()
                 ->columns(1),

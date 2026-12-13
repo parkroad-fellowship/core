@@ -290,8 +290,8 @@ class RequisitionsRelationManager extends RelationManager
                                                     TextInput::make('amount')
                                                         ->label('💰 Amount')
                                                         ->numeric()
-                                                        ->required()
-                                                        ->minValue(0)
+                                                        ->disabled()
+                                                        ->dehydrated(false)
                                                         ->prefix('KES')
                                                         ->live()
                                                         ->afterStateHydrated(function ($state, $get, $set) {

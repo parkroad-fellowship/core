@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Spatie\Activitylog\Models\Concerns\LogsActivity;
 use Spatie\Activitylog\Support\LogOptions;
 use Spatie\QueryBuilder\AllowedFilter;
@@ -197,6 +198,29 @@ class Requisition extends Model implements HasQueryBuilderCapabilities
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults();
+    }
+
+    /**
+     * The total is always the sum of the live items, and the payment instruction pays that total.
+     * The row is locked so two items saved at once cannot leave the earlier sum behind.
+     */
+    public function recalculateTotal(): void
+    {
+        DB::transaction(function (): void {
+            $requisition = self::query()->withTrashed()->lockForUpdate()->find($this->getKey());
+
+            if ($requisition === null) {
+                return;
+            }
+
+            $total = (int) $requisition->requisitionItems()->sum('total_price');
+
+            $requisition->update(['total_amount' => $total]);
+            $requisition->paymentInstruction?->update(['amount' => $total]);
+
+            $this->total_amount = $total;
+            $this->syncOriginalAttribute('total_amount');
+        });
     }
 
     public function canBeRecalled(): bool

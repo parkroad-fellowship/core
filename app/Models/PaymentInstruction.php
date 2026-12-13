@@ -49,6 +49,20 @@ class PaymentInstruction extends Model implements HasQueryBuilderCapabilities
         ];
     }
 
+    /**
+     * The amount is never taken from whoever wrote the record: it follows the requisition total.
+     */
+    protected static function booted(): void
+    {
+        $followTotal = function (PaymentInstruction $paymentInstruction): void {
+            $paymentInstruction->requisition?->recalculateTotal();
+        };
+
+        static::created($followTotal);
+        // Not `saved`: the recalculation saves this record again, and only a real change may re-enter.
+        static::updated($followTotal);
+    }
+
     public const INCLUDES = [
         'requisition',
         'requisition.member',

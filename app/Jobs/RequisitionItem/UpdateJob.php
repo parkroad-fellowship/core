@@ -29,7 +29,6 @@ class UpdateJob
             'requisition_ulid' => Requisition::class,
             'expense_category_ulid' => ExpenseCategory::class,
         ]);
-        $attributes['total_price'] = $attributes['unit_price'] * $attributes['quantity'];
 
         $requisitionItem->update($attributes);
 
