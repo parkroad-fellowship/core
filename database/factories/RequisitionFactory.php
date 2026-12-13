@@ -25,7 +25,7 @@ class RequisitionFactory extends Factory
             'requisition_date' => now(),
             'responsible_desk' => PRFResponsibleDesk::MISSIONS_DESK,
             'approval_status' => PRFApprovalStatus::PENDING,
-            'total_amount' => $this->faker->numberBetween(1_000, 30_000),
+            'total_amount' => 0,
         ];
     }
 }

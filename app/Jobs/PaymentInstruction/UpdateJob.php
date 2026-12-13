@@ -30,6 +30,6 @@ class UpdateJob
 
         $paymentInstruction->update($attributes);
 
-        return $paymentInstruction->refresh();
+        return $paymentInstruction;
     }
 }

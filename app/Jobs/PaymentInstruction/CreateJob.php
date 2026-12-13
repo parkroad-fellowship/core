@@ -23,7 +23,6 @@ class CreateJob
         $data['requisition_id'] = $requisition->id;
         Arr::forget($data, 'requisition_ulid');
 
-        // The model sets the amount from the requisition total once the record exists.
-        return PaymentInstruction::create($data)->refresh();
+        return PaymentInstruction::create($data);
     }
 }

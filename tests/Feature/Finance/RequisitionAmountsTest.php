@@ -138,6 +138,17 @@ it('gives payment details saved without an amount the requisition total', functi
     expectAmounts($this->requisition, 4_050);
 });
 
+it('leaves a typed total alone when payment details are edited', function () {
+    $requisition = Requisition::factory()->create(['total_amount' => 5_000]);
+    $paymentInstruction = addPaymentInstruction($requisition);
+
+    actingAsTenantUser()->putJson(route('api.payment-instructions.update', $paymentInstruction->ulid), [
+        'recipient_name' => 'John',
+    ])->assertOk();
+
+    expectAmounts($requisition, 5_000);
+});
+
 it('updates an item when only the description is sent', function () {
     $item = addItem($this->requisition, 250, 4);
 
