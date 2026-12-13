@@ -3,6 +3,7 @@
 use App\Console\Commands\Finance\PruneImportsCommand;
 use App\Console\Commands\Finance\SendMonthlyReportsCommand;
 use App\Console\Commands\Mission\SendDayNudgesCommand;
+use App\Console\Commands\Mission\SendFollowUpsCommand;
 use App\Console\Commands\Payment\PollPaymentStatusCommand;
 use App\Console\Commands\Pledge\DispatchDueRemindersCommand;
 use App\Console\Commands\Pledge\ReconcilePaymentsCommand;
@@ -19,6 +20,13 @@ Schedule::command(ReconcilePaymentsCommand::class)->hourly()->withoutOverlapping
 
 // The morning push on mission days (the push ledger prevents duplicates).
 Schedule::command(SendDayNudgesCommand::class)
+    ->dailyAt('07:00')
+    ->timezone('Africa/Nairobi')
+    ->withoutOverlapping()
+    ->onOneServer();
+
+// Missions desk follow-ups: the day after a mission ends, plus a Monday digest (ledger prevents duplicates).
+Schedule::command(SendFollowUpsCommand::class)
     ->dailyAt('07:00')
     ->timezone('Africa/Nairobi')
     ->withoutOverlapping()
