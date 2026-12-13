@@ -30,6 +30,13 @@ class UpdateRequest extends FormRequest
             'narration' => ['nullable', 'string'],
             'unit_price' => ['sometimes', 'required', 'integer', 'min:0'],
             'quantity' => ['sometimes', 'required', 'integer', 'min:1'],
+            // What the fields held when the edit began; see RefusesStaleEdits.
+            'base' => ['sometimes', 'array'],
+            'base.expense_category_ulid' => ['nullable', 'string'],
+            'base.item_name' => ['nullable', 'string'],
+            'base.narration' => ['nullable', 'string'],
+            'base.unit_price' => ['nullable', 'integer'],
+            'base.quantity' => ['nullable', 'integer'],
         ];
     }
 }

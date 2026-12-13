@@ -28,6 +28,12 @@ class UpdateRequest extends FormRequest
             'requisition_date' => ['sometimes', 'required', 'date'],
             'responsible_desk' => ['sometimes', 'required', 'integer'],
             'remarks' => ['nullable', 'string'],
+            // What the fields held when the edit began; see RefusesStaleEdits.
+            'base' => ['sometimes', 'array'],
+            'base.accounting_event_ulid' => ['nullable', 'string'],
+            'base.requisition_date' => ['nullable', 'date'],
+            'base.responsible_desk' => ['nullable', 'integer'],
+            'base.remarks' => ['nullable', 'string'],
         ];
     }
 }

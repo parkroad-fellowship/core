@@ -339,7 +339,62 @@ it('does not reopen an approved requisition through an update', function () {
 
     actingAsTenantUser()->putJson(route('api.requisitions.update', $this->requisition->ulid), [
         'approval_status' => PRFApprovalStatus::PENDING->value,
-    ])->assertOk();
+    ])->assertUnprocessable();
 
     expect($this->requisition->fresh()->approval_status)->toBe(PRFApprovalStatus::APPROVED);
+});
+
+describe('an edit made on an older copy', function () {
+    beforeEach(function () {
+        $this->requisition->update(['remarks' => 'Fare', 'requisition_date' => '2026-12-10']);
+        $this->url = route('api.requisitions.update', $this->requisition->ulid);
+        $this->base = ['remarks' => 'Fare', 'requisition_date' => '2026-12-10T00:00:00.000Z'];
+    });
+
+    it('refuses an edit of a requisition someone else has since edited', function () {
+        $this->requisition->update(['remarks' => 'Fare and lunch']);
+
+        actingAsTenantUser()->putJson($this->url, [
+            'remarks' => 'Bus hire',
+            'requisition_date' => '2026-12-10',
+            'base' => $this->base,
+        ])->assertConflict()->assertJsonPath('code', 'stale');
+
+        expect($this->requisition->fresh()->remarks)->toBe('Fare and lunch');
+    });
+
+    it('takes an edit made on what the requisition holds, whatever moved its total', function () {
+        $this->requisition->update(['total_amount' => 500]);
+
+        actingAsTenantUser()->putJson($this->url, [
+            'remarks' => 'Bus hire',
+            'requisition_date' => '2026-12-11',
+            'base' => $this->base,
+        ])->assertOk();
+
+        expect($this->requisition->fresh()->remarks)->toBe('Bus hire');
+    });
+
+    it('refuses to edit a requisition once it has been sent', function () {
+        $this->requisition->update(['approval_status' => PRFApprovalStatus::UNDER_REVIEW]);
+
+        actingAsTenantUser()->putJson($this->url, ['remarks' => 'Bus hire'])->assertUnprocessable();
+
+        expect($this->requisition->fresh()->remarks)->toBe('Fare');
+    });
+
+    it('refuses an edit of an item someone else has since edited', function () {
+        $item = addItem($this->requisition, 1_000);
+        $item->update(['unit_price' => 1_200]);
+
+        actingAsTenantUser()
+            ->putJson(route('api.requisition-items.update', $item->ulid), [
+                'unit_price' => 900,
+                'base' => ['unit_price' => 1_000],
+            ])
+            ->assertConflict()
+            ->assertJsonPath('code', 'stale');
+
+        expect(RequisitionItem::query()->find($item->id)->unit_price)->toBe(1_200);
+    });
 });
