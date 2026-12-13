@@ -6,6 +6,7 @@ use App\Enums\PRFMorphType;
 use App\Models\MissionSession;
 use App\Models\Transcript;
 use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -22,21 +23,27 @@ class LinkJob
 
     public function handle(): Transcript
     {
-        $session = MissionSession::query()->where('ulid', $this->missionSessionULID)->firstOrFail();
+        // The session is locked so the AI session filler cannot remove it under the link.
+        return DB::transaction(function (): Transcript {
+            $session = MissionSession::query()
+                ->where('ulid', $this->missionSessionULID)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        if ($session->mission_id !== $this->transcript->recordingMissionID()) {
-            throw ValidationException::withMessages([
-                'mission_session_ulid' => 'The session is not part of the mission this was recorded on.',
+            if ($session->mission_id !== $this->transcript->recordingMissionID()) {
+                throw ValidationException::withMessages([
+                    'mission_session_ulid' => 'The session is not part of the mission this was recorded on.',
+                ]);
+            }
+
+            $this->transcript->update([
+                'mission_session_id' => $session->id,
+                'transcriptable_id' => $session->id,
+                'transcriptable_type' => PRFMorphType::MISSION_SESSION,
+                'linked_by_person_at' => now(),
             ]);
-        }
 
-        $this->transcript->update([
-            'mission_session_id' => $session->id,
-            'transcriptable_id' => $session->id,
-            'transcriptable_type' => PRFMorphType::MISSION_SESSION,
-            'linked_by_person_at' => now(),
-        ]);
-
-        return $this->transcript;
+            return $this->transcript;
+        });
     }
 }

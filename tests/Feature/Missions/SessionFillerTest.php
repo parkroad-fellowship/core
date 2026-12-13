@@ -7,6 +7,7 @@ use App\Enums\PRFSessionSource;
 use App\Events\MissionSession\SessionsFilledByAI;
 use App\Jobs\DebriefNote\CreateJob;
 use App\Jobs\MissionSession\FillFromNotesJob;
+use App\Jobs\MissionSession\UpdateJob;
 use App\Models\AppSetting;
 use App\Models\ClassGroup;
 use App\Models\DebriefNote;
@@ -28,7 +29,7 @@ beforeEach(function () {
     Queue::fake();
 
     fillerSwitch(true);
-    $this->mission = Mission::factory()->create();
+    $this->mission = Mission::factory()->create(['start_date' => '2026-12-15', 'end_date' => '2026-12-15']);
     DebriefNote::factory()->create(['mission_id' => $this->mission->id, 'note' => 'Form one heard about purpose.']);
     $this->classGroup = ClassGroup::factory()->create();
 });
@@ -261,3 +262,57 @@ it('raises SessionsFilledByAI only when something changed', function () {
     expect(MissionSession::query()->sole()->id)->toBe($first->id);
     Event::assertDispatchedTimes(SessionsFilledByAI::class, 1);
 });
+
+it('keeps the ulid of a revised session, so a person\'s edit still reaches it', function () {
+    $session = sessionOf($this->mission);
+    aiAnswers([
+        proposedSession([
+            'existing_session_ulid' => $session->ulid,
+            'starts_at' => '2026-12-15T11:00:00+00:00',
+            'ends_at' => '2026-12-15T12:00:00+00:00',
+        ]),
+    ]);
+
+    fillSessions($this->mission);
+
+    new UpdateJob([
+        'mission_ulid' => $this->mission->ulid,
+        'starts_at' => '2026-12-15 11:00:00',
+        'ends_at' => '2026-12-15 12:00:00',
+        'notes' => 'Mine',
+    ], $session->ulid)->handle();
+
+    expect(MissionSession::query()->sole()->id)
+        ->toBe($session->id)
+        ->and($session->refresh()->source)
+        ->toBe(PRFSessionSource::PERSON)
+        ->and($session->edited_by_person_at)
+        ->not->toBeNull();
+});
+
+it('rewords notes without raising SessionsFilledByAI', function () {
+    Event::fake([SessionsFilledByAI::class]);
+    $session = sessionOf($this->mission, ['facilitator_id' => null]);
+    aiAnswers([proposedSession(['existing_session_ulid' => $session->ulid, 'notes' => 'Said better'])]);
+
+    fillSessions($this->mission);
+
+    expect($session->refresh()->notes)->toBe('Said better');
+    Event::assertNotDispatched(SessionsFilledByAI::class);
+});
+
+it('takes one of two identical proposals', function () {
+    aiAnswers([proposedSession(), proposedSession(['notes' => 'Again'])]);
+
+    fillSessions($this->mission);
+
+    expect(MissionSession::query()->count())->toBe(1);
+});
+
+it('refuses a time without an offset or far from the mission', function (string $startsAt) {
+    aiAnswers([proposedSession(['starts_at' => $startsAt])]);
+
+    fillSessions($this->mission);
+
+    expect(MissionSession::query()->count())->toBe(0);
+})->with(['2026-12-15 09:00', '2025-12-15T09:00:00+00:00']);

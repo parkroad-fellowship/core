@@ -39,12 +39,17 @@ class SessionFiller
 
     private const MAX_SPEAKERS = 500;
 
+    private const ISO_8601 = '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/';
+
+    /** What is worth telling people about. Rewritten notes are not. */
+    private const ANNOUNCED = ['class_group_id', 'starts_at', 'ends_at', 'speaker_id', 'external_speaker_id'];
+
     public function __construct(
         private readonly AIServiceInterface $ai,
     ) {}
 
     /**
-     * @return int how many sessions and recording links changed
+     * @return int how many sessions were added, removed, or given a new time, class or speaker
      */
     public function fill(Mission $mission): int
     {
@@ -152,7 +157,7 @@ class SessionFiller
 
     /**
      * @param  array<string, mixed>  $result
-     * @return int how many sessions and recording links changed
+     * @return int how many sessions were added, removed, or given a new time, class or speaker
      */
     public function apply(Mission $mission, array $result): int
     {
@@ -162,36 +167,64 @@ class SessionFiller
             // One run at a time per mission.
             Mission::query()->whereKey($mission->id)->lockForUpdate()->value('id');
 
-            // Read again, locked: a person may have saved while the model was thinking. Recordings
-            // go first, so a link made meanwhile is seen before its session is judged.
-            $recordings = $this->recordings($mission)->lockForUpdate()->get();
+            // Read again, locked: a person may have saved while the model was thinking. Sessions
+            // go first, so no audio or link can land on one while this run judges it.
             $sessions = $this->sessions($mission)->lockForUpdate()->get();
+            $recordings = $this->recordings($mission)->lockForUpdate()->get();
 
             $replaceable = $this->replaceable($sessions, $recordings);
             $untouchable = $sessions->reject(fn(MissionSession $session): bool => $replaceable->contains($session));
 
+            // Proposals naming a session go first, so another cannot claim it by resemblance.
+            $ulids = $replaceable->pluck('ulid')->all();
+            usort(
+                $proposals,
+                fn(array $a, array $b): int => (
+                    (int) in_array($b['existing_session_ulid'] ?? null, $ulids, true) <=> (int) in_array(
+                        $a['existing_session_ulid'] ?? null,
+                        $ulids,
+                        true,
+                    )
+                ),
+            );
+
             $used = [];
             $assigned = [];
+            $seen = [];
             $understood = false;
             $changed = 0;
 
             foreach ($proposals as $proposal) {
                 $wanted = $this->movable($mission, $proposal, $recordings, $replaceable, $assigned);
-                $target = $untouchable->first(
+                $named = $sessions->first(
                     fn(MissionSession $session): bool => (
                         !$session->trashed()
                         && $session->ulid === ($proposal['existing_session_ulid'] ?? null)
                     ),
                 );
 
-                if ($target === null) {
-                    [$startsAt, $endsAt] = $this->times($proposal, $wanted);
+                if ($named !== null && $untouchable->contains($named)) {
+                    $target = $named;
+                } else {
+                    // The same AI session twice in one answer.
+                    if ($named !== null && in_array($named->id, $used, true)) {
+                        continue;
+                    }
+
+                    [$startsAt, $endsAt] = $this->times($mission, $proposal, $wanted, $named);
 
                     if ($startsAt === null || $endsAt === null) {
                         continue;
                     }
 
                     $classGroupID = $this->classGroupID($proposal);
+                    $slot = "{$classGroupID}|{$startsAt->getTimestamp()}|{$endsAt->getTimestamp()}";
+
+                    if (in_array($slot, $seen, true)) {
+                        continue;
+                    }
+
+                    $seen[] = $slot;
                     $clashes = $untouchable->filter(
                         fn(MissionSession $session): bool => $this->clashes(
                             $session,
@@ -213,15 +246,23 @@ class SessionFiller
                         $target = $same->count() === 1 ? $same->first() : null;
                     } else {
                         $attributes = $this->attributes($mission, $proposal, $startsAt, $endsAt, $classGroupID);
-                        $target = $replaceable->first(
-                            fn(MissionSession $session): bool => (
-                                !in_array($session->id, $used, true) && $this->matches($session, $attributes)
-                            ),
+                        $target = $named ?? $this->resembling(
+                            $replaceable->reject(fn(MissionSession $session): bool => in_array(
+                                $session->id,
+                                $used,
+                                true,
+                            )),
+                            $attributes,
                         );
 
                         if ($target === null) {
                             $target = MissionSession::create($attributes);
                             $changed++;
+                        } else {
+                            // Updated in place: an app may be holding this ulid.
+                            $target->fill($attributes);
+                            $changed += $target->isDirty(self::ANNOUNCED) ? 1 : 0;
+                            $target->save();
                         }
 
                         $used[] = $target->id;
@@ -243,7 +284,6 @@ class SessionFiller
                             'transcriptable_id' => $target->id,
                             'transcriptable_type' => PRFMorphType::MISSION_SESSION,
                         ]);
-                        $changed++;
                     }
                 }
             }
@@ -366,42 +406,56 @@ class SessionFiller
     }
 
     /**
-     * Stated times, else the span of the recordings. Null when neither says.
+     * Stated times, else those the session already has, else the span of the recordings. Null
+     * when none says.
      *
      * @param  array<array-key, mixed>  $proposal
      * @param  Collection<int, Transcript>  $recordings
      * @return array{?CarbonInterface, ?CarbonInterface}
      */
-    private function times(array $proposal, Collection $recordings): array
+    private function times(Mission $mission, array $proposal, Collection $recordings, ?MissionSession $revised): array
     {
         $timed = $recordings->whereNotNull('recorded_at');
-        $startsAt = $this->time($proposal['starts_at'] ?? null) ?? $timed->min('recorded_at');
-        $endsAt = $this->time($proposal['ends_at'] ?? null) ?? $timed
-            ->whereNotNull('duration_seconds')
-            ->map(fn(Transcript $recording) => $recording
+        $startsAt =
+            $this->time($mission, $proposal['starts_at'] ?? null)
+            ?? $revised?->getAttribute('starts_at')
+            ?? $timed->min('recorded_at');
+        $endsAt =
+            $this->time($mission, $proposal['ends_at'] ?? null)
+            ?? $revised?->getAttribute('ends_at')
+            ?? $timed->whereNotNull('duration_seconds')->map(fn(Transcript $recording) => $recording
                 ->recorded_at
                 ?->copy()
-                ->addSeconds((int) $recording->duration_seconds))
-            ->max();
+                ->addSeconds((int) $recording->duration_seconds))->max();
 
         if ($startsAt === null || $endsAt === null || !$endsAt->greaterThan($startsAt)) {
-            return [null, null];
+            return [$revised?->getAttribute('starts_at'), $revised?->getAttribute('ends_at')];
         }
 
         return [$startsAt, $endsAt];
     }
 
-    private function time(mixed $value): ?CarbonInterface
+    /**
+     * Only ISO 8601 with an offset, no more than a day outside the mission.
+     */
+    private function time(Mission $mission, mixed $value): ?CarbonInterface
     {
-        if (!is_string($value) || trim($value) === '') {
+        if (!is_string($value) || preg_match(self::ISO_8601, $value) !== 1) {
             return null;
         }
 
         try {
-            return Carbon::parse($value)->setTimezone(config()->string('app.timezone'));
+            $time = Carbon::parse($value)->setTimezone(config()->string('app.timezone'));
         } catch (Throwable) {
             return null;
         }
+
+        $within = $time->between(
+            $mission->start_date->copy()->startOfDay()->subDay(),
+            $mission->end_date->copy()->endOfDay()->addDay(),
+        );
+
+        return $within ? $time : null;
     }
 
     /**
@@ -492,10 +546,11 @@ class SessionFiller
         }
 
         $lower = mb_strtolower($name);
-        $namesake = Member::query()->whereRaw('lower(full_name) = ?', [$lower])->first();
+        $namesakes = $team->filter(fn(Member $member): bool => mb_strtolower((string) $member->full_name) === $lower);
 
-        if ($namesake !== null) {
-            return [$namesake->id, null];
+        // Two of the team share the name: which one spoke is a guess.
+        if ($namesakes->isNotEmpty()) {
+            return [$namesakes->count() === 1 ? $namesakes->first()?->id : null, null];
         }
 
         $speaker = Speaker::query()->whereRaw('lower(name) = ?', [$lower])->first();
@@ -506,6 +561,36 @@ class SessionFiller
         }
 
         return [null, $speaker->id];
+    }
+
+    /**
+     * The earlier AI session a proposal is rewriting without saying so: identical, or the only one
+     * for that class at that time.
+     *
+     * @param  Collection<int, MissionSession>  $candidates
+     * @param  array<string, mixed>  $attributes
+     */
+    private function resembling(Collection $candidates, array $attributes): ?MissionSession
+    {
+        $identical = $candidates->first(fn(MissionSession $session): bool => $this->matches($session, $attributes));
+
+        if ($identical !== null || $attributes['class_group_id'] === null) {
+            return $identical;
+        }
+
+        $same = $candidates->filter(
+            fn(MissionSession $session): bool => (
+                $session->class_group_id === $attributes['class_group_id']
+                && $this->clashes(
+                    $session,
+                    $attributes['starts_at'],
+                    $attributes['ends_at'],
+                    $attributes['class_group_id'],
+                )
+            ),
+        );
+
+        return $same->count() === 1 ? $same->first() : null;
     }
 
     /**
