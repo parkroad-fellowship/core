@@ -20,6 +20,12 @@ class DeleteJob
         $paymentInstruction = PaymentInstruction::query()->where('ulid', $this->ulid)->firstOrFail();
 
         DB::transaction(function () use ($paymentInstruction): void {
+            // A locking read: the row cannot move to another requisition before this commits.
+            $paymentInstruction = PaymentInstruction::query()
+                ->whereKey($paymentInstruction->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
             Requisition::lockForChange($paymentInstruction->requisition_id);
 
             $paymentInstruction->delete();

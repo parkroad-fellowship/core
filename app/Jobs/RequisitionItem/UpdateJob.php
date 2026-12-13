@@ -32,6 +32,12 @@ class UpdateJob
         ]);
 
         return DB::transaction(function () use ($requisitionItem, $attributes): RequisitionItem {
+            // A locking read: the row cannot move to another requisition before this commits.
+            $requisitionItem = RequisitionItem::query()
+                ->whereKey($requisitionItem->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
             // Moving it changes both requisitions.
             Requisition::lockForChange(
                 $requisitionItem->requisition_id,

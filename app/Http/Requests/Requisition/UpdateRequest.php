@@ -2,7 +2,6 @@
 
 namespace App\Http\Requests\Requisition;
 
-use App\Enums\PRFApprovalStatus;
 use App\Models\Requisition;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -29,8 +28,6 @@ class UpdateRequest extends FormRequest
             'requisition_date' => ['sometimes', 'required', 'date'],
             'responsible_desk' => ['sometimes', 'required', 'integer'],
             'remarks' => ['nullable', 'string'],
-            'approval_status' => ['sometimes', 'integer', 'in:' . implode(',', PRFApprovalStatus::getElements())],
-            'approval_notes' => ['nullable', 'string'],
         ];
     }
 }

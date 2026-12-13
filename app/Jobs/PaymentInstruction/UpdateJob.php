@@ -30,6 +30,12 @@ class UpdateJob
         ]);
 
         return DB::transaction(function () use ($paymentInstruction, $attributes): PaymentInstruction {
+            // A locking read: the row cannot move to another requisition before this commits.
+            $paymentInstruction = PaymentInstruction::query()
+                ->whereKey($paymentInstruction->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
             // Moving it changes both requisitions.
             Requisition::lockForChange(
                 $paymentInstruction->requisition_id,

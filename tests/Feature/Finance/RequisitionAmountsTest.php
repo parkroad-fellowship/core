@@ -289,3 +289,22 @@ it('refuses moving an item into an approved requisition', function () {
 
     expect($item->fresh()->requisition_id)->toBe($this->requisition->id);
 });
+
+it('does not approve a requisition through an update', function () {
+    actingAsTenantUser()->putJson(route('api.requisitions.update', $this->requisition->ulid), [
+        'approval_status' => PRFApprovalStatus::APPROVED->value,
+    ])->assertOk();
+
+    expect($this->requisition->fresh()->approval_status)->toBe(PRFApprovalStatus::PENDING);
+    expect(AllocationEntry::query()->where('requisition_id', $this->requisition->id)->count())->toBe(0);
+});
+
+it('does not reopen an approved requisition through an update', function () {
+    markApproved($this->requisition);
+
+    actingAsTenantUser()->putJson(route('api.requisitions.update', $this->requisition->ulid), [
+        'approval_status' => PRFApprovalStatus::PENDING->value,
+    ])->assertOk();
+
+    expect($this->requisition->fresh()->approval_status)->toBe(PRFApprovalStatus::APPROVED);
+});

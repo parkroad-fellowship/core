@@ -20,6 +20,12 @@ class DeleteJob
         $requisitionItem = RequisitionItem::query()->where('ulid', $this->ulid)->firstOrFail();
 
         DB::transaction(function () use ($requisitionItem): void {
+            // A locking read: the row cannot move to another requisition before this commits.
+            $requisitionItem = RequisitionItem::query()
+                ->whereKey($requisitionItem->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
             Requisition::lockForChange($requisitionItem->requisition_id);
 
             $requisitionItem->delete();
