@@ -12,24 +12,23 @@ final class PledgeTenantResolver
 {
     public function resolve(?string $requested = null): ?Tenant
     {
-        $active = Tenant::query()->where('is_active', true);
+        // `is_active` lives in the tenant's JSON data, not in a column, so it is read from the model.
+        $active = Tenant::query()
+            ->with('domains')
+            ->get()
+            ->filter(fn(Tenant $tenant): bool => $tenant->getAttribute('is_active') !== false);
 
         if (filled($requested)) {
-            return Str::isUlid($requested) ? $active->whereKey($requested)->first() : null;
+            return Str::isUlid($requested) ? $active->firstWhere('id', $requested) : null;
         }
 
-        $configured = (clone $active)
-            ->whereHas('domains', fn($query) => $query->whereIn(
-                'domain',
-                config()->array('prf.app.giving.pledge_tenant_domains'),
-            ))
-            ->first();
+        $domains = config()->array('prf.app.giving.pledge_tenant_domains');
 
-        if ($configured !== null) {
-            return $configured;
-        }
+        $configured = $active->first(
+            fn(Tenant $tenant): bool => $tenant->domains->pluck('domain')->intersect($domains)->isNotEmpty(),
+        );
 
         // A single organisation needs no domain to be told apart.
-        return (clone $active)->count() === 1 ? $active->first() : null;
+        return $configured ?? ($active->count() === 1 ? $active->first() : null);
     }
 }

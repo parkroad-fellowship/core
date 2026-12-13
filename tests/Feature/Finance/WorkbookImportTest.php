@@ -672,9 +672,11 @@ it('refuses rows dated before an opening set by hand, mid-year or after earlier 
     string $setOn,
     int $year,
 ) {
-    $imported === null
-        ? FinancialAccount::factory()->create()
-        : importCashbook(yearBook($imported, null), year: $imported);
+    // With no history, the seeded bank account is all there is.
+    if ($imported !== null) {
+        importCashbook(yearBook($imported, null), year: $imported);
+    }
+
     setOpeningByHand(700, $setOn);
     $path = yearBook($year, 1_000);
     $before = LedgerEntry::query()->count();

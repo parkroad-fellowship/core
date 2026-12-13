@@ -143,3 +143,10 @@ it('does not guess which organisation a signed-out pledge is for', function () {
 
     expect($resolver->resolve())->toBeNull()->and($resolver->resolve($named->id)?->id)->toBe($named->id);
 });
+
+it('never sends a signed-out pledge to a disabled organisation', function () {
+    $disabled = createTenant();
+    $disabled->update(['is_active' => false]);
+
+    expect(new PledgeTenantResolver()->resolve($disabled->id))->toBeNull();
+});
