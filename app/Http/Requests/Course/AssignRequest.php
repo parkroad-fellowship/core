@@ -38,8 +38,11 @@ class AssignRequest extends FormRequest
      */
     private function existsInTenant(string $table): Exists
     {
-        return Rule::exists($table, 'ulid')
-            ->where('tenant_id', tenancy()->tenant?->getTenantKey())
-            ->whereNull('deleted_at');
+        return Rule::exists($table, 'ulid')->where('tenant_id', $this->tenantKey())->whereNull('deleted_at');
+    }
+
+    private function tenantKey(): string
+    {
+        return (string) tenancy()->tenant?->getTenantKey();
     }
 }

@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Http\Resources\Course;
+namespace App\Http\Resources\CourseProgress;
 
 use App\Enums\PRFCompletionStatus;
 use App\Models\CourseMember;
@@ -13,7 +13,7 @@ use Illuminate\Support\Collection;
  *
  * @mixin \App\Models\Course
  */
-class ProgressResource extends JsonResource
+class Resource extends JsonResource
 {
     /**
      * @return array<string, mixed>
@@ -21,13 +21,7 @@ class ProgressResource extends JsonResource
     public function toArray(Request $request): array
     {
         /** @var Collection<int, CourseMember> $enrolments */
-        $enrolments = $this
-            ->courseMembers()
-            ->whereHas('member')
-            ->with('member:id,ulid,full_name')
-            ->get()
-            ->sortBy('member.full_name', SORT_NATURAL | SORT_FLAG_CASE)
-            ->values();
+        $enrolments = $this->courseMembers->sortBy('member.full_name', SORT_NATURAL | SORT_FLAG_CASE)->values();
 
         return [
             'entity' => 'course-progress',
@@ -41,7 +35,7 @@ class ProgressResource extends JsonResource
             'members' => $enrolments->map(fn(CourseMember $enrolment): array => [
                 'ulid' => $enrolment->member->ulid,
                 'full_name' => $enrolment->member->full_name,
-                'status' => $enrolment->completion_status,
+                'status' => $enrolment->completion_status->value,
                 'percent' => $enrolment->percent_complete,
             ])->all(),
         ];
