@@ -251,7 +251,11 @@ class AccountTransferResource extends Resource
                     ->tooltip('View this transfer'),
 
                 EditAction::make()
-                    ->visible(fn(): bool => userCan(AccountTransfer::permission('edit')))
+                    ->visible(
+                        fn(AccountTransfer $record): bool => (
+                            userCan(AccountTransfer::permission('edit')) && !$record->trashed()
+                        ),
+                    )
                     ->tooltip('Correct this transfer (its cashbook lines are re-posted)'),
             ])
             ->toolbarActions([

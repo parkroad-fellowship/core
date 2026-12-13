@@ -8,7 +8,6 @@ use App\Enums\PRFLedgerFlow;
 use App\Enums\PRFReceiptChannel;
 use App\Enums\PRFResponsibleDesk;
 use App\Exceptions\LedgerLineHasOwner;
-use App\Exceptions\RequisitionPayoutNotRestorable;
 use App\Filament\Resources\AccountTransfers\AccountTransferResource;
 use App\Filament\Resources\LedgerEntries\Pages\ListLedgerEntries;
 use App\Filament\Resources\LedgerEntries\Pages\ReceiptIncome;
@@ -52,9 +51,11 @@ use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use InvalidArgumentException;
+use Throwable;
 
 /**
  * The treasurer's cashbook: every shilling in or out, receipted income and payments.
@@ -193,6 +194,7 @@ class LedgerEntryResource extends Resource
     public static function restoreAllowed(Collection $records): void
     {
         $refused = 0;
+        $reasons = [];
 
         // Payout lines before their charges, which they bring back with them.
         $ordered = $records->sortBy(fn(LedgerEntry $record): bool => !$record->isPayout());
@@ -204,17 +206,20 @@ class LedgerEntryResource extends Resource
                 continue;
             }
 
-            if ($line->canBeRestored()) {
+            $refusal = $line->restoreRefusal();
+
+            if ($refusal === null) {
                 $line->restore();
             } else {
                 $refused++;
+                $reasons[$refusal->getMessage()] = true;
             }
         }
 
         Notification::make()
             ->status($refused === 0 ? 'success' : 'warning')
             ->title($refused === 0 ? 'Restored' : "Skipped {$refused}")
-            ->body($refused === 0 ? null : new RequisitionPayoutNotRestorable()->getMessage())
+            ->body($refused === 0 ? null : implode(' ', array_keys($reasons)))
             ->send();
     }
 
@@ -506,9 +511,26 @@ class LedgerEntryResource extends Resource
                     Action::make('print_pdf')
                         ->label('Print / Download PDF')
                         ->icon('heroicon-o-printer')
-                        ->action(fn(LedgerEntry $record) => response()->streamDownload(function () use ($record): void {
-                            print app(ReceiptDocument::class)->pdf($record);
-                        }, app(ReceiptDocument::class)->filename($record))),
+                        ->action(function (LedgerEntry $record) {
+                            // Rendered before the download starts, so a failure can still be shown.
+                            try {
+                                $pdf = app(ReceiptDocument::class)->pdf($record);
+                            } catch (Throwable $exception) {
+                                report($exception);
+
+                                Notification::make()
+                                    ->danger()
+                                    ->title('Receipt not downloaded')
+                                    ->body('The PDF could not be made. Please try again shortly.')
+                                    ->send();
+
+                                return null;
+                            }
+
+                            return response()->streamDownload(function () use ($pdf): void {
+                                print $pdf;
+                            }, app(ReceiptDocument::class)->filename($record));
+                        }),
 
                     Action::make('email_receipt')
                         ->label('Email receipt')
@@ -555,7 +577,7 @@ class LedgerEntryResource extends Resource
                                     'recipient' => $data['phone'],
                                     'requested_by' => auth()->id(),
                                 ]);
-                            } catch (InvalidArgumentException $exception) {
+                            } catch (InvalidArgumentException|ModelNotFoundException $exception) {
                                 Notification::make()
                                     ->danger()
                                     ->title('Receipt not shared')
@@ -789,7 +811,7 @@ class LedgerEntryResource extends Resource
                 'recipient' => $recipient,
                 'requested_by' => auth()->id(),
             ]);
-        } catch (InvalidArgumentException $exception) {
+        } catch (InvalidArgumentException|ModelNotFoundException $exception) {
             Notification::make()->danger()->title('Receipt not sent')->body($exception->getMessage())->send();
 
             return;

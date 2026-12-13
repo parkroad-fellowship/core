@@ -70,7 +70,8 @@ it('refuses deleting a pledge instalment line', function () {
 it('lets a line go once the record that owned it is deleted', function () {
     $installment = PledgeInstallment::factory()->create(['pledge_id' => Pledge::factory()->create()->id]);
     $line = LedgerEntry::factory()->create(['pledge_installment_id' => $installment->id]);
-    $installment->delete();
+    // Quietly, as a row deleted before instalments took their lines with them.
+    $installment->deleteQuietly();
 
     actingAsTenantUser()->deleteJson(route('api.ledger-entries.destroy', $line->ulid))->assertNoContent();
 

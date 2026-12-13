@@ -55,7 +55,7 @@ class PledgeInstallmentsRelationManager extends RelationManager
                 ->schema([
                     TextInput::make('amount')
                         ->label('Amount received')
-                        ->numeric()
+                        ->integer()
                         ->required()
                         ->minValue(1)
                         ->prefix('KES')
@@ -128,12 +128,21 @@ class PledgeInstallmentsRelationManager extends RelationManager
                     ], Auth::user()))
                     ->visible(fn(): bool => userCan(PledgeInstallment::permission('create'))),
                 BulkActionGroup::make([
-                    DeleteBulkAction::make(),
-                    ForceDeleteBulkAction::make(),
-                    RestoreBulkAction::make(),
+                    DeleteBulkAction::make()->visible(fn(): bool => self::canChangeInstalments('delete')),
+                    ForceDeleteBulkAction::make()->visible(fn(): bool => self::canChangeInstalments('forceDelete')),
+                    RestoreBulkAction::make()->visible(fn(): bool => self::canChangeInstalments('restore')),
                 ]),
             ])
             ->defaultSort('fulfilled_on', 'desc');
+    }
+
+    /**
+     * Removing or restoring an instalment does the same to its cashbook line, so it takes the
+     * cashbook's permission too.
+     */
+    private static function canChangeInstalments(string $ability): bool
+    {
+        return userCan(PledgeInstallment::permission($ability)) && userCan(LedgerEntry::permission('delete'));
     }
 
     public static function getEloquentQuery(): Builder

@@ -11,10 +11,9 @@ use App\Filament\Resources\FinancialAccounts\Pages\EditFinancialAccount;
 use App\Filament\Resources\FinancialAccounts\Pages\ListFinancialAccounts;
 use App\Filament\Resources\FinancialAccounts\Pages\ViewFinancialAccount;
 use App\Filament\Resources\FinancialAccounts\RelationManagers\LedgerEntriesRelationManager;
-use App\Jobs\LedgerEntry\CreateJob as CreateLedgerEntryJob;
+use App\Jobs\FinancialAccount\SetOpeningBalanceJob;
 use App\Models\FinancialAccount;
 use App\Models\LedgerEntry;
-use App\Services\Finance\ChartOfAccounts;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
@@ -122,7 +121,7 @@ class FinancialAccountResource extends Resource
         ]);
     }
 
-    public static function refuseIfItHasLines(DeleteAction $action, FinancialAccount $account): void
+    public static function refuseIfItHasLines(Action $action, FinancialAccount $account): void
     {
         if (!$account->hasLines()) {
             return;
@@ -385,18 +384,12 @@ class FinancialAccountResource extends Resource
                 TextInput::make('description')->label('Description')->default('Opening balance')->maxLength(255),
             ])
             ->action(function (array $data, ?FinancialAccount $record = null): void {
-                $amount = (int) $data['amount'];
-
                 try {
-                    $category = app(ChartOfAccounts::class)->openingBalance();
-
-                    CreateLedgerEntryJob::dispatchSync([
+                    SetOpeningBalanceJob::dispatchSync([
                         'financial_account_ulid' => $data['financial_account_ulid'] ?? $record?->ulid,
-                        'ledger_category_ulid' => $category->ulid,
-                        'amount' => abs($amount),
-                        'flow' => ($amount < 0 ? PRFLedgerFlow::PAYMENT : PRFLedgerFlow::RECEIPT)->value,
+                        'amount' => (int) $data['amount'],
                         'transacted_on' => $data['transacted_on'],
-                        'description' => $data['description'] ?? 'Opening balance',
+                        'description' => $data['description'] ?? null,
                         'recorded_by' => Auth::id(),
                     ]);
                 } catch (Throwable $exception) {
@@ -415,7 +408,12 @@ class FinancialAccountResource extends Resource
                     ->body('The account balance has been updated.')
                     ->send();
             })
-            ->visible(fn(): bool => userCan(LedgerEntry::permission('create')))
+            ->visible(
+                fn(?FinancialAccount $record = null): bool => (
+                    userCan(LedgerEntry::permission('create')) && !$record?->trashed()
+                ),
+            )
+            ->modalDescription('This replaces any opening balance already recorded for the account.')
             ->tooltip('Post the account starting balance to the cashbook');
     }
 

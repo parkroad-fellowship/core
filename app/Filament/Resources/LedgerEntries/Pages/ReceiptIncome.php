@@ -166,6 +166,8 @@ class ReceiptIncome extends CreateRecord
                         ->preload()
                         ->native(false)
                         ->live()
+                        ->prohibits('pledge_ulid')
+                        ->validationMessages(['prohibits' => 'Pick a pledge or a membership, not both.'])
                         ->afterStateUpdated(function ($state, Set $set, Get $get): void {
                             if (blank($state)) {
                                 return;
@@ -185,7 +187,8 @@ class ReceiptIncome extends CreateRecord
                                 $set('ledger_category_ulid', $subscription->ulid);
                             }
 
-                            $set('amount', $membership->type?->getPrice() ?? $get('amount'));
+                            // A Friend membership has no price; keep the amount already entered.
+                            $set('amount', $membership->type?->getPrice() ?: $get('amount'));
                             $set('member_ulid', $membership->member?->ulid);
                             $set('counterparty', $membership->member?->full_name);
                             $set('giver_email', $membership->member?->personal_email);
@@ -311,7 +314,12 @@ class ReceiptIncome extends CreateRecord
                 . number_format($entry->amount)
                 . ' received into '
                 . ($entry->financialAccount?->name ?? 'the account')
-                . '.',
+                . '.'
+                . (
+                    ($this->data['send_receipt'] ?? false) && blank($entry->giver_email) && blank($entry->giver_phone)
+                        ? ' No receipt was sent: there is no email or phone for the giver.'
+                        : ''
+                ),
             )
             ->persistent()
             ->actions([

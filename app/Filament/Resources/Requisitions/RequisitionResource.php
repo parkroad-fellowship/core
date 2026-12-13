@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Requisitions;
 use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFResponsibleDesk;
 use App\Enums\PRFTransactionType;
+use App\Exceptions\NoAccount;
 use App\Exceptions\RequisitionAlreadyPaidOut;
 use App\Exceptions\RequisitionPaidOutsideLedger;
 use App\Exceptions\RequisitionRecallAfterPayment;
@@ -25,6 +26,7 @@ use App\Jobs\Requisition\RejectJob;
 use App\Jobs\Requisition\RequestReviewJob;
 use App\Models\FinancialAccount;
 use App\Models\LedgerEntry;
+use App\Models\Member;
 use App\Models\Requisition;
 use Closure;
 use Filament\Actions\Action;
@@ -63,6 +65,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
@@ -804,7 +807,7 @@ class RequisitionResource extends Resource
                                 ->helperText('These notes will be applied to all selected requisitions')
                                 ->rows(3),
 
-                            ...static::disbursementFields(),
+                            ...static::disbursementFields(perPayout: false),
                         ])
                         ->action(function (Collection $records, array $data): void {
                             $count = 0;
@@ -950,9 +953,20 @@ class RequisitionResource extends Resource
         try {
             $job();
         } catch (
-            RequisitionAlreadyPaidOut|RequisitionPaidOutsideLedger|RequisitionRecallAfterPayment|ValidationException $exception
+            RequisitionAlreadyPaidOut|RequisitionPaidOutsideLedger|RequisitionRecallAfterPayment|ValidationException|NoAccount $exception
         ) {
             Notification::make()->danger()->title($exception->getMessage())->send();
+
+            return false;
+        } catch (ModelNotFoundException $exception) {
+            Notification::make()
+                ->danger()
+                ->title(
+                    $exception->getModel() === Member::class
+                        ? 'Your login has no member profile, so you cannot do this.'
+                        : 'A record this needs no longer exists.',
+                )
+                ->send();
 
             return false;
         }
@@ -974,7 +988,7 @@ class RequisitionResource extends Resource
      *
      * @return array<int, \Filament\Schemas\Components\Component>
      */
-    public static function disbursementFields(bool $accountRequired = false): array
+    public static function disbursementFields(bool $accountRequired = false, bool $perPayout = true): array
     {
         return [
             Section::make('Paid out from')
@@ -1008,6 +1022,7 @@ class RequisitionResource extends Resource
 
                     Grid::make(2)
                         ->columnSpanFull()
+                        ->visible($perPayout)
                         ->schema([
                             TextInput::make('charge')
                                 ->label('Transaction charge')

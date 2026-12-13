@@ -35,7 +35,19 @@ class EditFinancialAccount extends EditRecord
                         $record,
                     ),
                 ),
-            ForceDeleteAction::make()->visible(fn(): bool => userCan(FinancialAccount::permission('forceDelete'))),
+            ForceDeleteAction::make()
+                ->visible(
+                    fn(FinancialAccount $record): bool => (
+                        userCan(FinancialAccount::permission('forceDelete')) && !$record->hasLines()
+                    ),
+                )
+                // A line may have been posted since the page was drawn.
+                ->before(
+                    fn(
+                        ForceDeleteAction $action,
+                        FinancialAccount $record,
+                    ) => FinancialAccountResource::refuseIfItHasLines($action, $record),
+                ),
             RestoreAction::make()->visible(fn(): bool => userCan(FinancialAccount::permission('restore'))),
         ];
     }

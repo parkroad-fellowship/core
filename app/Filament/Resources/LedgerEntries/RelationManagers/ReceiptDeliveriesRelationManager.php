@@ -9,6 +9,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use InvalidArgumentException;
 
 /**
@@ -75,11 +76,15 @@ class ReceiptDeliveriesRelationManager extends RelationManager
                             'recipient' => $record->recipient,
                             'requested_by' => auth()->id(),
                         ]);
-                    } catch (InvalidArgumentException $exception) {
+                    } catch (InvalidArgumentException|ModelNotFoundException $exception) {
                         Notification::make()
                             ->danger()
                             ->title('Receipt not resent')
-                            ->body($exception->getMessage())
+                            ->body(
+                                $exception instanceof ModelNotFoundException
+                                    ? 'This cashbook line has been deleted.'
+                                    : $exception->getMessage(),
+                            )
                             ->send();
 
                         return;

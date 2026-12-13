@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Contracts\HasQueryBuilderCapabilities;
+use App\Enums\PRFLedgerFlow;
 use App\Enums\PRFMembershipType;
 use App\Models\Concerns\HasModelPermissions;
 use App\Models\Concerns\HasULID;
@@ -63,6 +64,24 @@ class Membership extends Model implements HasQueryBuilderCapabilities
     public function spiritualYear(): BelongsTo
     {
         return $this->belongsTo(SpiritualYear::class);
+    }
+
+    /**
+     * Brings the membership in line with the fee lines in the cashbook: approved once they cover
+     * the price. `keepApproval` leaves an approval given by hand in place when money comes in.
+     */
+    public function settleFee(bool $keepApproval = false): void
+    {
+        $paid = (int) LedgerEntry::query()
+            ->where('membership_id', $this->id)
+            ->where('flow', PRFLedgerFlow::RECEIPT)
+            ->sum('amount');
+        $price = $this->type?->getPrice() ?? 0;
+
+        $this->update([
+            'amount' => $paid > 0 ? $paid : $price,
+            'approved' => $paid > 0 && $paid >= $price || $keepApproval && $this->approved,
+        ]);
     }
 
     public static function filters(): array

@@ -8,6 +8,7 @@ use App\Enums\PRFDeliveryStatus;
 use App\Enums\PRFLedgerCategoryKind;
 use App\Enums\PRFLedgerChannel;
 use App\Enums\PRFLedgerFlow;
+use App\Exceptions\LedgerLineOwnerDeleted;
 use App\Exceptions\RequisitionPayoutNotRestorable;
 use App\Models\Concerns\HasModelPermissions;
 use App\Models\Concerns\HasULID;
@@ -24,6 +25,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use RuntimeException;
 use Spatie\Activitylog\Models\Concerns\LogsActivity;
 use Spatie\Activitylog\Support\LogOptions;
 use Spatie\QueryBuilder\AllowedFilter;
@@ -91,6 +93,15 @@ class LedgerEntry extends Model implements HasQueryBuilderCapabilities
     public const SORTS = ['created_at', 'updated_at', 'transacted_on', 'amount'];
 
     /**
+     * The records that own lines: foreign key => [model, start of the source keys it posts].
+     */
+    private const OWNERS = [
+        'account_transfer_id' => [AccountTransfer::class, 'transfer:'],
+        'refund_id' => [Refund::class, 'refund:'],
+        'pledge_installment_id' => [PledgeInstallment::class, 'pledge_installment:'],
+    ];
+
+    /**
      * The relations in INCLUDES, plus `thankYou`: not a relation, only a request for the resource
      * to prepare the message to the giver.
      *
@@ -111,7 +122,8 @@ class LedgerEntry extends Model implements HasQueryBuilderCapabilities
     }
 
     /**
-     * A requisition's payout and its transfer charge go and come back together.
+     * A requisition's payout and its transfer charge go and come back together, and a membership
+     * stays in step with the fee lines receipted against it.
      */
     protected static function booted(): void
     {
@@ -122,7 +134,24 @@ class LedgerEntry extends Model implements HasQueryBuilderCapabilities
         });
 
         static::restoring(function (LedgerEntry $entry): void {
-            throw_unless($entry->canBeRestored(), RequisitionPayoutNotRestorable::class);
+            $refusal = $entry->restoreRefusal();
+
+            if ($refusal !== null) {
+                throw $refusal;
+            }
+        });
+
+        // A restore saves the line, so it is covered here too.
+        static::saved(function (LedgerEntry $entry): void {
+            if ($entry->wasRecentlyCreated) {
+                $entry->settleMembership(keepApproval: true);
+            } elseif ($entry->wasChanged(['amount', 'flow', 'deleted_at'])) {
+                $entry->settleMembership();
+            }
+        });
+
+        static::deleted(function (LedgerEntry $entry): void {
+            $entry->settleMembership();
         });
 
         static::restored(function (LedgerEntry $entry): void {
@@ -145,6 +174,16 @@ class LedgerEntry extends Model implements HasQueryBuilderCapabilities
         return DB::transaction(fn(): bool => (bool) $this->restoreRow());
     }
 
+    /**
+     * Queried rather than read off the relation, which lines loaded in bulk may not lazy load.
+     */
+    private function settleMembership(bool $keepApproval = false): void
+    {
+        if ($this->membership_id !== null) {
+            $this->membership()->first()?->settleFee($keepApproval);
+        }
+    }
+
     public function isPayout(): bool
     {
         return (
@@ -161,12 +200,47 @@ class LedgerEntry extends Model implements HasQueryBuilderCapabilities
             ->first();
     }
 
+    public function canBeRestored(): bool
+    {
+        return $this->restoreRefusal() === null;
+    }
+
+    /**
+     * Why a deleted line must stay deleted, or null when it may come back.
+     */
+    public function restoreRefusal(): ?RuntimeException
+    {
+        if ($this->hasDeletedOwner()) {
+            return new LedgerLineOwnerDeleted();
+        }
+
+        return $this->isAwaitedByRequisition() ? null : new RequisitionPayoutNotRestorable();
+    }
+
+    /**
+     * A force-deleted owner leaves no id behind, only the source key it posted under.
+     */
+    private function hasDeletedOwner(): bool
+    {
+        foreach (self::OWNERS as $column => [$owner, $prefix]) {
+            $gone = $this->{$column} === null
+                ? str_starts_with((string) $this->source_key, $prefix)
+                : $owner::query()->whereKey($this->{$column})->doesntExist();
+
+            if ($gone) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
      * A requisition's line comes back only while the requisition is still waiting for it: approved,
      * not marked as paid before the cashbook, and with no other payout. A charge also needs its
      * payout line to be live.
      */
-    public function canBeRestored(): bool
+    private function isAwaitedByRequisition(): bool
     {
         if ($this->requisition_id === null) {
             return true;
@@ -213,13 +287,7 @@ class LedgerEntry extends Model implements HasQueryBuilderCapabilities
      */
     public function hasOwner(): bool
     {
-        $owners = [
-            'account_transfer_id' => AccountTransfer::class,
-            'refund_id' => Refund::class,
-            'pledge_installment_id' => PledgeInstallment::class,
-        ];
-
-        foreach ($owners as $column => $owner) {
+        foreach (self::OWNERS as $column => [$owner]) {
             if ($this->{$column} !== null && $owner::query()->whereKey($this->{$column})->exists()) {
                 return true;
             }
