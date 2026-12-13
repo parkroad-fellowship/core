@@ -7,7 +7,7 @@ use App\Enums\PRFEntryType;
 use App\Enums\PRFFinancialReportType;
 use App\Enums\PRFReconciliationStatus;
 use App\Enums\PRFResponsibleDesk;
-use App\Filament\Resources\AccountingEvents\AccountingEventResource;
+use App\Filament\Resources\Missions\MissionResource;
 use App\Jobs\AccountingEvent\UpdateJob;
 use App\Jobs\FinancialReport\CreateJob;
 use App\Models\AccountingEvent;
@@ -15,6 +15,7 @@ use App\Models\AllocationEntry;
 use App\Models\ExpenseCategory;
 use App\Models\FinancialReport;
 use App\Models\LedgerEntry;
+use App\Models\Mission;
 use App\Services\Finance\AccountabilityRow;
 use App\Services\Finance\AccountabilityService;
 use BackedEnum;
@@ -74,7 +75,11 @@ class MonthlyAccountability extends Page implements HasTable
     public function table(Table $table): Table
     {
         return $table
-            ->query(AccountingEvent::query()->with(['allocationEntries', 'refunds'])->orderBy('due_date'))
+            ->query(
+                AccountingEvent::query()
+                    ->with(['accountingEventable', 'allocationEntries', 'refunds'])
+                    ->orderBy('due_date'),
+            )
             ->columns([
                 TextColumn::make('row_number')->label('#')->rowIndex()->color('gray'),
 
@@ -87,9 +92,7 @@ class MonthlyAccountability extends Page implements HasTable
                     ->searchable()
                     ->weight('medium')
                     ->description(fn(AccountingEvent $record): ?string => $record->responsible_desk?->getLabel())
-                    ->url(fn(AccountingEvent $record): string => AccountingEventResource::getUrl('view', [
-                        'record' => $record,
-                    ])),
+                    ->url(fn(AccountingEvent $record): ?string => $this->missionAccountingUrl($record)),
 
                 TextColumn::make('disbursed')
                     ->label('Sent')
@@ -288,9 +291,8 @@ class MonthlyAccountability extends Page implements HasTable
                     Action::make('open_event')
                         ->label('Open requisitions & refunds')
                         ->icon('heroicon-o-arrow-top-right-on-square')
-                        ->url(fn(AccountingEvent $record): string => AccountingEventResource::getUrl('view', [
-                            'record' => $record,
-                        ]))
+                        ->visible(fn(AccountingEvent $record): bool => $this->missionAccountingUrl($record) !== null)
+                        ->url(fn(AccountingEvent $record): ?string => $this->missionAccountingUrl($record))
                         ->openUrlInNewTab(),
                 ]),
             ])
@@ -527,6 +529,21 @@ class MonthlyAccountability extends Page implements HasTable
         }
 
         return $options;
+    }
+
+    /**
+     * The mission's Finance tab. The Accounting Event screens are closed on the web, and other events
+     * have no accounting screen, so those rows don't link anywhere.
+     */
+    protected function missionAccountingUrl(AccountingEvent $record): ?string
+    {
+        $mission = $record->accountingEventable;
+
+        return (
+            $mission instanceof Mission
+                ? MissionResource::getUrl('view', ['record' => $mission, 'relation' => 1])
+                : null
+        );
     }
 
     protected function canReconcile(): bool
