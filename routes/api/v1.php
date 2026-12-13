@@ -367,7 +367,7 @@ Route::middleware([
         'prefix' => 'v1/finance',
         'as' => 'api.finance.',
     ], function () {
-        Route::get('/balances', [BalanceController::class, 'index'])->name('balances');
+        Route::get('/balances', [BalanceController::class, 'current'])->name('balances');
     });
 
     Route::group([

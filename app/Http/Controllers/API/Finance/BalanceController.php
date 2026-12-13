@@ -13,7 +13,7 @@ use App\Models\Requisition;
  */
 class BalanceController extends Controller
 {
-    public function index(BalanceRequest $request): Resource
+    public function current(BalanceRequest $request): Resource
     {
         return new Resource(
             FinancialAccount::query()->active()->withBalance()->orderBy('name')->get(),
