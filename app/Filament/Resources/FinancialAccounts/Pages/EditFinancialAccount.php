@@ -27,7 +27,14 @@ class EditFinancialAccount extends EditRecord
     {
         return [
             ViewAction::make()->visible(fn(): bool => userCan(FinancialAccount::permission('view'))),
-            DeleteAction::make()->visible(fn(): bool => userCan(FinancialAccount::permission('delete'))),
+            DeleteAction::make()
+                ->visible(fn(): bool => userCan(FinancialAccount::permission('delete')))
+                ->before(
+                    fn(DeleteAction $action, FinancialAccount $record) => FinancialAccountResource::refuseIfItHasLines(
+                        $action,
+                        $record,
+                    ),
+                ),
             ForceDeleteAction::make()->visible(fn(): bool => userCan(FinancialAccount::permission('forceDelete'))),
             RestoreAction::make()->visible(fn(): bool => userCan(FinancialAccount::permission('restore'))),
         ];

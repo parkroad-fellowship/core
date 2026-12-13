@@ -4,6 +4,7 @@ namespace App\Filament\Resources\FinancialAccounts;
 
 use App\Enums\PRFFinancialAccountType;
 use App\Enums\PRFLedgerFlow;
+use App\Exceptions\AccountHasLines;
 use App\Filament\Forms\Schemas\ContentSchema;
 use App\Filament\Resources\FinancialAccounts\Pages\CreateFinancialAccount;
 use App\Filament\Resources\FinancialAccounts\Pages\EditFinancialAccount;
@@ -40,6 +41,7 @@ use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Facades\Auth;
 use Throwable;
@@ -114,6 +116,37 @@ class FinancialAccountResource extends Resource
                 ->collapsible()
                 ->persistCollapsed(),
         ]);
+    }
+
+    public static function refuseIfItHasLines(DeleteAction $action, FinancialAccount $account): void
+    {
+        if (!$account->hasLines()) {
+            return;
+        }
+
+        Notification::make()->danger()->title('Account not deleted')->body(new AccountHasLines()->getMessage())->send();
+
+        $action->halt();
+    }
+
+    /**
+     * Deletes the selected accounts that have no cashbook lines, and says how many were left alone.
+     *
+     * @param  Collection<int, FinancialAccount>  $records
+     */
+    public static function deleteEmpty(Collection $records): void
+    {
+        [$used, $empty] = $records
+            ->reject(fn(FinancialAccount $account): bool => $account->trashed())
+            ->partition(fn(FinancialAccount $account): bool => $account->hasLines());
+
+        $empty->each(fn(FinancialAccount $account) => $account->delete());
+
+        Notification::make()
+            ->status($used->isEmpty() ? 'success' : 'warning')
+            ->title("Deleted {$empty->count()}, skipped {$used->count()}")
+            ->body($used->isEmpty() ? null : new AccountHasLines()->getMessage())
+            ->send();
     }
 
     public static function table(Table $table): Table
@@ -201,7 +234,14 @@ class FinancialAccountResource extends Resource
 
                 static::setOpeningBalanceAction(),
 
-                DeleteAction::make()->visible(fn() => userCan(FinancialAccount::permission('delete'))),
+                DeleteAction::make()
+                    ->visible(fn() => userCan(FinancialAccount::permission('delete')))
+                    ->before(
+                        fn(DeleteAction $action, FinancialAccount $record) => static::refuseIfItHasLines(
+                            $action,
+                            $record,
+                        ),
+                    ),
                 RestoreAction::make()->visible(fn() => userCan(FinancialAccount::permission('restore'))),
                 ForceDeleteAction::make()->visible(
                     fn(FinancialAccount $record) => (
@@ -212,7 +252,10 @@ class FinancialAccountResource extends Resource
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make()->visible(fn() => userCan(FinancialAccount::permission('delete'))),
+                    DeleteBulkAction::make()
+                        ->visible(fn() => userCan(FinancialAccount::permission('delete')))
+                        ->action(fn(Collection $records) => static::deleteEmpty($records))
+                        ->deselectRecordsAfterCompletion(),
                     RestoreBulkAction::make()->visible(fn() => userCan(FinancialAccount::permission('delete'))),
                 ]),
             ])

@@ -7,12 +7,14 @@ use App\Enums\PRFLedgerChannel;
 use App\Enums\PRFLedgerFlow;
 use App\Enums\PRFReceiptChannel;
 use App\Enums\PRFResponsibleDesk;
+use App\Exceptions\LedgerLineHasOwner;
 use App\Filament\Resources\AccountTransfers\AccountTransferResource;
 use App\Filament\Resources\LedgerEntries\Pages\ListLedgerEntries;
 use App\Filament\Resources\LedgerEntries\Pages\ReceiptIncome;
 use App\Filament\Resources\LedgerEntries\Pages\RecordPayment;
 use App\Filament\Resources\LedgerEntries\Pages\ViewLedgerEntry;
 use App\Filament\Resources\LedgerEntries\RelationManagers\ReceiptDeliveriesRelationManager;
+use App\Jobs\LedgerEntry\DeleteJob;
 use App\Jobs\LedgerEntry\UpdateJob;
 use App\Jobs\ReceiptDelivery\CreateJob as CreateReceiptDeliveryJob;
 use App\Models\FinancialAccount;
@@ -48,6 +50,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use InvalidArgumentException;
@@ -157,6 +160,26 @@ class LedgerEntryResource extends Resource
     }
 
     /**
+     * Deletes the selected lines that nothing else owns, and says how many were left alone.
+     *
+     * @param  Collection<int, LedgerEntry>  $records
+     */
+    public static function deleteUnowned(Collection $records): void
+    {
+        [$owned, $free] = $records
+            ->reject(fn(LedgerEntry $record): bool => $record->trashed())
+            ->partition(fn(LedgerEntry $record): bool => $record->hasOwner());
+
+        $free->each(fn(LedgerEntry $record) => DeleteJob::dispatchSync($record->ulid));
+
+        Notification::make()
+            ->status($owned->isEmpty() ? 'success' : 'warning')
+            ->title("Deleted {$free->count()}, skipped {$owned->count()}")
+            ->body($owned->isEmpty() ? null : new LedgerLineHasOwner()->getMessage())
+            ->send();
+    }
+
+    /**
      * Lines the app posted from elsewhere (as opposed to keyed in by the treasurer).
      */
     public static function isAutoPosted(LedgerEntry $record): bool
@@ -187,7 +210,7 @@ class LedgerEntryResource extends Resource
         return $schema->components([
             Section::make('Cashbook line')
                 ->columnSpanFull()
-                ->description('Correct what was recorded. Auto-posted lines are best fixed at their source.')
+                ->description('Correct what was recorded.')
                 ->icon('heroicon-o-book-open')
                 ->schema([
                     Grid::make(2)
@@ -411,15 +434,12 @@ class LedgerEntryResource extends Resource
                         fn(LedgerEntry $record): bool => (
                             userCan(LedgerEntry::permission('edit'))
                             && $record->account_transfer_id === null
+                            && $record->source_key === null
                             && !$record->trashed()
                         ),
                     )
                     ->modalHeading('Edit cashbook line')
-                    ->modalDescription(fn(LedgerEntry $record): string => static::isAutoPosted($record)
-                        ? 'Warning: this line was auto-posted ('
-                            . static::sourceLabel($record->source_key)
-                            . '). Fixing it at the source is safer than editing it here.'
-                        : 'Update the recorded details for this cashbook line.')
+                    ->modalDescription('Update the recorded details for this cashbook line.')
                     ->fillForm(fn(LedgerEntry $record): array => [
                         'financial_account_ulid' => $record->financialAccount?->ulid,
                         'ledger_category_ulid' => $record->ledgerCategory?->ulid,
@@ -543,27 +563,24 @@ class LedgerEntryResource extends Resource
                 DeleteAction::make()
                     ->visible(
                         fn(LedgerEntry $record): bool => (
-                            userCan(LedgerEntry::permission('delete'))
-                            && $record->account_transfer_id === null
+                            userCan(LedgerEntry::permission('delete')) && !$record->hasOwner()
                         ),
                     )
-                    ->modalDescription(fn(LedgerEntry $record): string => match (true) {
-                        !static::isAutoPosted($record)
-                            => 'The line is removed from the balances. You can restore it from the Deleted filter.',
-                        $record->requisition_id !== null
-                            => 'This line is part of a requisition payout. Deleting it removes it from the balances. '
-                            . 'Once all the payout\'s lines, including any charge, are deleted, the payout can be recorded again on the requisition. '
-                            . 'You can also restore it from the Deleted filter.',
-                        default => 'This line was posted automatically ('
+                    ->modalDescription(fn(LedgerEntry $record): string => static::isAutoPosted($record)
+                        ? 'This line was posted automatically ('
                             . static::sourceLabel($record->source_key)
-                            . '). Deleting it removes it from the balances; it will not be posted again. You can restore it from the Deleted filter.',
-                    }),
+                            . '). Deleting it removes it from the balances; it will not be posted again. You can restore it from the Deleted filter.'
+                        : 'The line is removed from the balances. You can restore it from the Deleted filter.')
+                    ->using(fn(LedgerEntry $record): bool => DeleteJob::dispatchSync($record->ulid)),
 
                 RestoreAction::make()->visible(fn(): bool => userCan(LedgerEntry::permission('delete'))),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make()->visible(fn(): bool => userCan(LedgerEntry::permission('delete'))),
+                    DeleteBulkAction::make()
+                        ->visible(fn(): bool => userCan(LedgerEntry::permission('delete')))
+                        ->action(fn(Collection $records) => static::deleteUnowned($records))
+                        ->deselectRecordsAfterCompletion(),
                     RestoreBulkAction::make()->visible(fn(): bool => userCan(LedgerEntry::permission('delete'))),
                 ]),
             ])

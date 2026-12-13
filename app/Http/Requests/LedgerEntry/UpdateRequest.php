@@ -40,8 +40,7 @@ class UpdateRequest extends FormRequest
     }
 
     /**
-     * Lines the system posted (payments, transfers, disbursements) are not editable, and a line
-     * cannot change direction: its flow and receipt number follow from its category's kind.
+     * A line cannot change direction: its flow and receipt number follow from its category's kind.
      *
      * @return array<int, callable(Validator): void>
      */
@@ -51,17 +50,7 @@ class UpdateRequest extends FormRequest
             function (Validator $validator): void {
                 $entry = LedgerEntry::query()->with('ledgerCategory')->where('ulid', $this->route('ulid'))->first();
 
-                if ($entry === null) {
-                    return;
-                }
-
-                if (filled($entry->source_key)) {
-                    $validator->errors()->add('ulid', 'This line was posted automatically and cannot be edited.');
-
-                    return;
-                }
-
-                if (!$this->filled('ledger_category_ulid') || $entry->ledgerCategory === null) {
+                if (!$this->filled('ledger_category_ulid') || $entry?->ledgerCategory === null) {
                     return;
                 }
 

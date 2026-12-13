@@ -114,6 +114,28 @@ class LedgerEntry extends Model implements HasQueryBuilderCapabilities
     }
 
     /**
+     * Whether a transfer, refund, requisition or pledge instalment that still exists owns this line.
+     * A line whose owner has been deleted is nobody's, and can be removed on its own.
+     */
+    public function hasOwner(): bool
+    {
+        $owners = [
+            'account_transfer_id' => AccountTransfer::class,
+            'refund_id' => Refund::class,
+            'requisition_id' => Requisition::class,
+            'pledge_installment_id' => PledgeInstallment::class,
+        ];
+
+        foreach ($owners as $column => $owner) {
+            if ($this->{$column} !== null && $owner::query()->whereKey($this->{$column})->exists()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * @return array<int, AllowedFilter>
      */
     public static function filters(): array
