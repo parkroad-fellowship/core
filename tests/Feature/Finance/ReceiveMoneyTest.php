@@ -15,6 +15,9 @@ use App\Models\Membership;
 use App\Models\Pledge;
 use App\Models\ReceiptDelivery;
 use App\Services\Finance\ChartOfAccounts;
+use App\Services\Finance\Ledger;
+use App\Services\Finance\ReceiptDocument;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 
 beforeEach(function () {
@@ -156,6 +159,35 @@ it('leaves a token handed over with a refund off the to-thank list', function ()
         ->toBe(1)
         ->and(LedgerEntry::query()->toThank()->count())
         ->toBe(0);
+});
+
+it('leaves a token posted straight from the event off the to-thank list', function () {
+    $token = AllocationEntry::factory()->token(300)->create();
+
+    $line = app(Ledger::class)->postToken($token, $this->cash);
+
+    expect($line->receipt_number)->not->toBeNull();
+
+    actingAsTenantUser()
+        ->getJson(route('api.ledger-entries.index', ['filter' => ['to_thank' => 1]]))
+        ->assertOk()
+        ->assertJsonCount(0, 'data');
+});
+
+it('works out the year to date once for several thank-yous in a request', function () {
+    $entries = [phoneGift(), phoneGift(), phoneGift()];
+    app()->forgetScopedInstances();
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+
+    foreach ($entries as $entry) {
+        app(ReceiptDocument::class)->whatsAppText($entry);
+    }
+
+    $totals = collect(DB::getQueryLog())->filter(fn(array $query) => str_contains($query['query'], 'course_members'));
+    DB::disableQueryLog();
+
+    expect($totals)->toHaveCount(1);
 });
 
 it('keeps a giver on the to-thank list when the send failed', function () {
