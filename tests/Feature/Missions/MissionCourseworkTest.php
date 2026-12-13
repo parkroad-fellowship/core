@@ -187,6 +187,7 @@ it('approves an exempted member', function () {
     Event::fake([MissionSubscriptionExempted::class]);
     $request = actingAsTenantUser(['missions secretary']);
     [$subscription] = heldApplication();
+    $this->freezeSecond();
 
     $request
         ->postJson(route('api.mission-subscriptions.exempt', ['ulid' => $subscription->ulid]), [
@@ -196,7 +197,8 @@ it('approves an exempted member', function () {
         ->assertJsonPath('data.is_exempt', true)
         ->assertJsonPath('data.is_held', false)
         ->assertJsonPath('data.exemption.reason', 'Has taught this before')
-        ->assertJsonPath('data.exemption.by', auth()->user()->name);
+        ->assertJsonPath('data.exemption.by', auth()->user()->name)
+        ->assertJsonPath('data.exemption.at', now()->toJSON());
 
     Event::assertDispatched(MissionSubscriptionExempted::class);
 

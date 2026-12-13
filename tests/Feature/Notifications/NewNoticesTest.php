@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\PRFMissionSubscriptionStatus;
+use App\Enums\PRFNotificationType;
 use App\Events\MissionSession\SessionsFilledByAI;
 use App\Events\MissionSubscription\HeldApplicationCleared;
 use App\Events\MissionSubscription\MissionSubscriptionExempted;
@@ -35,6 +36,18 @@ function missionDeskMember(): Member
 
     return $member;
 }
+
+// The apps route on these strings, so they are spelled out here rather than read from the enum.
+it('keeps the type strings the apps read', function (PRFNotificationType $type, string $value) {
+    expect($type->value)->toBe($value);
+})->with([
+    [PRFNotificationType::SESSION_ADDED,            'session_added'],
+    [PRFNotificationType::SESSIONS_FILLED_BY_AI,    'sessions_filled_by_ai'],
+    [PRFNotificationType::COURSEWORK_MISSING,       'coursework_missing'],
+    [PRFNotificationType::SUBSCRIPTION_EXEMPTED,    'subscription_exempted'],
+    [PRFNotificationType::HELD_APPLICATION_CLEARED, 'held_application_cleared'],
+    [PRFNotificationType::REQUISITION_PAID_OUT,     'requisition_paid_out'],
+]);
 
 it('tells the approved team about an added session', function () {
     $mission = Mission::factory()->create();

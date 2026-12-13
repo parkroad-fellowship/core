@@ -121,6 +121,21 @@ it('accepting creates one charge item that counts towards the total', function (
     expect($item->expenseCategory->name)->toBe('Transaction Charges');
 });
 
+it('tells the apps each item\'s kind', function () {
+    $item = chargeableItem($this->requisition, 4_500);
+    $ulid = strtolower((string) Str::ulid());
+    actingAsTenantUser()->postJson(chargeSuggestionRoute('accept', $this->requisition), ['ulid' => $ulid])->assertOk();
+
+    actingAsTenantUser()
+        ->getJson(route('api.requisition-items.show', $item->ulid))
+        ->assertOk()
+        ->assertJsonPath('data.kind', PRFRequisitionItemKind::NORMAL->value);
+    actingAsTenantUser()
+        ->getJson(route('api.requisition-items.show', $ulid))
+        ->assertOk()
+        ->assertJsonPath('data.kind', PRFRequisitionItemKind::TRANSACTION_CHARGE->value);
+});
+
 it('refuses a second charge item', function () {
     $item = chargeableItem($this->requisition, 4_500);
 
