@@ -267,6 +267,28 @@ it('approves when the total matches', function () {
     expect($this->requisition->fresh()->approval_status)->toBe(PRFApprovalStatus::APPROVED);
 });
 
+it('refuses approval of your own requisition', function () {
+    actingAsApprover();
+    addItem($this->requisition, 1_000);
+    $this->requisition->update(['member_id' => Member::query()->where('user_id', auth()->id())->sole()->id]);
+
+    $this->postJson(route('api.requisitions.approve', $this->requisition->ulid), [
+        'expected_total' => 1_000,
+    ])->assertUnprocessable()->assertJsonValidationErrors('ulid');
+
+    expect($this->requisition->fresh()->approval_status)->toBe(PRFApprovalStatus::PENDING);
+    expect(AllocationEntry::query()->where('requisition_id', $this->requisition->id)->count())->toBe(0);
+
+    // Someone else can still approve it.
+    actingAsApprover();
+
+    $this->postJson(route('api.requisitions.approve', $this->requisition->ulid), [
+        'expected_total' => 1_000,
+    ])->assertOk();
+
+    expect($this->requisition->fresh()->approval_status)->toBe(PRFApprovalStatus::APPROVED);
+});
+
 it('does not credit twice when approved twice', function () {
     actingAsApprover();
     addItem($this->requisition, 1_000);

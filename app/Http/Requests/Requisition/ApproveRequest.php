@@ -68,7 +68,10 @@ class ApproveRequest extends FormRequest
                     $validator->errors()->add('ulid', 'You cannot approve an already rejected requisition.');
                 }
 
-                if ($requisition->requested_by === Auth::user()?->member?->id) {
+                $approverMemberId = Auth::user()?->member?->id;
+
+                // A user with no member record is nobody's requester.
+                if ($approverMemberId !== null && $requisition->member_id === $approverMemberId) {
                     $validator->errors()->add('ulid', 'You cannot approve your own requisition.');
                 }
             },
