@@ -116,3 +116,24 @@ it('still lets a member edit an expense', function () {
         allocationEntryPayload($this->event, $this->missioner, PRFEntryType::DEBIT),
     )->assertSuccessful();
 });
+
+it('refuses a desk secretary deleting money received but not an expense', function () {
+    $credit = AllocationEntry::factory()->for($this->event)->credit(500)->create();
+    $expense = AllocationEntry::factory()->for($this->event)->debit(100)->create();
+    $secretary = actingAsTenantUser(['organising secretary']);
+
+    $secretary->deleteJson(route('api.allocation-entries.destroy', $credit->ulid))->assertForbidden();
+    $secretary->deleteJson(route('api.allocation-entries.destroy', $expense->ulid))->assertNoContent();
+
+    expect($credit->fresh()->trashed())->toBeFalse();
+});
+
+it('takes only a credit as money received', function () {
+    actingAsTenantUser(['treasurer'])
+        ->postJson(route('api.allocation-entries.add-token'), [
+            ...cashFromPatron($this->event, $this->missioner),
+            'entry_type' => PRFEntryType::DEBIT->value,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['entry_type']);
+});

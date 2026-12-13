@@ -2,8 +2,10 @@
 
 namespace App\Http\Requests\AllocationEntry;
 
+use App\Enums\PRFEntryType;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class AddTokenRequest extends FormRequest
 {
@@ -25,7 +27,7 @@ class AddTokenRequest extends FormRequest
         return [
             'accounting_event_ulid' => ['required', 'exists:accounting_events,ulid'],
             'member_ulid' => ['required', 'exists:members,ulid'],
-            'entry_type' => ['required', 'numeric'],
+            'entry_type' => ['required', 'integer', Rule::in([PRFEntryType::CREDIT->value])],
             'unit_cost' => ['required', 'integer'],
             'confirmation_message' => ['required', 'string'],
             'narration' => ['required', 'string'],
