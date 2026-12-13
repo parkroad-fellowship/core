@@ -84,7 +84,8 @@ class ApproveJob
                 'approval_notes' => $this->data['approval_notes'] ?? null,
                 'approved_by' => $approver->id,
                 'approved_at' => now(),
-                // A new approval starts a new payout, which gets its own notice.
+                // A new approval starts over: it and its payout each get their own notice.
+                'approval_notified_at' => null,
                 'paid_out_notified_at' => null,
             ]);
 

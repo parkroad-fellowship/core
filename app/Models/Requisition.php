@@ -46,6 +46,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
     'review_requested_at',
     'charge_suggestion_discarded_at',
     'paid_out_notified_at',
+    'approval_notified_at',
 ])]
 class Requisition extends Model implements HasQueryBuilderCapabilities
 {
@@ -69,6 +70,7 @@ class Requisition extends Model implements HasQueryBuilderCapabilities
             'rejected_at' => 'datetime',
             'charge_suggestion_discarded_at' => 'datetime',
             'paid_out_notified_at' => 'datetime',
+            'approval_notified_at' => 'datetime',
         ];
     }
 

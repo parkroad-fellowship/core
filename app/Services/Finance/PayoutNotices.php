@@ -2,6 +2,7 @@
 
 namespace App\Services\Finance;
 
+use App\Enums\PRFApprovalStatus;
 use App\Jobs\SMS\SendSMSJob;
 use App\Models\Member;
 use App\Models\Requisition;
@@ -18,18 +19,38 @@ use Illuminate\Support\Facades\Notification;
  */
 class PayoutNotices
 {
+    /**
+     * Sent once per approval, so a retried job does not repeat a message about money. It can run
+     * late, so the payee is only promised a payout that is still to come.
+     */
     public function approved(Requisition $requisition, string $fileName): void
     {
-        $recipients = $this->recipients($requisition);
+        DB::transaction(function () use ($requisition, $fileName): void {
+            if (!$this->claim($requisition, 'approval_notified_at')) {
+                return;
+            }
 
-        Notification::send($recipients, new RequisitionApprovedNotification($requisition, $fileName));
+            $requisition->refresh();
+            $recipients = $this->recipients($requisition);
 
-        $this->tellPayee(
-            $requisition,
-            $recipients,
-            fn() => new RequisitionApprovedNotification($requisition, forPayee: true),
-            self::approvedSentence($requisition),
-        );
+            Notification::send($recipients, new RequisitionApprovedNotification($requisition, $fileName));
+
+            // Recalled, or paid out already: "you will be told when it is paid" would be wrong.
+            if (
+                $requisition->approval_status !== PRFApprovalStatus::APPROVED
+                || $requisition->paid_out_notified_at !== null
+                || $requisition->ledgerEntries()->exists()
+            ) {
+                return;
+            }
+
+            $this->tellPayee(
+                $requisition,
+                $recipients,
+                fn() => new RequisitionApprovedNotification($requisition, forPayee: true),
+                self::approvedSentence($requisition),
+            );
+        });
     }
 
     /**
@@ -49,12 +70,7 @@ class PayoutNotices
         }
 
         DB::transaction(function () use ($requisition, $line, $atApproval, $fileName): void {
-            $claimed = Requisition::query()
-                ->whereKey($requisition->id)
-                ->whereNull('paid_out_notified_at')
-                ->update(['paid_out_notified_at' => now()]);
-
-            if ($claimed === 0) {
+            if (!$this->claim($requisition, 'paid_out_notified_at')) {
                 return;
             }
 
@@ -100,6 +116,14 @@ class PayoutNotices
         $amount = number_format($requisition->total_amount);
 
         return "KES {$amount} for \"" . self::title($requisition) . '"';
+    }
+
+    /**
+     * True for the one caller that gets to send; a rolled back transaction gives the claim back.
+     */
+    private function claim(Requisition $requisition, string $column): bool
+    {
+        return Requisition::query()->whereKey($requisition->id)->whereNull($column)->update([$column => now()]) === 1;
     }
 
     /**

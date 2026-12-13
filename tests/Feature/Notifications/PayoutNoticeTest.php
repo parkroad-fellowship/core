@@ -1,9 +1,11 @@
 <?php
 
+use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFFinancialAccountType;
 use App\Enums\PRFPaymentMethod;
 use App\Events\Requisition\RequisitionPaidOut;
 use App\Jobs\Requisition\ApproveJob;
+use App\Jobs\Requisition\GenerateApprovalExportJob;
 use App\Jobs\Requisition\RecordDisbursementJob;
 use App\Jobs\SMS\SendSMSJob;
 use App\Models\LedgerEntry;
@@ -155,4 +157,49 @@ it('sends the paid-out notice once when the payout is recorded twice or restored
     RequisitionPaidOut::dispatch($this->requisition->fresh());
 
     Notification::assertSentToTimes($this->raiser, RequisitionPaidOutNotification::class, 1);
+});
+
+/**
+ * Approved, with the queued export job not run yet.
+ */
+function approvedWithoutNotice(): void
+{
+    test()->requisition->update([
+        'approval_status' => PRFApprovalStatus::APPROVED,
+        'approved_by' => test()->approver->id,
+        'approved_at' => now(),
+    ]);
+}
+
+it('does not promise a payout that was recorded before the approval notice went out', function () {
+    paysTo($this->requisition, 722000111);
+    approvedWithoutNotice();
+    payOut();
+
+    GenerateApprovalExportJob::dispatchSync($this->requisition->id);
+
+    Notification::assertSentToTimes($this->raiser, RequisitionApprovedNotification::class, 1);
+    Bus::assertDispatchedTimes(SendSMSJob::class, 1);
+    Bus::assertDispatched(SendSMSJob::class, fn(SendSMSJob $job) => str_contains($job->message, 'was paid out on'));
+});
+
+it('does not tell the payee about an approval recalled before the notice went out', function () {
+    paysTo($this->requisition, 722000111);
+    approvedWithoutNotice();
+    $this->requisition->update(['approval_status' => PRFApprovalStatus::PENDING]);
+
+    GenerateApprovalExportJob::dispatchSync($this->requisition->id);
+
+    Notification::assertSentToTimes($this->raiser, RequisitionApprovedNotification::class, 1);
+    Bus::assertNotDispatched(SendSMSJob::class);
+});
+
+it('does not repeat the approval notice when the job is retried', function () {
+    paysTo($this->requisition, 722000111);
+    approve();
+
+    GenerateApprovalExportJob::dispatchSync($this->requisition->id);
+
+    Notification::assertSentToTimes($this->raiser, RequisitionApprovedNotification::class, 1);
+    Bus::assertDispatchedTimes(SendSMSJob::class, 1);
 });
