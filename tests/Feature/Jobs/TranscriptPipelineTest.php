@@ -374,6 +374,32 @@ it('sends a queued upload to the mission when its session is removed first', fun
         ->toBe($session->mission_id);
 })->with(['delete', 'forceDelete']);
 
+it('keeps converted audio among the mission recordings when the session is removed before its transcript', function (
+    string $how,
+) {
+    actingAsTenantUser();
+    Queue::fake();
+    $session = MissionSession::factory()->create();
+    $original = uploadedRecording($session);
+    // An earlier attempt stored the converted audio and stopped before making the transcript.
+    $audio = $session
+        ->addMediaFromString('wav bytes')
+        ->usingFileName('processed_recording.wav')
+        ->withCustomProperties([ProcessAudioTranscriptJob::SOURCE_MEDIA_UUID => $original->uuid])
+        ->toMediaCollection(MissionSession::SESSION_AUDIOS);
+    $queued = serialize(new ProcessAudioTranscriptJob($original, $session));
+
+    $session->{$how}();
+    app()->call([unserialize($queued), 'handle']);
+
+    expect($audio->fresh()->model_id)
+        ->toBe($session->mission_id)
+        ->and($audio->fresh()->collection_name)
+        ->toBe(Mission::MISSION_RECORDINGS)
+        ->and(Transcript::query()->sole()->media_id)
+        ->toBe($audio->id);
+})->with(['delete', 'forceDelete']);
+
 it('ignores the answer of an Azure request that has since been replaced', function () {
     fakeSucceededSpeech();
     $transcript = submittedTranscript();

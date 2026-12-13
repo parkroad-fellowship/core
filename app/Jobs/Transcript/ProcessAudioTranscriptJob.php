@@ -78,11 +78,9 @@ class ProcessAudioTranscriptJob implements ShouldQueue
             // Not the same when the session was removed while the upload waited.
             $transcriptable = $this->transcriptable = $this->owner();
 
-            // A removal made while the audio was being stored missed this file.
-            if (
-                $transcriptable instanceof Mission
-                && $audio->getAttribute('model_type') !== $transcriptable->getMorphClass()
-            ) {
+            // A removal made while the audio was being stored missed this file, or moved it to the
+            // mission without its transcript, outside the recordings. Saves nothing when in place.
+            if ($transcriptable instanceof Mission) {
                 $audio->forceFill([
                     'model_type' => $transcriptable->getMorphClass(),
                     'model_id' => $transcriptable->id,
