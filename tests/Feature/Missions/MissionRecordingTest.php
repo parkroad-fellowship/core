@@ -47,10 +47,12 @@ it('uploads a recording against a mission and starts transcription', function ()
     );
 });
 
-function registerRecording(Mission $mission): \Illuminate\Testing\TestResponse
-{
+function registerRecording(
+    Mission $mission,
+    string $path = 'uploads/01jf0000000000000000000000.m4a',
+): \Illuminate\Testing\TestResponse {
     return actingAsTenantUser()->postJson(route('v2.api.missions.attach-media', $mission->ulid), [
-        'media_file_storage_path' => 'uploads/my recording.m4a',
+        'media_file_storage_path' => $path,
         'collection' => Mission::MISSION_RECORDINGS,
     ]);
 }
@@ -65,6 +67,17 @@ it('attaches an upload once when it is registered again after the blob is gone',
 
     expect($mission->media()->count())->toBe(1);
     Bus::assertDispatchedTimes(ProcessAudioTranscriptJob::class, 1);
+});
+
+it('does not report a picked file name as saved when its blob is missing', function () {
+    Bus::fake();
+    Http::fake(['*' => Http::sequence()->push('audio bytes')->push('', 404)]);
+    $mission = Mission::factory()->create();
+
+    registerRecording($mission, 'uploads/recording.m4a')->assertSuccessful();
+    registerRecording($mission, 'uploads/recording.m4a')->assertServerError();
+
+    expect($mission->media()->count())->toBe(1);
 });
 
 it('attaches a different file that has the same name', function () {
@@ -85,8 +98,8 @@ it('starts transcription on a retry when the first attempt never did', function 
     $mission = Mission::factory()->create();
     $mission
         ->addMediaFromString('audio bytes')
-        ->usingFileName('my-recording.m4a')
-        ->withCustomProperties(['source_file_name' => 'my recording.m4a'])
+        ->usingFileName('01jf0000000000000000000000.m4a')
+        ->withCustomProperties(['source_file_name' => '01jf0000000000000000000000.m4a'])
         ->toMediaCollection(Mission::MISSION_RECORDINGS);
 
     registerRecording($mission)->assertSuccessful();

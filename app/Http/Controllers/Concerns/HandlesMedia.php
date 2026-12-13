@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use LogicException;
@@ -121,7 +122,17 @@ trait HandlesMedia
             900,
         );
 
-        abort_unless((bool) $lock->get(), 409, 'This file is still being attached. Try again shortly.');
+        // Same code as IdempotentRequests, so the app's queue retries instead of giving up.
+        if (!$lock->get()) {
+            abort(response()->json(
+                [
+                    'message' => 'This file is still being attached.',
+                    'code' => 'idempotency_key_in_progress',
+                ],
+                409,
+                ['Retry-After' => '1'],
+            ));
+        }
 
         $localCopy = tempnam(sys_get_temp_dir(), 'prf-media-');
 
@@ -139,8 +150,12 @@ trait HandlesMedia
 
             $response = Http::sink($localCopy)->get(Storage::disk('azure_tmp')->url($storagePath));
 
-            // The blob is deleted once attached, so a late retry finds only the media.
-            $existing = $response->notFound() ? $attached->first() : null;
+            // The blob is deleted once attached, so a late retry finds only the media. Only a ULID name
+            // (the app's kept files) is unique enough to trust without the contents: under a name like
+            // `recording.m4a` this could be a second recording that never reached the temporary disk.
+            $existing = $response->notFound() && Str::isUlid(pathinfo($fileName, PATHINFO_FILENAME))
+                ? $attached->first()
+                : null;
 
             if ($existing instanceof Media) {
                 return $existing;
@@ -196,14 +211,19 @@ trait HandlesMedia
      */
     protected function transcribeOnce(Media $media, Closure $dispatch): void
     {
-        if ($media->hasCustomProperty(self::TRANSCRIPTION_DISPATCHED)) {
-            return;
-        }
+        // Locked and re-read, so two requests cannot both find the marker missing.
+        Cache::lock("transcribe-media:{$media->uuid}", 60)->block(10, function () use ($media, $dispatch): void {
+            $media->refresh();
 
-        // The closure must discard the PendingDispatch so the job is queued before the marker is saved.
-        $dispatch();
+            if ($media->hasCustomProperty(self::TRANSCRIPTION_DISPATCHED)) {
+                return;
+            }
 
-        $media->setCustomProperty(self::TRANSCRIPTION_DISPATCHED, true)->save();
+            // The closure must discard the PendingDispatch so the job is queued before the marker is saved.
+            $dispatch();
+
+            $media->setCustomProperty(self::TRANSCRIPTION_DISPATCHED, true)->save();
+        });
     }
 
     protected function uploadedMediaFile(Request $request, string $key = 'media_file'): UploadedFile
