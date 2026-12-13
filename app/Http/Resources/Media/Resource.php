@@ -31,6 +31,7 @@ class Resource extends JsonResource
             'name' => $this->name,
             'file_name' => $this->file_name,
             'collection_name' => $this->collection_name,
+            'uploaded_by_user_ulid' => $this->getCustomProperty(\App\Models\Media::UPLOADED_BY_PROPERTY),
 
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,

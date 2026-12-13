@@ -39,6 +39,7 @@ use Spatie\QueryBuilder\AllowedFilter;
     'email',
     'password',
     'timezone',
+    'mission_reminders',
     'fcm_tokens',
     'is_desk_email',
 ])]
@@ -76,6 +77,7 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail, Has
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'fcm_tokens' => 'array',
+            'mission_reminders' => 'boolean',
         ];
     }
 

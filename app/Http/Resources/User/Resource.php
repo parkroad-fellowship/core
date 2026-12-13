@@ -21,6 +21,7 @@ class Resource extends JsonResource
             'name' => $this->name,
             'email' => $this->email,
             'timezone' => $this->timezone,
+            'mission_reminders' => $this->mission_reminders ?? true,
 
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,

@@ -24,6 +24,7 @@ class UpdateRequest extends FormRequest
     {
         return [
             'timezone' => ['sometimes', 'string', 'max:255'],
+            'mission_reminders' => ['sometimes', 'boolean'],
             'fcm_tokens' => ['sometimes', 'array'],
             'fcm_tokens.*' => ['string', 'max:255'],
         ];

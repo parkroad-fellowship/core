@@ -169,6 +169,10 @@ class AuthController extends Controller
                     $data['timezone'] = $validated['timezone'];
                 }
 
+                if (Arr::has($validated, 'mission_reminders')) {
+                    $data['mission_reminders'] = $validated['mission_reminders'];
+                }
+
                 if (Arr::has($validated, 'fcm_tokens')) {
                     $data['fcm_tokens'] = $this->mergePushTokens($user, $request, (array) $validated['fcm_tokens']);
                 }
