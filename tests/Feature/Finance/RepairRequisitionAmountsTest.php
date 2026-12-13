@@ -11,6 +11,7 @@ use App\Models\RequisitionItem;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Notification;
 use Maatwebsite\Excel\Facades\Excel;
+use Spatie\Activitylog\Models\Activity;
 
 /**
  * A requisition whose stored amounts are written past the observer and saving hooks, as old records
@@ -104,6 +105,18 @@ it('corrects a total, then the payment amount', function () {
         ->not->toContain("{$paymentOnly->ulid}: set total");
     expect(storedAmounts($both))->toBe([4_050, 4_050]);
     expect(storedAmounts($paymentOnly))->toBe([69_760, 69_760]);
+
+    $logged = fn(Requisition|PaymentInstruction $model) => Activity::query()
+        ->where('description', 'Requisition amounts repaired')
+        ->whereMorphedTo('subject', $model)
+        ->sole()
+        ->properties->toArray();
+
+    expect($logged($both))->toEqual(['old' => ['total_amount' => 3_250], 'attributes' => ['total_amount' => 4_050]]);
+    expect($logged($paymentOnly->paymentInstruction))->toEqual([
+        'old' => ['amount' => 45_000],
+        'attributes' => ['amount' => 69_760],
+    ]);
 });
 
 it('leaves a typed total with no items for the owner to decide', function () {
@@ -118,6 +131,17 @@ it('leaves a typed total with no items for the owner to decide', function () {
     expect(storedAmounts($requisition))->toBe([5_000, 4_000]);
     expect(fn() => Excel::assertStored(approvalSheetName($requisition)))
         ->toThrow(PHPUnit\Framework\AssertionFailedError::class);
+});
+
+it('leaves a payment amount with no items and a zero total for the owner to decide', function () {
+    $requisition = staleRequisition(null, 0, 4_000);
+
+    $output = repairAmounts();
+
+    expect($output)
+        ->toContain("{$requisition->ulid}: total 0, payment amount 4000")
+        ->not->toContain("{$requisition->ulid}: set");
+    expect(storedAmounts($requisition))->toBe([0, 4_000]);
 });
 
 it('rebuilds the sheet for approved requisitions without notifying', function () {

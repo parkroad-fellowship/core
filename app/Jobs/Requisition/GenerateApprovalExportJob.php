@@ -19,10 +19,15 @@ class GenerateApprovalExportJob implements ShouldQueue
 {
     use Queueable;
 
+    // Not promoted: jobs queued before this property existed must still unserialise with it set.
+    public bool $notify = true;
+
     public function __construct(
         public int $requisitionId,
-        public bool $notify = true,
-    ) {}
+        bool $notify = true,
+    ) {
+        $this->notify = $notify;
+    }
 
     public function handle(): void
     {
