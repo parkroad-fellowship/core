@@ -9,6 +9,7 @@ use App\Models\LedgerImport;
 use App\Models\Member;
 use App\Models\Mission;
 use App\Models\MissionGroundSuggestion;
+use App\Models\MissionSession;
 use App\Models\MissionSubscription;
 use App\Models\MissionWrapped;
 use App\Models\Pledge;
@@ -33,13 +34,19 @@ use App\Notifications\Mission\MissionPostponedNotification;
 use App\Notifications\Mission\MissionServicedNotification;
 use App\Notifications\Mission\MissionWhatsAppGroupLinkedNotification;
 use App\Notifications\MissionGroundSuggestion\MissionGroundSuggestionReceivedNotification;
+use App\Notifications\MissionSession\MissionSessionAddedNotification;
+use App\Notifications\MissionSession\SessionsFilledByAINotification;
+use App\Notifications\MissionSubscription\CourseworkMissingNotification;
+use App\Notifications\MissionSubscription\HeldApplicationClearedNotification;
 use App\Notifications\MissionSubscription\MissionSubscriptionReceivedNotification;
 use App\Notifications\MissionSubscription\MissionSubscriptionStatusChangedNotification;
+use App\Notifications\MissionSubscription\SubscriptionExemptedNotification;
 use App\Notifications\MissionWrapped\MissionWrappedReadyNotification;
 use App\Notifications\Pledge\PledgeDueNotification;
 use App\Notifications\PrayerRequest\PrayerRequestReceivedNotification;
 use App\Notifications\PRFEvent\PRFEventAnnouncedNotification;
 use App\Notifications\Requisition\RequisitionApprovedNotification;
+use App\Notifications\Requisition\RequisitionPaidOutNotification;
 use App\Notifications\Requisition\RequisitionRecalledNotification;
 use App\Notifications\Requisition\RequisitionRejectedNotification;
 use App\Notifications\Requisition\RequisitionReviewRequestedNotification;
@@ -87,12 +94,12 @@ function missionCase(string $class): array
     return [new $class($mission), expectedTarget('mission', ['mission' => $mission->ulid])];
 }
 
-function subscriptionCase(string $class): array
+function subscriptionCase(string $class, mixed ...$arguments): array
 {
     $subscription = MissionSubscription::factory()->create();
 
     return [
-        new $class($subscription),
+        new $class($subscription, ...$arguments),
         expectedTarget('mission_subscription', [
             'mission_subscription' => $subscription->ulid,
             'mission' => $subscription->mission->ulid,
@@ -264,6 +271,30 @@ function storedNotificationCases(): array
                 expectedTarget('student_enquiry', ['student_enquiry' => $reply->studentEnquiry->ulid]),
             ];
         }],
+        MissionSessionAddedNotification::class => [function () {
+            $session = MissionSession::factory()->create();
+
+            return [
+                new MissionSessionAddedNotification($session),
+                expectedTarget('mission_session', [
+                    'mission_session' => $session->ulid,
+                    'mission' => $session->mission->ulid,
+                ]),
+            ];
+        }],
+        SessionsFilledByAINotification::class => [fn() => missionCase(SessionsFilledByAINotification::class)],
+        CourseworkMissingNotification::class => [
+            fn() => subscriptionCase(CourseworkMissingNotification::class, ['Mission Policy']),
+        ],
+        SubscriptionExemptedNotification::class => [
+            fn() => subscriptionCase(SubscriptionExemptedNotification::class),
+        ],
+        HeldApplicationClearedNotification::class => [
+            fn() => subscriptionCase(HeldApplicationClearedNotification::class),
+        ],
+        RequisitionPaidOutNotification::class => [
+            fn() => requisitionCase(RequisitionPaidOutNotification::class, '13 Dec 2026'),
+        ],
         TenantProvisionedNotification::class => [
             fn() => [
                 new TenantProvisionedNotification(tenant(), PRFMemberEmailMode::PERSONAL, 'secret-token'),

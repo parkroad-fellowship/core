@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Missions\RelationManagers;
 
 use App\Enums\PRFSessionSource;
+use App\Events\MissionSession\MissionSessionAdded;
 use App\Models\MissionSession;
 use Carbon\Carbon;
 use Filament\Actions\Action;
@@ -339,6 +340,8 @@ class MissionSessionsRelationManager extends RelationManager
                     ->color(Color::Green)
                     ->label('Add Session')
                     ->after(function ($record) {
+                        MissionSessionAdded::dispatch($record, auth()->id());
+
                         Notification::make()
                             ->title('Session created successfully')
                             ->body('Mission session has been scheduled.')

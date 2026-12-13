@@ -3,6 +3,7 @@
 namespace App\Jobs\MissionSession;
 
 use App\Enums\PRFSessionSource;
+use App\Events\MissionSession\MissionSessionAdded;
 use App\Jobs\Concerns\ResolvesULIDs;
 use App\Models\ClassGroup;
 use App\Models\Member;
@@ -31,7 +32,7 @@ class CreateJob
             'class_group_ulid' => ClassGroup::class,
         ]);
 
-        return MissionSession::create([
+        $missionSession = MissionSession::create([
             'ulid' => Arr::get($data, 'ulid'),
             'mission_id' => $data['mission_id'],
             'facilitator_id' => $data['facilitator_id'] ?? null,
@@ -43,5 +44,9 @@ class CreateJob
             'notes' => $data['notes'] ?? null,
             'source' => $data['source'] ?? PRFSessionSource::PERSON,
         ]);
+
+        MissionSessionAdded::dispatch($missionSession, auth()->id());
+
+        return $missionSession;
     }
 }

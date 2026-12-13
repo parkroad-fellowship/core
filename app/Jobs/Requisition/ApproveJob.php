@@ -84,6 +84,8 @@ class ApproveJob
                 'approval_notes' => $this->data['approval_notes'] ?? null,
                 'approved_by' => $approver->id,
                 'approved_at' => now(),
+                // A new approval starts a new payout, which gets its own notice.
+                'paid_out_notified_at' => null,
             ]);
 
             AllocationEntry::create([
@@ -98,6 +100,8 @@ class ApproveJob
                 'narration' => 'Credit for approved requisition',
             ]);
 
+            $paidNow = false;
+
             if (filled($this->data['financial_account_ulid'] ?? null)) {
                 $lines = $ledger->postDisbursement(
                     requisition: $requisition,
@@ -110,12 +114,14 @@ class ApproveJob
                     recordedBy: $this->approverUserId,
                 );
 
-                if ($lines['isNewPayout']) {
+                $paidNow = $lines['isNewPayout'];
+
+                if ($paidNow) {
                     RequisitionPaidOut::dispatch($requisition, true);
                 }
             }
 
-            RequisitionApproved::dispatch($requisition);
+            RequisitionApproved::dispatch($requisition, $paidNow);
 
             return $requisition;
         });

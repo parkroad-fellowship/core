@@ -17,5 +17,6 @@ class RequisitionApproved implements ShouldDispatchAfterCommit
 
     public function __construct(
         public Requisition $requisition,
+        public bool $paidAtApproval = false,
     ) {}
 }

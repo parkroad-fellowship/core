@@ -5,12 +5,11 @@ namespace App\Jobs\Requisition;
 use App\Exports\Requisition\Export;
 use App\Helpers\Utils;
 use App\Models\Requisition;
-use App\Notifications\Requisition\RequisitionApprovedNotification;
+use App\Services\Finance\PayoutNotices;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Attributes\Queue;
 use Illuminate\Queue\Attributes\Tries;
-use Illuminate\Support\Facades\Notification;
 use Maatwebsite\Excel\Facades\Excel;
 
 #[Queue('long')]
@@ -22,14 +21,18 @@ class GenerateApprovalExportJob implements ShouldQueue
     // Not promoted: jobs queued before this property existed must still unserialise with it set.
     public bool $notify = true;
 
+    public bool $paidAtApproval = false;
+
     public function __construct(
         public int $requisitionId,
         bool $notify = true,
+        bool $paidAtApproval = false,
     ) {
         $this->notify = $notify;
+        $this->paidAtApproval = $paidAtApproval;
     }
 
-    public function handle(): void
+    public function handle(PayoutNotices $notices): void
     {
         $requisition = Requisition::query()->findOrFail($this->requisitionId);
 
@@ -41,9 +44,12 @@ class GenerateApprovalExportJob implements ShouldQueue
             return;
         }
 
-        Notification::send(
-            $requisition->stakeholders(includeTreasury: true),
-            new RequisitionApprovedNotification(requisition: $requisition, fileName: $fileName),
-        );
+        if ($this->paidAtApproval) {
+            $notices->paidOut($requisition, atApproval: true, fileName: $fileName);
+
+            return;
+        }
+
+        $notices->approved($requisition, $fileName);
     }
 }

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Contracts\HasQueryBuilderCapabilities;
 use App\Enums\PRFApprovalStatus;
+use App\Enums\PRFPaymentMethod;
 use App\Enums\PRFResponsibleDesk;
 use App\Exceptions\RequisitionLocked;
 use App\Helpers\Utils;
@@ -44,6 +45,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
     'rejected_at',
     'review_requested_at',
     'charge_suggestion_discarded_at',
+    'paid_out_notified_at',
 ])]
 class Requisition extends Model implements HasQueryBuilderCapabilities
 {
@@ -66,6 +68,7 @@ class Requisition extends Model implements HasQueryBuilderCapabilities
             'approved_at' => 'datetime',
             'rejected_at' => 'datetime',
             'charge_suggestion_discarded_at' => 'datetime',
+            'paid_out_notified_at' => 'datetime',
         ];
     }
 
@@ -174,6 +177,41 @@ class Requisition extends Model implements HasQueryBuilderCapabilities
             ->get()
             ->unique('id')
             ->values();
+    }
+
+    /**
+     * The M-PESA number being paid, in E.164. Bank, paybill and till payments have none.
+     */
+    public function payeePhone(): ?string
+    {
+        $instruction = $this->paymentInstruction;
+
+        return $instruction?->payment_method === PRFPaymentMethod::MPESA
+            ? Utils::toE164($instruction->mpesa_phone_number)
+            : null;
+    }
+
+    /**
+     * The member whose number is being paid. Numbers are stored as typed, so both sides are
+     * normalised before they are compared.
+     */
+    public function payeeMember(): ?Member
+    {
+        $phone = $this->payeePhone();
+
+        if ($phone === null) {
+            return null;
+        }
+
+        $id = Member::query()
+            ->whereNotNull('phone_number')
+            ->select(['id', 'phone_number'])
+            ->orderBy('id')
+            ->cursor()
+            ->first(fn(Member $member) => Utils::toE164($member->phone_number) === $phone)
+            ?->id;
+
+        return $id === null ? null : Member::query()->find($id);
     }
 
     /**

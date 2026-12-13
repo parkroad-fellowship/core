@@ -12,6 +12,6 @@ class GenerateRequisitionApprovalExport
 {
     public function handle(RequisitionApproved $event): void
     {
-        GenerateApprovalExportJob::dispatch($event->requisition->id);
+        GenerateApprovalExportJob::dispatch($event->requisition->id, paidAtApproval: $event->paidAtApproval);
     }
 }
