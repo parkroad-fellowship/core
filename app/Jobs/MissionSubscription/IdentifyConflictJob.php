@@ -47,6 +47,8 @@ class IdentifyConflictJob implements ShouldQueue
             ->exists();
 
         if ($hasConflict) {
+            // The new-application notice, sent after this, already reports the conflict.
+            $missionSubscription->statusReportedAsNew = true;
             $missionSubscription->update(['status' => PRFMissionSubscriptionStatus::CONFLICT->value]);
         }
     }

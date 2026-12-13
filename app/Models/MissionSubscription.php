@@ -59,6 +59,12 @@ class MissionSubscription extends Model implements HasQueryBuilderCapabilities
     use LogsActivity;
     use SoftDeletes;
 
+    /**
+     * Set while the new-application notices will report the status, so a change to it does not
+     * notify the member a second time. Never stored.
+     */
+    public bool $statusReportedAsNew = false;
+
     public const INCLUDES = [
         'mission',
         'mission.school',

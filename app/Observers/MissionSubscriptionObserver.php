@@ -60,7 +60,7 @@ class MissionSubscriptionObserver
 
     public function updated(MissionSubscription $missionSubscription): void
     {
-        if ($missionSubscription->wasChanged('status')) {
+        if ($missionSubscription->wasChanged('status') && !$missionSubscription->statusReportedAsNew) {
             MissionSubscriptionStatusChanged::dispatch($missionSubscription);
         }
     }

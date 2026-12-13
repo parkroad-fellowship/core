@@ -13,7 +13,12 @@ class ExemptRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->can(MissionSubscription::permission('exempt')) === true;
+        if ($this->user()?->can(MissionSubscription::permission('exempt')) !== true) {
+            return false;
+        }
+
+        // Exempting also approves, so it takes the permission approving takes.
+        return !$this->isMethod('post') || $this->user()->can(MissionSubscription::permission('edit'));
     }
 
     /**

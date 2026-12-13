@@ -18,8 +18,11 @@ use App\Models\MissionSubscription;
 use App\Models\MissionType;
 use App\Models\School;
 use App\Models\SchoolTerm;
+use App\Notifications\MissionSubscription\CourseworkMissingNotification;
+use App\Notifications\MissionSubscription\MissionSubscriptionReceivedNotification;
 use App\Notifications\MissionSubscription\MissionSubscriptionStatusChangedNotification;
 use App\Notifications\MissionSubscription\SubscriptionExemptedNotification;
+use App\States\Mission\Approved;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
@@ -212,6 +215,8 @@ it('tells the member of the approval once when exempting', function () {
     $request = actingAsTenantUser(['missions secretary']);
     [$subscription] = heldApplication();
     $route = ['ulid' => $subscription->ulid];
+    // Forget what applying already sent.
+    Notification::fake();
 
     $request->postJson(route('api.mission-subscriptions.exempt', $route))->assertOk();
     $request->postJson(route('api.mission-subscriptions.exempt', $route))->assertOk();
@@ -262,6 +267,75 @@ it('starts again without the exemption after being withdrawn or removed', functi
     expect($subscription->fresh()->status)->toBe(PRFMissionSubscriptionStatus::PENDING);
     approveSubscription($request, $subscription)->assertUnprocessable();
 })->with(['withdrawn' => false, 'soft deleted' => true]);
+
+it('needs the permission to approve as well as to exempt', function () {
+    Notification::fake();
+    $request = actingAsTenantUser(['treasurer']);
+    auth()->user()->givePermissionTo(MissionSubscription::permission('exempt'));
+    [$subscription] = heldApplication();
+
+    $request->postJson(route('api.mission-subscriptions.exempt', ['ulid' => $subscription->ulid]))->assertForbidden();
+
+    expect($subscription->fresh()->exempted_at)->toBeNull();
+});
+
+it('treats a reused row as a new application', function (string $from) {
+    Notification::fake();
+    $request = actingAsTenantUser(['missions secretary']);
+    [$subscription] = heldApplication();
+    $subscription->mission->update(['start_date' => now()->addWeek(), 'end_date' => now()->addWeek()]);
+    $subscription->update(['invited_to_group' => true, 'invited_to_group_at' => now()]);
+    match ($from) {
+        'withdrawn' => $subscription->update(['status' => PRFMissionSubscriptionStatus::WITHDRAWN]),
+        'conflict' => $subscription->update(['status' => PRFMissionSubscriptionStatus::CONFLICT]),
+        'removed' => $subscription->delete(),
+    };
+    Notification::fake();
+
+    $request->postJson(route('api.mission-subscriptions.store'), [
+        'mission_ulid' => $subscription->mission->ulid,
+        'member_ulid' => $subscription->member->ulid,
+    ])->assertSuccessful();
+
+    $fresh = $subscription->fresh();
+    expect($fresh->invited_to_group)->toBeFalsy()->and($fresh->invited_to_group_at)->toBeNull();
+    Notification::assertSentToTimes($subscription->member, MissionSubscriptionStatusChangedNotification::class, 1);
+    Notification::assertSentToTimes($subscription->member, CourseworkMissingNotification::class, 1);
+    Notification::assertSentOnDemand(MissionSubscriptionReceivedNotification::class);
+})->with(['withdrawn', 'conflict', 'removed']);
+
+it('cannot dodge a conflict by applying again', function () {
+    Notification::fake();
+    $request = actingAsTenantUser(['missions secretary']);
+    $overlapping = [
+        'status' => Approved::class,
+        'start_date' => now()->addWeek(),
+        'end_date' => now()->addWeek(),
+        'start_time' => '08:00',
+        'end_time' => '17:00',
+    ];
+    $member = Member::factory()->create();
+    [$booked, $mission] = Mission::factory()->count(2)->create($overlapping)->all();
+    MissionSubscription::factory()->create([
+        'mission_id' => $booked->id,
+        'member_id' => $member->id,
+        'status' => PRFMissionSubscriptionStatus::APPROVED,
+    ]);
+    $subscription = MissionSubscription::factory()->create([
+        'mission_id' => $mission->id,
+        'member_id' => $member->id,
+        'status' => PRFMissionSubscriptionStatus::CONFLICT,
+    ]);
+    Notification::fake();
+
+    $request->postJson(route('api.mission-subscriptions.store'), [
+        'mission_ulid' => $mission->ulid,
+        'member_ulid' => $member->ulid,
+    ])->assertSuccessful();
+
+    expect($subscription->fresh()->status)->toBe(PRFMissionSubscriptionStatus::CONFLICT);
+    Notification::assertSentToTimes($member, MissionSubscriptionStatusChangedNotification::class, 1);
+});
 
 it('only the mission desk can exempt', function () {
     Notification::fake();
