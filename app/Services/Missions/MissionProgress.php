@@ -59,7 +59,8 @@ class MissionProgress
 
     public function isTeamReady(): bool
     {
-        return $this->approvedVolunteers() >= $this->mission->capacity && $this->hasLeader();
+        // With no limit, anyone approved makes a team.
+        return $this->approvedVolunteers() >= ($this->mission->capacity ?? 1) && $this->hasLeader();
     }
 
     /**
@@ -146,8 +147,10 @@ class MissionProgress
             ],
             [
                 'key' => 'team',
-                'label' => "Team filled ({$this->approvedVolunteers()} of {$capacity} approved)",
-                'done' => $this->approvedVolunteers() >= $capacity,
+                'label' => $capacity === null
+                    ? "Team formed ({$this->approvedVolunteers()} approved)"
+                    : "Team filled ({$this->approvedVolunteers()} of {$capacity} approved)",
+                'done' => $this->approvedVolunteers() >= ($capacity ?? 1),
                 'required' => false,
                 'tab' => self::TAB_TEAM,
                 'action' => null,

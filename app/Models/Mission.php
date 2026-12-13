@@ -48,7 +48,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property \Illuminate\Support\Carbon $end_date
  * @property ?string $start_time
  * @property ?string $end_time
- * @property int $capacity
+ * @property int|null $capacity Null for no limit.
  * @property ?string $whats_app_link
  * @property-read ?School $school
  * @property-read ?MissionType $missionType
@@ -377,6 +377,11 @@ class Mission extends Model implements HasMedia, HasQueryBuilderCapabilities, Ha
 
     public function getMissionSubscriptionsNeededAttribute(): int
     {
+        // With no limit there is no number still to find.
+        if ($this->capacity === null) {
+            return 0;
+        }
+
         return (
             (int) $this->capacity
             - (int) ($this->approved_subscriptions_count ?? $this->approvedSubscriptions()->count())
