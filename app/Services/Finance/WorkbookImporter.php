@@ -15,10 +15,10 @@ use App\Models\FinancialAccount;
 use App\Models\LedgerCategory;
 use App\Models\LedgerEntry;
 use App\Models\LedgerImport;
+use Closure;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\RichText\RichText;
@@ -244,7 +244,7 @@ class WorkbookImporter
     private function post(LedgerImport $import): array
     {
         $mapping = $import->mapping ?? [];
-        $parsed = $this->parse($this->resolvePath($import), $import->year, $mapping);
+        $parsed = $this->withWorkbook($import, fn(string $path): array => $this->parse($path, $import->year, $mapping));
 
         $accounts = [];
         $accountsCreated = [];
@@ -844,21 +844,36 @@ class WorkbookImporter
     }
 
     /**
-     * Absolute path of an import's uploaded file: storage-relative first, then absolute (CLI).
+     * Run the callback on a local file of the import's workbook: a temporary copy of the upload,
+     * removed afterwards, or the absolute path the CLI was given.
+     *
+     * @template TResult
+     *
+     * @param  Closure(string): TResult  $callback
+     * @return TResult
      */
-    public function resolvePath(LedgerImport $import): string
+    public function withWorkbook(LedgerImport $import, Closure $callback): mixed
     {
-        $disk = Storage::disk(LedgerImport::DISK);
+        $disk = LedgerImport::disk();
+        $filePath = (string) $import->file_path;
 
-        if (is_string($import->file_path) && $import->file_path !== '' && $disk->exists($import->file_path)) {
-            return $disk->path($import->file_path);
+        if ($filePath !== '' && $disk->exists($filePath)) {
+            $copy = (string) tempnam(sys_get_temp_dir(), 'workbook');
+
+            try {
+                file_put_contents($copy, $disk->readStream($filePath));
+
+                return $callback($copy);
+            } finally {
+                @unlink($copy);
+            }
         }
 
-        if (is_string($import->file_path) && is_file($import->file_path)) {
-            return $import->file_path;
+        if (is_file($filePath)) {
+            return $callback($filePath);
         }
 
-        throw new RuntimeException("Import file not found: {$import->file_path}");
+        throw new RuntimeException("Import file not found: {$filePath}");
     }
 
     /**

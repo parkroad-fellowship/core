@@ -19,7 +19,6 @@ use Filament\Pages\Page;
 use Filament\Schemas\Components\Utilities\Get;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 /**
@@ -61,7 +60,10 @@ class ImportWorkbook extends Page
 
     public function getSubheading(): ?string
     {
-        return 'Bring the treasurer’s cashbook workbook into the app. Nothing is posted until you review the preview and start the import.';
+        return (
+            'Bring the treasurer’s cashbook workbook into the app. Nothing is posted until you review the preview and start the import. '
+            . 'Start the import within 24 hours or the upload is removed.'
+        );
     }
 
     /**
@@ -103,14 +105,14 @@ class ImportWorkbook extends Page
             ->schema([
                 FileUpload::make('file')
                     ->label('Workbook (.xlsx)')
-                    ->disk(LedgerImport::DISK)
-                    ->directory('finance-imports')
+                    ->disk(LedgerImport::diskName())
+                    ->directory(LedgerImport::directory())
                     ->visibility('private')
                     ->storeFileNamesIn('original_name')
                     ->acceptedFileTypes(['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])
                     ->maxSize(20480)
                     ->helperText(
-                        'Up to 20 MB. The file is deleted from the server once the import finishes or is cancelled.',
+                        'Up to 20 MB. Start the import within 24 hours or the upload is removed. The file is also deleted once the import finishes or is cancelled.',
                     )
                     ->required(),
                 TextInput::make('year')
@@ -232,7 +234,7 @@ class ImportWorkbook extends Page
                 $import = $this->getImport();
 
                 if ($import instanceof LedgerImport) {
-                    Storage::disk(LedgerImport::DISK)->delete((string) $import->file_path);
+                    $import->deleteUpload();
                     $import->update([
                         'status' => PRFProcessingStatus::FAILED,
                         'error' => 'Discarded before importing.',
@@ -404,9 +406,9 @@ class ImportWorkbook extends Page
                 function () use ($import): array {
                     $importer = app(WorkbookImporter::class);
 
-                    return $importer
-                        ->preview($importer->resolvePath($import), $import->year, $import->mapping ?? [])
-                        ->toArray();
+                    return $importer->withWorkbook($import, fn(string $path): array => $importer
+                        ->preview($path, $import->year, $import->mapping ?? [])
+                        ->toArray());
                 },
             );
 
