@@ -45,8 +45,28 @@ class Resource extends JsonResource
                 'receiptDeliveries',
             )),
 
+            'thank_you' => $this->when(
+                $this->receipt_number !== null
+                && in_array('thankYou', explode(',', (string) $request->query('include')), true),
+                fn() => $this->thankYou(),
+            ),
+
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
+        ];
+    }
+
+    /**
+     * @return array{text: string, whatsapp_url: string, sms_url: string}
+     */
+    private function thankYou(): array
+    {
+        $receipts = app(ReceiptDocument::class);
+
+        return [
+            'text' => $receipts->smsText($this->resource),
+            'whatsapp_url' => $receipts->whatsAppURL($this->resource),
+            'sms_url' => $receipts->smsURL($this->resource),
         ];
     }
 }

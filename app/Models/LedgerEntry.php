@@ -3,11 +3,13 @@
 namespace App\Models;
 
 use App\Contracts\HasQueryBuilderCapabilities;
+use App\Enums\PRFDeliveryStatus;
 use App\Enums\PRFLedgerCategoryKind;
 use App\Enums\PRFLedgerChannel;
 use App\Enums\PRFLedgerFlow;
 use App\Models\Concerns\HasModelPermissions;
 use App\Models\Concerns\HasULID;
+use App\Models\Concerns\MatchesPhoneNumbers;
 use Database\Factories\LedgerEntryFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -22,6 +24,8 @@ use Illuminate\Support\Carbon;
 use Spatie\Activitylog\Models\Concerns\LogsActivity;
 use Spatie\Activitylog\Support\LogOptions;
 use Spatie\QueryBuilder\AllowedFilter;
+use Spatie\QueryBuilder\AllowedInclude;
+use Spatie\QueryBuilder\Includes\IncludeInterface;
 use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
 
 /**
@@ -66,6 +70,7 @@ class LedgerEntry extends Model implements HasQueryBuilderCapabilities
     use HasModelPermissions;
     use HasULID;
     use LogsActivity;
+    use MatchesPhoneNumbers;
     use SoftDeletes;
 
     public const INCLUDES = [
@@ -77,6 +82,22 @@ class LedgerEntry extends Model implements HasQueryBuilderCapabilities
     ];
 
     public const SORTS = ['created_at', 'updated_at', 'transacted_on', 'amount'];
+
+    /**
+     * The relations in INCLUDES, plus `thankYou`: not a relation, only a request for the resource
+     * to prepare the message to the giver.
+     *
+     * @return array<int, string|AllowedInclude>
+     */
+    public static function includes(): array
+    {
+        return [
+            ...self::INCLUDES,
+            AllowedInclude::custom('thankYou', new class implements IncludeInterface {
+                public function __invoke(Builder $query, string $include): void {}
+            }),
+        ];
+    }
 
     protected function casts(): array
     {
@@ -108,6 +129,11 @@ class LedgerEntry extends Model implements HasQueryBuilderCapabilities
             AllowedFilter::callback('from', fn($query, $value) => $query->whereDate('transacted_on', '>=', $value)),
             AllowedFilter::callback('to', fn($query, $value) => $query->whereDate('transacted_on', '<=', $value)),
             AllowedFilter::exact('receipt_number'),
+            AllowedFilter::callback('to_thank', function (Builder $query, $value) {
+                if (filter_var($value, FILTER_VALIDATE_BOOL)) {
+                    $query->toThank();
+                }
+            }),
         ];
     }
 
@@ -234,6 +260,32 @@ class LedgerEntry extends Model implements HasQueryBuilderCapabilities
     protected function between(Builder $query, Carbon $from, Carbon $to): void
     {
         $query->whereBetween('transacted_on', [$from->toDateString(), $to->toDateString()]);
+    }
+
+    /**
+     * Receipted income whose giver has not been sent anything. A failed send does not count.
+     *
+     * @param  Builder<LedgerEntry>  $query
+     */
+    #[Scope]
+    protected function toThank(Builder $query): void
+    {
+        $query->whereNotNull(
+            'receipt_number',
+        )->whereDoesntHave('receiptDeliveries', fn(Builder $deliveries) => $deliveries->where(
+            'status',
+            '!=',
+            PRFDeliveryStatus::FAILED->value,
+        ));
+    }
+
+    /**
+     * @param  Builder<LedgerEntry>  $query
+     */
+    #[Scope]
+    protected function fromPhone(Builder $query, string $e164): void
+    {
+        $this->wherePhoneDigits($query, 'giver_phone', $e164);
     }
 
     /**

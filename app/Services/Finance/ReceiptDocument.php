@@ -97,6 +97,14 @@ class ReceiptDocument
         return "https://wa.me/{$number}?text=" . rawurlencode($this->whatsAppText($entry));
     }
 
+    /**
+     * Opens the messaging app on the treasurer's own phone with the SMS text ready.
+     */
+    public function smsURL(LedgerEntry $entry, ?string $phone = null): string
+    {
+        return 'sms:' . Utils::toE164($phone ?? $entry->giver_phone) . '?body=' . rawurlencode($this->smsText($entry));
+    }
+
     private function organisation(): string
     {
         return TenantSettings::fromCurrentTenant()->organizationName;

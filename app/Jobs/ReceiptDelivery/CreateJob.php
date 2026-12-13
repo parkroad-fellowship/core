@@ -4,6 +4,8 @@ namespace App\Jobs\ReceiptDelivery;
 
 use App\Enums\PRFDeliveryStatus;
 use App\Enums\PRFReceiptChannel;
+use App\Exceptions\NoContact;
+use App\Helpers\Utils;
 use App\Models\LedgerEntry;
 use App\Models\ReceiptDelivery;
 use App\Services\Finance\ReceiptDocument;
@@ -12,14 +14,14 @@ use InvalidArgumentException;
 
 /**
  * Sends an income receipt to a giver over one channel. Email and SMS go out on the queue;
- * WhatsApp returns a share link the treasurer opens to send it from their own phone.
+ * WhatsApp, and SMS marked `on_device`, return a link the treasurer opens to send it from their own phone.
  */
 class CreateJob
 {
     use Dispatchable;
 
     /**
-     * @param  array{ledger_entry_ulid: string, channel: int|PRFReceiptChannel, recipient?: string|null, requested_by?: int|null}  $data
+     * @param  array{ledger_entry_ulid: string, channel: int|PRFReceiptChannel, recipient?: string|null, on_device?: bool|int|string, requested_by?: int|null}  $data
      */
     public function __construct(
         public array $data,
@@ -42,22 +44,30 @@ class CreateJob
             PRFReceiptChannel::SMS, PRFReceiptChannel::WHATSAPP => $entry->giver_phone,
         };
 
-        if (blank($recipient)) {
-            throw new InvalidArgumentException("No {$channel->getLabel()} contact to send the receipt to.");
+        $onDevice =
+            $channel === PRFReceiptChannel::SMS && filter_var($this->data['on_device'] ?? false, FILTER_VALIDATE_BOOL);
+
+        // A link needs a number it can address; a stored one may be unreadable.
+        if (blank($recipient) || $onDevice && Utils::toE164($recipient) === null) {
+            throw new NoContact($channel);
         }
+
+        $shareURL = match (true) {
+            $channel === PRFReceiptChannel::WHATSAPP => $receipts->whatsAppURL($entry, $recipient),
+            $onDevice => $receipts->smsURL($entry, $recipient),
+            default => null,
+        };
 
         $delivery = ReceiptDelivery::create([
             'ledger_entry_id' => $entry->id,
             'channel' => $channel,
             'recipient' => $recipient,
-            'status' => $channel === PRFReceiptChannel::WHATSAPP
-                ? PRFDeliveryStatus::LINK_READY
-                : PRFDeliveryStatus::PENDING,
-            'share_url' => $channel === PRFReceiptChannel::WHATSAPP ? $receipts->whatsAppURL($entry, $recipient) : null,
+            'status' => $shareURL === null ? PRFDeliveryStatus::PENDING : PRFDeliveryStatus::LINK_READY,
+            'share_url' => $shareURL,
             'requested_by' => $this->data['requested_by'] ?? null,
         ]);
 
-        if ($channel !== PRFReceiptChannel::WHATSAPP) {
+        if ($shareURL === null) {
             DeliverJob::dispatch($delivery);
         }
 

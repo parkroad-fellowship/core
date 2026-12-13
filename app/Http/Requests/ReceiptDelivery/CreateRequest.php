@@ -4,6 +4,7 @@ namespace App\Http\Requests\ReceiptDelivery;
 
 use App\Enums\PRFReceiptChannel;
 use App\Models\ReceiptDelivery;
+use App\Rules\PhoneNumber;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -28,7 +29,14 @@ class CreateRequest extends FormRequest
             ],
             'channel' => ['required', 'integer', Rule::in(PRFReceiptChannel::getElements())],
             // Defaults to the giver's email or phone on the receipt.
-            'recipient' => ['nullable', 'string', 'max:255'],
+            'recipient' => [
+                'nullable',
+                'string',
+                'max:255',
+                $this->integer('channel') === PRFReceiptChannel::EMAIL->value ? 'email' : new PhoneNumber(),
+            ],
+            // An SMS the treasurer sends from their own phone instead of through the gateway.
+            'on_device' => ['sometimes', 'boolean'],
         ];
     }
 }

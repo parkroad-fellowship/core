@@ -10,12 +10,24 @@ use App\Jobs\LedgerEntry\CreateJob;
 use App\Jobs\LedgerEntry\UpdateJob;
 use App\Models\LedgerEntry;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 class LedgerEntryController extends Controller
 {
     protected ?string $modelClass = LedgerEntry::class;
 
     protected ?string $resourceClass = Resource::class;
+
+    public function index(): AnonymousResourceCollection
+    {
+        $entries = parent::index();
+
+        if (request()->boolean('filter.to_thank')) {
+            $entries->additional(['meta' => ['to_thank_count' => LedgerEntry::query()->toThank()->count()]]);
+        }
+
+        return $entries;
+    }
 
     public function store(CreateRequest $request): JsonResponse
     {

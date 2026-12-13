@@ -28,6 +28,7 @@ use App\Http\Controllers\API\Finance\BalanceController;
 use App\Http\Controllers\API\FinancialAccountController;
 use App\Http\Controllers\API\FinancialReportController;
 use App\Http\Controllers\API\GiftController;
+use App\Http\Controllers\API\GiverLookupController;
 use App\Http\Controllers\API\GroupController;
 use App\Http\Controllers\API\GroupMemberController;
 use App\Http\Controllers\API\LedgerCategoryController;
@@ -390,6 +391,13 @@ Route::middleware([
         Route::get('/{ulid}', [LedgerCategoryController::class, 'show'])->name('show');
         Route::match(['put', 'patch'], '/{ulid}', [LedgerCategoryController::class, 'update'])->name('update');
         Route::delete('/{ulid}', [LedgerCategoryController::class, 'destroy'])->name('destroy');
+    });
+
+    Route::group([
+        'prefix' => 'v1/givers',
+        'as' => 'api.givers.',
+    ], function () {
+        Route::get('/lookup', [GiverLookupController::class, 'lookup'])->name('lookup');
     });
 
     Route::group([
