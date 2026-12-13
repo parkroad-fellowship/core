@@ -127,7 +127,11 @@ class Ledger
      * Money sent out for an approved requisition, plus the transfer charge, booked against the
      * requisition desk's expense line and linked to its accounting event.
      *
-     * @return array{disbursement: LedgerEntry, charge: LedgerEntry|null}
+     * A line deleted earlier (by mistake, or by a recall) comes back only if the account, amount
+     * and date are the ones given now; otherwise it is discarded and posted afresh. It is a new
+     * payout unless one for the same amount was booked before.
+     *
+     * @return array{disbursement: LedgerEntry, charge: LedgerEntry|null, isNewPayout: bool}
      */
     public function postDisbursement(
         Requisition $requisition,
@@ -157,26 +161,65 @@ class Ledger
                 'recorded_by' => $recordedBy,
             ];
 
-            $disbursement = $this->post([
+            $disbursementKey = "requisition:{$requisition->id}:disbursement";
+            $chargeKey = "requisition:{$requisition->id}:charge";
+            $isNewPayout = LedgerEntry::withTrashed()
+                ->where('source_key', $disbursementKey)
+                ->where('amount', (int) $requisition->total_amount)
+                ->doesntExist();
+
+            $disbursement = $this->postPayout([
                 ...$shared,
                 'ledger_category_id' => $this->chart->expenseFor($requisition->responsible_desk)->id,
                 'amount' => (int) $requisition->total_amount,
                 'description' => 'Requisition: ' . ($requisition->accountingEvent?->name ?? $requisition->ulid),
-                'source_key' => "requisition:{$requisition->id}:disbursement",
+                'source_key' => $disbursementKey,
             ]);
 
+            if ($charge <= 0) {
+                LedgerEntry::onlyTrashed()->where('source_key', $chargeKey)->first()?->forceDelete();
+            }
+
             $chargeEntry = $charge > 0
-                ? $this->post([
+                ? $this->postPayout([
                     ...$shared,
                     'ledger_category_id' => $this->chart->transactionCosts()->id,
                     'amount' => $charge,
                     'description' => 'Charges on requisition disbursement',
-                    'source_key' => "requisition:{$requisition->id}:charge",
+                    'source_key' => $chargeKey,
                 ])
                 : null;
 
-            return ['disbursement' => $disbursement, 'charge' => $chargeEntry];
+            return ['disbursement' => $disbursement, 'charge' => $chargeEntry, 'isNewPayout' => $isNewPayout];
         });
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function postPayout(array $attributes): LedgerEntry
+    {
+        $deleted = LedgerEntry::onlyTrashed()->where('source_key', $attributes['source_key'])->first();
+
+        if ($deleted === null) {
+            return $this->post($attributes);
+        }
+
+        $matches =
+            (int) $deleted->financial_account_id === $attributes['financial_account_id']
+            && $deleted->amount === $attributes['amount']
+            && $deleted->transacted_on->isSameDay($attributes['transacted_on']);
+
+        if (!$matches) {
+            $deleted->forceDelete();
+
+            return $this->post($attributes);
+        }
+
+        $deleted->restore();
+        $deleted->update(Arr::whereNotNull($attributes));
+
+        return $deleted;
     }
 
     /**

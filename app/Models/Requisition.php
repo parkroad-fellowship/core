@@ -114,6 +114,11 @@ class Requisition extends Model implements HasQueryBuilderCapabilities
             AllowedFilter::callback('requisition_date', function ($query, $value) {
                 $query->whereDate('requisition_date', $value);
             }),
+            AllowedFilter::callback('awaiting_payout', function (Builder $query, $value) {
+                if (filter_var($value, FILTER_VALIDATE_BOOL)) {
+                    $query->awaitingDisbursement();
+                }
+            }),
         ];
     }
 
@@ -286,5 +291,15 @@ class Requisition extends Model implements HasQueryBuilderCapabilities
     public function ledgerEntries(): HasMany
     {
         return $this->hasMany(LedgerEntry::class);
+    }
+
+    /**
+     * The first live cashbook line of the payout, which says when and from which account.
+     *
+     * @return HasOne<LedgerEntry, $this>
+     */
+    public function payout(): HasOne
+    {
+        return $this->hasOne(LedgerEntry::class)->oldestOfMany();
     }
 }

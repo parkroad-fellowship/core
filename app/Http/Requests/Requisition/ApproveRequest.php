@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Requisition;
 
 use App\Enums\PRFApprovalStatus;
+use App\Models\LedgerEntry;
 use App\Models\Requisition;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -35,7 +36,7 @@ class ApproveRequest extends FormRequest
             'financial_account_ulid' => ['sometimes', 'nullable', 'string', 'exists:financial_accounts,ulid'],
             'charge' => ['sometimes', 'integer', 'min:0'],
             'reference' => ['sometimes', 'nullable', 'string', 'max:255'],
-            'paid_on' => ['sometimes', 'nullable', 'date'],
+            'paid_on' => ['sometimes', 'nullable', 'date', 'before_or_equal:today'],
         ];
     }
 
@@ -46,6 +47,13 @@ class ApproveRequest extends FormRequest
     {
         return [
             function (Validator $validator): void {
+                if ($this->filled('financial_account_ulid') && !$this->user()->can(LedgerEntry::permission('create'))) {
+                    $validator->errors()->add(
+                        'financial_account_ulid',
+                        'Only someone who keeps the cashbook can say which account paid it.',
+                    );
+                }
+
                 $requisition = Requisition::query()->where('ulid', $this->route('ulid'))->first();
 
                 if (!$requisition) {

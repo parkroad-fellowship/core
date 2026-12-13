@@ -32,6 +32,9 @@ class Resource extends JsonResource
             )->summary($this->resource)),
             'approved_at' => $this->approved_at,
             'rejected_at' => $this->rejected_at,
+            // Null until paid out. Left out where the payout is not loaded (nested requisitions).
+            'paid_out_at' => $this->whenLoaded('payout', fn() => $this->payout->transacted_on->toDateString()),
+            'paid_out_from' => $this->whenLoaded('payout', fn() => $this->payout->financialAccount?->name),
 
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,

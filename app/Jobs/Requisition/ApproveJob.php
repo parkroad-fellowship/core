@@ -5,6 +5,7 @@ namespace App\Jobs\Requisition;
 use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFEntryType;
 use App\Events\Requisition\RequisitionApproved;
+use App\Events\Requisition\RequisitionPaidOut;
 use App\Exceptions\RequisitionTotalChanged;
 use App\Models\AllocationEntry;
 use App\Models\FinancialAccount;
@@ -79,7 +80,7 @@ class ApproveJob
             ]);
 
             if (filled($this->data['financial_account_ulid'] ?? null)) {
-                $ledger->postDisbursement(
+                $lines = $ledger->postDisbursement(
                     requisition: $requisition,
                     account: FinancialAccount::query()
                         ->where('ulid', $this->data['financial_account_ulid'])
@@ -89,6 +90,10 @@ class ApproveJob
                     paidOn: filled($this->data['paid_on'] ?? null) ? Carbon::parse($this->data['paid_on']) : null,
                     recordedBy: $this->approverUserId,
                 );
+
+                if ($lines['isNewPayout']) {
+                    RequisitionPaidOut::dispatch($requisition, true);
+                }
             }
 
             RequisitionApproved::dispatch($requisition);

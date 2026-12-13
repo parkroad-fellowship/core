@@ -3,13 +3,15 @@
 namespace App\Jobs\Requisition;
 
 use App\Enums\PRFApprovalStatus;
+use App\Events\Requisition\RequisitionPaidOut;
+use App\Exceptions\RequisitionAlreadyPaidOut;
 use App\Models\FinancialAccount;
-use App\Models\LedgerEntry;
 use App\Models\Requisition;
 use App\Services\Finance\Ledger;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Support\Carbon;
-use InvalidArgumentException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class RecordDisbursementJob
 {
@@ -25,48 +27,45 @@ class RecordDisbursementJob
     ) {}
 
     /**
-     * Books an approved requisition's payout in the cashbook. The ledger call is idempotent,
-     * so recording the same disbursement twice posts only once.
+     * Books an approved requisition's payout in the cashbook. The row stays locked while it is
+     * checked and posted, so it is paid out once and cannot be recalled in between.
+     *
+     * @throws ValidationException
+     * @throws RequisitionAlreadyPaidOut
      */
     public function handle(Ledger $ledger): Requisition
     {
-        throw_unless(
-            filled($this->data['financial_account_ulid'] ?? null),
-            InvalidArgumentException::class,
-            'financial_account_ulid is required.',
-        );
-
-        $requisition = Requisition::query()->where('ulid', $this->ulid)->firstOrFail();
-
-        throw_unless(
-            $requisition->approval_status === PRFApprovalStatus::APPROVED,
-            InvalidArgumentException::class,
-            'Only approved requisitions can be disbursed.',
-        );
-
-        // A disbursement deleted from the cashbook by mistake is restored, not posted again.
-        $deleted = LedgerEntry::onlyTrashed()
-            ->where('requisition_id', $requisition->id)
-            ->where('source_key', 'like', "requisition:{$requisition->id}:%")
-            ->get();
-
-        if ($deleted->isNotEmpty()) {
-            $deleted->each(fn(LedgerEntry $entry) => $entry->restore());
-
-            return $requisition->refresh();
+        if (blank($this->data['financial_account_ulid'] ?? null)) {
+            throw ValidationException::withMessages([
+                'financial_account_ulid' => 'Choose the account it was paid from.',
+            ]);
         }
 
-        $account = FinancialAccount::query()->where('ulid', $this->data['financial_account_ulid'])->firstOrFail();
+        return DB::transaction(function () use ($ledger): Requisition {
+            $requisition = Requisition::query()->where('ulid', $this->ulid)->lockForUpdate()->firstOrFail();
 
-        $ledger->postDisbursement(
-            requisition: $requisition,
-            account: $account,
-            charge: (int) ($this->data['charge'] ?? 0),
-            reference: $this->data['reference'] ?? null,
-            paidOn: filled($this->data['paid_on'] ?? null) ? Carbon::parse($this->data['paid_on']) : null,
-            recordedBy: $this->recordedBy,
-        );
+            if ($requisition->approval_status !== PRFApprovalStatus::APPROVED) {
+                throw ValidationException::withMessages([
+                    'ulid' => 'Only approved requisitions can be paid out.',
+                ]);
+            }
 
-        return $requisition->refresh();
+            throw_if($requisition->ledgerEntries()->exists(), RequisitionAlreadyPaidOut::class);
+
+            $lines = $ledger->postDisbursement(
+                requisition: $requisition,
+                account: FinancialAccount::query()->where('ulid', $this->data['financial_account_ulid'])->firstOrFail(),
+                charge: (int) ($this->data['charge'] ?? 0),
+                reference: $this->data['reference'] ?? null,
+                paidOn: filled($this->data['paid_on'] ?? null) ? Carbon::parse($this->data['paid_on']) : null,
+                recordedBy: $this->recordedBy,
+            );
+
+            if ($lines['isNewPayout']) {
+                RequisitionPaidOut::dispatch($requisition);
+            }
+
+            return $requisition;
+        });
     }
 }

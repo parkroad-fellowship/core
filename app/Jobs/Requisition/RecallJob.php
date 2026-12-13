@@ -24,7 +24,8 @@ class RecallJob
     public function handle(): void
     {
         DB::transaction(function () {
-            $requisition = Requisition::query()->where('ulid', $this->ulid)->firstOrFail();
+            // Locked so a payout cannot be recorded while it is being recalled.
+            $requisition = Requisition::query()->where('ulid', $this->ulid)->lockForUpdate()->firstOrFail();
 
             $actor = Member::query()->where('user_id', $this->actorUserId)->firstOrFail();
 
@@ -51,6 +52,13 @@ class RecallJob
                     'narration' => 'Debit reversal for recalled requisition',
                 ]);
             }
+
+            // The payout leaves the cashbook with the approval. Recording it again restores a match.
+            $requisition
+                ->ledgerEntries()
+                ->where('source_key', 'like', "requisition:{$requisition->id}:%")
+                ->get()
+                ->each->delete();
 
             $formerApproverId = $requisition->approved_by;
 

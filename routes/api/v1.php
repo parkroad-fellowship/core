@@ -582,6 +582,9 @@ Route::middleware([
         Route::post('/{ulid}/approve', [RequisitionController::class, 'approve'])->name('approve');
         Route::post('/{ulid}/reject', [RequisitionController::class, 'reject'])->name('reject');
         Route::post('/{ulid}/recall', [RequisitionController::class, 'recall'])->name('recall');
+        Route::post('/{ulid}/record-disbursement', [RequisitionController::class, 'recordDisbursement'])->name(
+            'record-disbursement',
+        );
         Route::post('/{ulid}/charge-suggestion/accept', [
             RequisitionController::class,
             'acceptChargeSuggestion',

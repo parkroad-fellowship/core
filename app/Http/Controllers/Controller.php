@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -24,13 +26,23 @@ abstract class Controller
 
     protected string $defaultSort = '-created_at';
 
+    /**
+     * What index, show and showResource read from. Override to always load something.
+     *
+     * @return Builder<Model>|class-string<Model>
+     */
+    protected function baseQuery(): Builder|string
+    {
+        return $this->modelClass;
+    }
+
     public function index(): AnonymousResourceCollection
     {
         $this->authorize('viewAny', $this->modelClass);
 
         $limit = request()->integer('limit', $this->defaultLimit);
 
-        $items = QueryBuilder::for($this->modelClass)
+        $items = QueryBuilder::for($this->baseQuery())
             ->allowedIncludes(...$this->resolveIncludes())
             ->allowedFilters(...$this->resolveFilters())
             ->allowedSorts(...$this->modelClass::SORTS)
@@ -66,7 +78,7 @@ abstract class Controller
 
     public function show(string $ulid): mixed
     {
-        $item = QueryBuilder::for($this->modelClass)
+        $item = QueryBuilder::for($this->baseQuery())
             ->allowedIncludes(...$this->resolveIncludes())
             ->where('ulid', $ulid)
             ->firstOrFail();
@@ -81,7 +93,7 @@ abstract class Controller
      */
     protected function showResource(string $ulid): JsonResource
     {
-        $item = QueryBuilder::for($this->modelClass)
+        $item = QueryBuilder::for($this->baseQuery())
             ->allowedIncludes(...$this->resolveIncludes())
             ->where('ulid', $ulid)
             ->firstOrFail();
