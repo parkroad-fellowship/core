@@ -1,6 +1,9 @@
 <?php
 
+use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFFinancialAccountType;
+use App\Exceptions\RequisitionPayoutNotRestorable;
+use App\Filament\Resources\LedgerEntries\LedgerEntryResource;
 use App\Filament\Resources\LedgerEntries\Pages\ListLedgerEntries;
 use App\Jobs\AccountTransfer\CreateJob as CreateTransferJob;
 use App\Jobs\LedgerEntry\UpdateJob;
@@ -11,6 +14,7 @@ use App\Models\PledgeInstallment;
 use App\Models\Refund;
 use App\Models\Requisition;
 use App\Services\Finance\ChartOfAccounts;
+use App\Services\Finance\Ledger;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Validation\ValidationException;
@@ -113,4 +117,74 @@ it('refuses deleting an account that has lines', function () {
         ->assertJsonPath('code', 'account_has_lines');
 
     $this->assertNotSoftDeleted($account);
+});
+
+function paidOutRequisition(): Requisition
+{
+    $requisition = Requisition::factory()->create([
+        'approval_status' => PRFApprovalStatus::APPROVED,
+        'approved_at' => now(),
+        'total_amount' => 6_000,
+    ]);
+    app(Ledger::class)->postDisbursement($requisition, test()->bank, charge: 78);
+
+    return $requisition;
+}
+
+function payoutLine(Requisition $requisition, string $part): LedgerEntry
+{
+    return LedgerEntry::withTrashed()->where('source_key', "requisition:{$requisition->id}:{$part}")->sole();
+}
+
+it('deletes the charge with its payout and restores both', function () {
+    $requisition = paidOutRequisition();
+
+    actingAsTenantUser()
+        ->deleteJson(route('api.ledger-entries.destroy', payoutLine($requisition, 'disbursement')->ulid))
+        ->assertNoContent();
+
+    $this->assertSoftDeleted(payoutLine($requisition, 'charge'));
+
+    payoutLine($requisition, 'disbursement')->restore();
+
+    $this->assertNotSoftDeleted(payoutLine($requisition, 'disbursement'));
+    $this->assertNotSoftDeleted(payoutLine($requisition, 'charge'));
+});
+
+it('lets the charge be deleted on its own', function () {
+    $requisition = paidOutRequisition();
+
+    payoutLine($requisition, 'charge')->delete();
+
+    $this->assertNotSoftDeleted(payoutLine($requisition, 'disbursement'));
+});
+
+it('takes both lines in a bulk delete of both', function () {
+    $requisition = paidOutRequisition();
+    Filament::setCurrentPanel('admin');
+    actingAsTenantUser(['super admin']);
+
+    LedgerEntryResource::deleteUnowned(LedgerEntry::query()->where('requisition_id', $requisition->id)->get());
+
+    expect(LedgerEntry::query()->where('requisition_id', $requisition->id)->count())->toBe(0);
+});
+
+it('refuses to restore a payout line', function (array $change) {
+    $requisition = paidOutRequisition();
+    payoutLine($requisition, 'disbursement')->delete();
+    $requisition->update($change);
+
+    expect(fn() => payoutLine($requisition, 'disbursement')->restore())->toThrow(RequisitionPayoutNotRestorable::class);
+    $this->assertSoftDeleted(payoutLine($requisition, 'disbursement'));
+})->with([
+    'recalled' => [['approval_status' => PRFApprovalStatus::RECALLED]],
+    'marked as paid before the cashbook' => [['paid_outside_ledger_at' => '2026-01-01 00:00:00']],
+]);
+
+it('refuses to restore a payout line when another payout is live', function () {
+    $requisition = paidOutRequisition();
+    payoutLine($requisition, 'disbursement')->delete();
+    LedgerEntry::factory()->create(['requisition_id' => $requisition->id]);
+
+    expect(fn() => payoutLine($requisition, 'disbursement')->restore())->toThrow(RequisitionPayoutNotRestorable::class);
 });

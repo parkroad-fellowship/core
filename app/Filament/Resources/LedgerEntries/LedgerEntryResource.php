@@ -8,6 +8,7 @@ use App\Enums\PRFLedgerFlow;
 use App\Enums\PRFReceiptChannel;
 use App\Enums\PRFResponsibleDesk;
 use App\Exceptions\LedgerLineHasOwner;
+use App\Exceptions\RequisitionPayoutNotRestorable;
 use App\Filament\Resources\AccountTransfers\AccountTransferResource;
 use App\Filament\Resources\LedgerEntries\Pages\ListLedgerEntries;
 use App\Filament\Resources\LedgerEntries\Pages\ReceiptIncome;
@@ -170,12 +171,50 @@ class LedgerEntryResource extends Resource
             ->reject(fn(LedgerEntry $record): bool => $record->trashed())
             ->partition(fn(LedgerEntry $record): bool => $record->hasOwner());
 
-        $free->each(fn(LedgerEntry $record) => DeleteJob::dispatchSync($record->ulid));
+        // A payout takes its charge with it, which may also be selected.
+        $free->each(function (LedgerEntry $record): void {
+            if ($record->fresh()?->trashed() === false) {
+                DeleteJob::dispatchSync($record->ulid);
+            }
+        });
 
         Notification::make()
             ->status($owned->isEmpty() ? 'success' : 'warning')
             ->title("Deleted {$free->count()}, skipped {$owned->count()}")
             ->body($owned->isEmpty() ? null : new LedgerLineHasOwner()->getMessage())
+            ->send();
+    }
+
+    /**
+     * Restores the selected lines that may come back, and says how many were left deleted.
+     *
+     * @param  Collection<int, LedgerEntry>  $records
+     */
+    public static function restoreAllowed(Collection $records): void
+    {
+        $refused = 0;
+
+        // Payout lines before their charges, which they bring back with them.
+        $ordered = $records->sortBy(fn(LedgerEntry $record): bool => !$record->isPayout());
+
+        foreach ($ordered as $record) {
+            $line = LedgerEntry::withTrashed()->find($record->id);
+
+            if ($line === null || !$line->trashed()) {
+                continue;
+            }
+
+            if ($line->canBeRestored()) {
+                $line->restore();
+            } else {
+                $refused++;
+            }
+        }
+
+        Notification::make()
+            ->status($refused === 0 ? 'success' : 'warning')
+            ->title($refused === 0 ? 'Restored' : "Skipped {$refused}")
+            ->body($refused === 0 ? null : new RequisitionPayoutNotRestorable()->getMessage())
             ->send();
     }
 
@@ -573,7 +612,13 @@ class LedgerEntryResource extends Resource
                         : 'The line is removed from the balances. You can restore it from the Deleted filter.')
                     ->using(fn(LedgerEntry $record): bool => DeleteJob::dispatchSync($record->ulid)),
 
-                RestoreAction::make()->visible(fn(): bool => userCan(LedgerEntry::permission('delete'))),
+                RestoreAction::make()->visible(
+                    fn(LedgerEntry $record): bool => (
+                        userCan(LedgerEntry::permission('delete'))
+                        && $record->trashed()
+                        && $record->canBeRestored()
+                    ),
+                ),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
@@ -581,7 +626,10 @@ class LedgerEntryResource extends Resource
                         ->visible(fn(): bool => userCan(LedgerEntry::permission('delete')))
                         ->action(fn(Collection $records) => static::deleteUnowned($records))
                         ->deselectRecordsAfterCompletion(),
-                    RestoreBulkAction::make()->visible(fn(): bool => userCan(LedgerEntry::permission('delete'))),
+                    RestoreBulkAction::make()
+                        ->visible(fn(): bool => userCan(LedgerEntry::permission('delete')))
+                        ->action(fn(Collection $records) => static::restoreAllowed($records))
+                        ->deselectRecordsAfterCompletion(),
                 ]),
             ])
             ->defaultSort(fn(Builder $query): Builder => $query->orderByDesc('transacted_on')->orderByDesc('id'))

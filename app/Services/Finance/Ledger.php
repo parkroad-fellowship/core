@@ -218,7 +218,8 @@ class Ledger
             return $this->post($attributes);
         }
 
-        $deleted->restore();
+        // Quietly: the caller has checked the requisition and posts the charge itself.
+        $deleted->restoreQuietly();
         $deleted->update(Arr::whereNotNull($attributes));
 
         return $deleted;

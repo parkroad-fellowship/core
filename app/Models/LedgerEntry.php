@@ -3,10 +3,12 @@
 namespace App\Models;
 
 use App\Contracts\HasQueryBuilderCapabilities;
+use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFDeliveryStatus;
 use App\Enums\PRFLedgerCategoryKind;
 use App\Enums\PRFLedgerChannel;
 use App\Enums\PRFLedgerFlow;
+use App\Exceptions\RequisitionPayoutNotRestorable;
 use App\Models\Concerns\HasModelPermissions;
 use App\Models\Concerns\HasULID;
 use App\Models\Concerns\MatchesPhoneNumbers;
@@ -21,6 +23,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Spatie\Activitylog\Models\Concerns\LogsActivity;
 use Spatie\Activitylog\Support\LogOptions;
 use Spatie\QueryBuilder\AllowedFilter;
@@ -73,7 +76,9 @@ class LedgerEntry extends Model implements HasQueryBuilderCapabilities
     use HasULID;
     use LogsActivity;
     use MatchesPhoneNumbers;
-    use SoftDeletes;
+    use SoftDeletes {
+        restore as restoreRow;
+    }
 
     public const INCLUDES = [
         'financialAccount',
@@ -103,6 +108,92 @@ class LedgerEntry extends Model implements HasQueryBuilderCapabilities
                 }
             }),
         ];
+    }
+
+    /**
+     * A requisition's payout and its transfer charge go and come back together.
+     */
+    protected static function booted(): void
+    {
+        static::deleted(function (LedgerEntry $entry): void {
+            if ($entry->isPayout()) {
+                $entry->chargeLine()?->delete();
+            }
+        });
+
+        static::restoring(function (LedgerEntry $entry): void {
+            throw_unless($entry->canBeRestored(), RequisitionPayoutNotRestorable::class);
+        });
+
+        static::restored(function (LedgerEntry $entry): void {
+            if ($entry->isPayout()) {
+                $entry->chargeLine(trashed: true)?->restore();
+            }
+        });
+    }
+
+    /**
+     * In one transaction with whatever the line takes with it.
+     */
+    public function delete(): ?bool
+    {
+        return DB::transaction(fn(): ?bool => parent::delete());
+    }
+
+    public function restore(): bool
+    {
+        return DB::transaction(fn(): bool => (bool) $this->restoreRow());
+    }
+
+    public function isPayout(): bool
+    {
+        return (
+            $this->requisition_id !== null
+            && $this->source_key === "requisition:{$this->requisition_id}:disbursement"
+        );
+    }
+
+    private function chargeLine(bool $trashed = false): ?self
+    {
+        return self::query()
+            ->when($trashed, fn(Builder $query) => $query->onlyTrashed())
+            ->where('source_key', "requisition:{$this->requisition_id}:charge")
+            ->first();
+    }
+
+    /**
+     * A requisition's line comes back only while the requisition is still waiting for it: approved,
+     * not marked as paid before the cashbook, and with no other payout. A charge also needs its
+     * payout line to be live.
+     */
+    public function canBeRestored(): bool
+    {
+        if ($this->requisition_id === null) {
+            return true;
+        }
+
+        $requisition = Requisition::query()->lockForUpdate()->find($this->requisition_id);
+
+        if (
+            $requisition === null
+            || $requisition->approval_status !== PRFApprovalStatus::APPROVED
+            || $requisition->paid_outside_ledger_at !== null
+        ) {
+            return false;
+        }
+
+        $payoutKey = "requisition:{$this->requisition_id}:disbursement";
+        $chargeKey = "requisition:{$this->requisition_id}:charge";
+        $liveKeys = self::query()
+            ->where('requisition_id', $this->requisition_id)
+            ->whereKeyNot($this->getKey())
+            ->pluck('source_key');
+
+        if ($this->source_key === $chargeKey) {
+            return $liveKeys->all() === [$payoutKey];
+        }
+
+        return $liveKeys->reject(fn(?string $key): bool => $key === $chargeKey)->isEmpty();
     }
 
     protected function casts(): array
