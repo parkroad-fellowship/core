@@ -2,6 +2,8 @@
 
 namespace App\Helpers;
 
+use LogicException;
+
 /**
  * The link that opens a target in an app: `<api>/open/{app}/{tenant}/{kind}/{ulid}`, where ulid is
  * the one named after the kind and the others follow as query parameters. A phone without the app
@@ -16,17 +18,15 @@ final class AppLink
      */
     public static function for(string $app, array $target): string
     {
-        $url = rtrim((string) config('app.url'), '/') . "/open/{$app}";
+        // Without a tenant the path cannot be parsed, so no link is better than a broken one.
+        $tenant = tenant()?->getTenantKey() ?? throw new LogicException('An app link needs a tenant.');
+
+        $url = rtrim((string) config('app.url'), '/') . "/open/{$app}/{$tenant}/{$target['kind']}";
         $ulids = $target['ulids'];
-        $tenant = tenant()?->getTenantKey();
 
-        if ($tenant !== null) {
-            $url .= "/{$tenant}/{$target['kind']}";
-
-            if (isset($ulids[$target['kind']])) {
-                $url .= '/' . $ulids[$target['kind']];
-                unset($ulids[$target['kind']]);
-            }
+        if (isset($ulids[$target['kind']])) {
+            $url .= '/' . $ulids[$target['kind']];
+            unset($ulids[$target['kind']]);
         }
 
         return $ulids === [] ? $url : $url . '?' . http_build_query($ulids);

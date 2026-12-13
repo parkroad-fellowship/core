@@ -59,3 +59,24 @@ it('the fallback page shows store links', function () {
         ->assertSee('https://play.example/app')
         ->assertSee('https://apps.example/app');
 });
+
+it('leaves a store link that is not https off the fallback page', function () {
+    config([
+        'prf.app_links.apps.leadership.store_urls' => [
+            'android' => 'javascript:alert(1)',
+            'ios' => 'https://apps.example/app',
+        ],
+    ]);
+
+    $this
+        ->get('/open/leadership/' . tenant()->getTenantKey() . '/requisition/01ABC')
+        ->assertOk()
+        ->assertDontSee('javascript:')
+        ->assertSee('https://apps.example/app');
+});
+
+it('refuses to build a link without a tenant', function () {
+    tenancy()->end();
+
+    AppLink::for('leadership', ['kind' => 'report', 'ulids' => []]);
+})->throws(LogicException::class);
