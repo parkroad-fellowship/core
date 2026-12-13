@@ -7,13 +7,13 @@ use Illuminate\Http\JsonResponse;
 use RuntimeException;
 
 /**
- * Recalling a paid-out requisition removes lines from the cashbook, which needs the right to.
+ * Recall is for changing one's mind before the money goes out.
  */
-class RequisitionRecallNeedsCashbook extends RuntimeException implements ShouldntReport
+class RequisitionRecallAfterPayment extends RuntimeException implements ShouldntReport
 {
     public function __construct()
     {
-        parent::__construct('This requisition is paid out. Ask the treasurer to recall it.');
+        parent::__construct("This has already been paid out, so it can't be recalled.");
     }
 
     public function render(): JsonResponse

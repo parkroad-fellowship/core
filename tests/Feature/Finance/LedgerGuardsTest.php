@@ -49,8 +49,12 @@ it('refuses deleting a refund\'s line', function () {
     assertLineIsKept(LedgerEntry::factory()->create(['refund_id' => $refund->id]));
 });
 
-it('refuses deleting a requisition payout line', function () {
-    assertLineIsKept(LedgerEntry::factory()->create(['requisition_id' => Requisition::factory()->create()->id]));
+it('lets the treasurer delete a mistaken requisition payout line', function () {
+    $line = LedgerEntry::factory()->create(['requisition_id' => Requisition::factory()->create()->id]);
+
+    actingAsTenantUser()->deleteJson(route('api.ledger-entries.destroy', $line->ulid))->assertNoContent();
+
+    $this->assertSoftDeleted($line);
 });
 
 it('refuses deleting a pledge instalment line', function () {

@@ -285,8 +285,16 @@ class Requisition extends Model implements HasQueryBuilderCapabilities
 
     public function canBeRecalled(): bool
     {
-        // A requisition can be recalled if it is approved
-        return in_array($this->approval_status, [PRFApprovalStatus::APPROVED]);
+        // Approved, and the money has not gone out yet.
+        return $this->approval_status === PRFApprovalStatus::APPROVED && !$this->isPaidOut();
+    }
+
+    /**
+     * A live cashbook line, or the mark for a payout made before the cashbook.
+     */
+    public function isPaidOut(): bool
+    {
+        return $this->paid_outside_ledger_at !== null || $this->ledgerEntries()->exists();
     }
 
     /**

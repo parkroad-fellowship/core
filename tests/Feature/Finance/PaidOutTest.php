@@ -106,19 +106,23 @@ it('uses the account entered when an old deleted line was on another account', f
     Event::assertDispatchedTimes(RequisitionPaidOut::class, 1);
 });
 
-it('removes the payout from the cashbook when the requisition is recalled', function () {
+it('refuses to recall once paid, even with cashbook rights, and leaves the lines', function () {
     $client = actingAsTenantUser();
     Member::factory()->create(['user_id' => auth()->id()]);
     $client->postJson($this->url, ['financial_account_ulid' => $this->bank->ulid, 'charge' => 78])->assertOk();
 
     $client->postJson(route('api.requisitions.recall', $this->requisition->ulid), [
         'approval_notes' => 'Wrong amount',
-    ])->assertOk();
+    ])->assertUnprocessable()->assertJsonPath('code', 'paid_out');
 
-    expect(LedgerEntry::query()->where('requisition_id', $this->requisition->id)->count())
-        ->toBe(0)
+    expect($this->requisition->fresh()->approval_status)
+        ->toBe(PRFApprovalStatus::APPROVED)
+        ->and($this->requisition->fresh()->canBeRecalled())
+        ->toBeFalse()
+        ->and(LedgerEntry::query()->where('requisition_id', $this->requisition->id)->count())
+        ->toBe(2)
         ->and($this->bank->fresh()->balance)
-        ->toBe(0);
+        ->toBe(-6_078);
 });
 
 it('refuses a future paid-on date', function () {
@@ -159,25 +163,21 @@ it('lists approved requisitions with no payout', function () {
         ->assertJsonPath('meta.awaiting_payout_count', 1);
 });
 
-it('sends the paid-out event again when a recalled requisition is re-approved and paid', function () {
+it('can be recalled after the treasurer removes a mistaken payout line', function () {
     $client = actingAsTenantUser();
-    $approver = Member::factory()->create(['user_id' => auth()->id()]);
-    $this->requisition->update(['appointed_approver_id' => $approver->id]);
+    Member::factory()->create(['user_id' => auth()->id()]);
     $client->postJson($this->url, ['financial_account_ulid' => $this->bank->ulid])->assertOk();
+    $line = LedgerEntry::query()->where('requisition_id', $this->requisition->id)->sole();
+
+    $client->deleteJson(route('api.ledger-entries.destroy', $line->ulid))->assertNoContent();
     $client->postJson(route('api.requisitions.recall', $this->requisition->ulid), [
-        'approval_notes' => 'Check it',
-    ])->assertOk();
-    $this->travel(1)->minutes();
-    $client->postJson(route('api.requisitions.approve', $this->requisition->ulid), [
-        'expected_total' => 6_000,
+        'approval_notes' => 'Changed my mind',
     ])->assertOk();
 
-    $client->postJson($this->url, ['financial_account_ulid' => $this->bank->ulid])->assertOk();
-
-    Event::assertDispatchedTimes(RequisitionPaidOut::class, 2);
+    expect($this->requisition->fresh()->approval_status)->toBe(PRFApprovalStatus::RECALLED);
 });
 
-it('refuses to recall a paid-out requisition without cashbook rights', function () {
+it('refuses to recall a paid-out requisition', function () {
     LedgerEntry::factory()->create(['requisition_id' => $this->requisition->id]);
     $client = actingAsTenantUser(['chairperson', 'member']);
     Member::factory()->create(['user_id' => auth()->id()]);
@@ -192,7 +192,7 @@ it('refuses to recall a paid-out requisition without cashbook rights', function 
         ->toBe(1);
 });
 
-it('recalls an unpaid requisition without cashbook rights', function () {
+it('recalls an unpaid requisition', function () {
     $client = actingAsTenantUser(['chairperson', 'member']);
     Member::factory()->create(['user_id' => auth()->id()]);
 
@@ -258,9 +258,9 @@ it('one can be marked as paid before the cashbook without posting a line', funct
         ->toBe(0);
 });
 
-it('needs cashbook rights to recall a requisition marked as paid', function () {
+it('refuses to recall a requisition marked as paid', function () {
     $this->requisition->update(['paid_outside_ledger_at' => now()]);
-    $client = actingAsTenantUser(['chairperson', 'member']);
+    $client = actingAsTenantUser();
     Member::factory()->create(['user_id' => auth()->id()]);
 
     $client->postJson(route('api.requisitions.recall', $this->requisition->ulid), [

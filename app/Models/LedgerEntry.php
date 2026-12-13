@@ -116,15 +116,15 @@ class LedgerEntry extends Model implements HasQueryBuilderCapabilities
     }
 
     /**
-     * Whether a transfer, refund, requisition or pledge instalment that still exists owns this line.
-     * A line whose owner has been deleted is nobody's, and can be removed on its own.
+     * Whether a transfer, refund or pledge instalment that still exists owns this line.
+     * A line whose owner has been deleted is nobody's, and can be removed on its own. A requisition
+     * payout is not owned: removing its line is how the treasurer corrects a mistaken payout.
      */
     public function hasOwner(): bool
     {
         $owners = [
             'account_transfer_id' => AccountTransfer::class,
             'refund_id' => Refund::class,
-            'requisition_id' => Requisition::class,
             'pledge_installment_id' => PledgeInstallment::class,
         ];
 

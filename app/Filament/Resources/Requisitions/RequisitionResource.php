@@ -7,7 +7,7 @@ use App\Enums\PRFResponsibleDesk;
 use App\Enums\PRFTransactionType;
 use App\Exceptions\RequisitionAlreadyPaidOut;
 use App\Exceptions\RequisitionPaidOutsideLedger;
-use App\Exceptions\RequisitionRecallNeedsCashbook;
+use App\Exceptions\RequisitionRecallAfterPayment;
 use App\Filament\Forms\Schemas\ContentSchema;
 use App\Filament\Forms\Schemas\StatusSchema;
 use App\Filament\Resources\Requisitions\Pages\CreateRequisition;
@@ -750,14 +750,12 @@ class RequisitionResource extends Resource
                                 $action->cancel();
                             }
                         })
-                        ->successNotificationTitle('Requisition recalled successfully'),
-                    // ->visible(fn (Requisition $record) => userCan(Requisition::permission('recall')) &&
-                    //     in_array($record->approval_status, [
-                    //         PRFApprovalStatus::PENDING->value,
-                    //         PRFApprovalStatus::UNDER_REVIEW->value,
-                    //         PRFApprovalStatus::APPROVED->value,
-                    //     ])
-                    // )
+                        ->successNotificationTitle('Requisition recalled successfully')
+                        ->visible(
+                            fn(Requisition $record) => (
+                                userCan(Requisition::permission('recall')) && $record->canBeRecalled()
+                            ),
+                        ),
                     DeleteAction::make()
                         ->successNotificationTitle('Requisition deleted successfully')
                         ->visible(
@@ -952,7 +950,7 @@ class RequisitionResource extends Resource
         try {
             $job();
         } catch (
-            RequisitionAlreadyPaidOut|RequisitionPaidOutsideLedger|RequisitionRecallNeedsCashbook|ValidationException $exception
+            RequisitionAlreadyPaidOut|RequisitionPaidOutsideLedger|RequisitionRecallAfterPayment|ValidationException $exception
         ) {
             Notification::make()->danger()->title($exception->getMessage())->send();
 
