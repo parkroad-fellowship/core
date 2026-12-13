@@ -28,7 +28,6 @@ class StudentEnquiryReplyCreatedNotification extends BaseNotification implements
     public function toMail(object $notifiable): MailMessage
     {
         $reply = $this->studentEnquiryReply;
-        $appStores = config('prf.app.app_stores');
 
         $mail = new MailMessage()
             ->replyTo(config('prf.app.missions_desk.emails')[0] ?? config('mail.from.address'))
@@ -53,10 +52,22 @@ class StudentEnquiryReplyCreatedNotification extends BaseNotification implements
         if ($notifiable instanceof \App\Models\Member) {
             $mail->action('Open in the app', AppLink::for('missions', $this->target()));
         } else {
-            $mail
-                ->action('📱 Open Android App', $appStores['android']['url'])
-                ->line("🍎 [iOS App Store]({$appStores['ios']['url']})")
-                ->line("📲 [Huawei AppGallery]({$appStores['huawei']['url']})");
+            $stores = AppLink::httpsOnly(array_map(
+                static fn(array $store): mixed => $store['url'] ?? null,
+                (array) config('prf.app.app_stores'),
+            ));
+
+            if (isset($stores['android'])) {
+                $mail->action('📱 Open Android App', $stores['android']);
+            }
+
+            if (isset($stores['ios'])) {
+                $mail->line("🍎 [iOS App Store]({$stores['ios']})");
+            }
+
+            if (isset($stores['huawei'])) {
+                $mail->line("📲 [Huawei AppGallery]({$stores['huawei']})");
+            }
         }
 
         return $mail->line('')->line('Thank you for staying engaged! 🙏');

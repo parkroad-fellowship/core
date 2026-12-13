@@ -83,17 +83,11 @@ final class AppLinkController
             'huawei' => config("{$key}.huawei.url"),
         ]) ?? [];
 
-        $configured = array_filter((array) config("prf.app_links.apps.{$app}.store_urls"));
-
-        // Tenants type these, so anything but https (javascript:, data:) never becomes a link.
-        return array_filter(
-            [...$tenantURLs, ...$configured],
-            static fn(mixed $url): bool => (
-                is_string($url)
-                && str_starts_with($url, 'https://')
-                && filter_var($url, FILTER_VALIDATE_URL) !== false
-            ),
-        );
+        // Each list is filtered first, so a bad env value does not replace a good tenant one.
+        return [
+            ...AppLink::httpsOnly($tenantURLs),
+            ...AppLink::httpsOnly((array) config("prf.app_links.apps.{$app}.store_urls")),
+        ];
     }
 
     /**

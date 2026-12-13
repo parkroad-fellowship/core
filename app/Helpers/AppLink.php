@@ -31,4 +31,22 @@ final class AppLink
 
         return $ulids === [] ? $url : $url . '?' . http_build_query($ulids);
     }
+
+    /**
+     * Tenants type their store URLs, so anything but https (javascript:, data:) never becomes a link.
+     *
+     * @param  array<string, mixed>  $urls
+     * @return array<string, string>
+     */
+    public static function httpsOnly(array $urls): array
+    {
+        return array_filter(
+            $urls,
+            static fn(mixed $url): bool => (
+                is_string($url)
+                && str_starts_with($url, 'https://')
+                && filter_var($url, FILTER_VALIDATE_URL) !== false
+            ),
+        );
+    }
 }

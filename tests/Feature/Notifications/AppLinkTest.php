@@ -3,7 +3,9 @@
 use App\Helpers\AppLink;
 use App\Models\Member;
 use App\Models\Mission;
+use App\Models\StudentEnquiryReply;
 use App\Notifications\Mission\MissionApprovedNotification;
+use App\Notifications\StudentEnquiryReply\StudentEnquiryReplyCreatedNotification;
 
 it('serves both association files as JSON', function () {
     config([
@@ -80,3 +82,19 @@ it('refuses to build a link without a tenant', function () {
 
     AppLink::for('leadership', ['kind' => 'report', 'ulids' => []]);
 })->throws(LogicException::class);
+
+it('leaves store links that are not https out of the mail', function () {
+    config([
+        'prf.app.app_stores.android.url' => 'javascript:alert(1)',
+        'prf.app.app_stores.ios.url' => 'https://apps.example/app',
+        'prf.app.app_stores.huawei.url' => 'data:text/html,x',
+    ]);
+
+    $reply = StudentEnquiryReply::factory()->create();
+
+    // Anyone who is not a member (a student) still gets the store links.
+    $mail = new StudentEnquiryReplyCreatedNotification($reply)->toMail((object) ['full_name' => 'Student']);
+    $text = implode("\n", [...$mail->introLines, ...$mail->outroLines]) . $mail->actionUrl;
+
+    expect($text)->toContain('https://apps.example/app')->not->toContain('javascript:')->not->toContain('data:');
+});
