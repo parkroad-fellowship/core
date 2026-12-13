@@ -74,6 +74,7 @@ use App\Http\Controllers\API\SpeakerController;
 use App\Http\Controllers\API\SpiritualYearController;
 use App\Http\Controllers\API\StudentEnquiryController;
 use App\Http\Controllers\API\StudentEnquiryReplyController;
+use App\Http\Controllers\API\TenantSettingController;
 use App\Http\Controllers\API\TranscriptController;
 use App\Http\Middleware\ResolvePledgeTenant;
 use App\Http\Middleware\VerifyPaystackSignature;
@@ -154,6 +155,14 @@ Route::middleware([
         Route::delete('/delete-student-profile', [AuthController::class, 'deleteStudentProfile'])->name(
             'delete-student-profile',
         );
+    });
+
+    Route::group([
+        'prefix' => 'v1/tenant-settings',
+        'as' => 'api.tenant-settings.',
+    ], function () {
+        Route::get('/', [TenantSettingController::class, 'current'])->name('show');
+        Route::put('/coursework', [TenantSettingController::class, 'updateCoursework'])->name('update-coursework');
     });
 
     Route::group([

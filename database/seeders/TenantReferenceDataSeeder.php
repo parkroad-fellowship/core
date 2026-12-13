@@ -18,5 +18,6 @@ class TenantReferenceDataSeeder extends Seeder
         new PaymentTypeSeeder()->run();
         new FinancialAccountSeeder()->run();
         new LedgerCategorySeeder()->run();
+        new TenantAppSettingSeeder()->run();
     }
 }

@@ -17,6 +17,7 @@ return [
             'view mission',
             'create mission',
             'edit mission',
+            'exempt mission subscription',
             'delete mission',
             'restore mission',
             'forceDelete mission',
@@ -1511,6 +1512,7 @@ return [
             'view mission',
             'create mission',
             'edit mission',
+            'exempt mission subscription',
             'delete mission',
             'restore mission',
 

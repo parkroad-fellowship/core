@@ -2,13 +2,17 @@
 
 namespace App\Settings;
 
+use App\Enums\PRFFeature;
 use App\Models\AppSetting;
+use App\Models\Course;
 
 readonly class TenantSettings
 {
     /**
      * @param  array<string>  $enabledFeatures
      * @param  array<string, mixed>  $deskEmails
+     * @param  array<string, bool>  $features  Every PRFFeature value and whether it is on
+     * @param  list<string>  $defaultMissionCourseULIDs  Courses a new mission starts with
      */
     public function __construct(
         public string $organizationName,
@@ -17,6 +21,10 @@ readonly class TenantSettings
         public string $primaryColor,
         public array $enabledFeatures,
         public array $deskEmails,
+        public array $features = [],
+        public ?string $paybillNumber = null,
+        public ?string $mpesaLineNumber = null,
+        public array $defaultMissionCourseULIDs = [],
     ) {}
 
     public static function fromCentral(): self
@@ -40,7 +48,62 @@ readonly class TenantSettings
             primaryColor: (string) AppSetting::get('branding.primary_color', '#1E40AF'),
             enabledFeatures: (array) AppSetting::get('features.list', []),
             deskEmails: (array) AppSetting::get('desk_emails.map', []),
+            features: self::featureStates(),
+            paybillNumber: self::filledString('finance.paybill_number'),
+            mpesaLineNumber: self::filledString('finance.mpesa_line_number'),
+            defaultMissionCourseULIDs: self::stringList('missions.default_course_ulids'),
         );
+    }
+
+    /**
+     * The default courses that still exist, so a deleted course is never offered back to the apps.
+     *
+     * @return list<string>
+     */
+    public function existingDefaultMissionCourseULIDs(): array
+    {
+        if ($this->defaultMissionCourseULIDs === []) {
+            return [];
+        }
+
+        $existing = Course::query()->whereIn('ulid', $this->defaultMissionCourseULIDs)->pluck('ulid');
+
+        return array_values(array_filter(
+            $this->defaultMissionCourseULIDs,
+            static fn(string $ulid): bool => $existing->contains($ulid),
+        ));
+    }
+
+    /**
+     * @return array<string, bool>
+     */
+    private static function featureStates(): array
+    {
+        $states = [];
+
+        foreach (PRFFeature::cases() as $feature) {
+            $states[$feature->value] = AppSetting::isFeatureEnabled($feature);
+        }
+
+        return $states;
+    }
+
+    private static function filledString(string $key): ?string
+    {
+        $value = AppSetting::get($key);
+        $value = is_scalar($value) ? trim((string) $value) : '';
+
+        return $value === '' ? null : $value;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function stringList(string $key): array
+    {
+        $value = AppSetting::get($key, []);
+
+        return is_array($value) ? array_values(array_filter($value, is_string(...))) : [];
     }
 
     /**
