@@ -253,7 +253,10 @@ class AuthController extends Controller
 
     public function deleteStudentProfile(): JsonResponse
     {
-        DeleteStudentProfileJob::dispatchSync(Auth::user());
+        /** @var User $user */
+        $user = Auth::user();
+
+        DeleteStudentProfileJob::dispatchSync($user);
 
         return response()->json([
             'message' => 'Your profile has been deleted successfully',

@@ -91,9 +91,17 @@ class Resource extends JsonResource
             'unlinked_recordings' => $this->when(
                 $request->user()?->can(\App\Models\Transcript::permission('view')) ?? false,
                 // Each recording is chaperoned to this mission; unset so it isn't printed back inside itself.
-                fn() => $this->whenLoaded('unlinkedRecordings', fn() => \App\Http\Resources\Transcript\Resource::collection($this->unlinkedRecordings->each->unsetRelation(
-                    'transcriptable',
-                ))),
+                function () {
+                    return $this->whenLoaded('unlinkedRecordings', function () {
+                        /** @var \App\Models\Mission $mission */
+                        $mission = $this->resource;
+                        $mission->unlinkedRecordings->each(
+                            fn(\App\Models\Transcript $recording) => $recording->unsetRelation('transcriptable'),
+                        );
+
+                        return \App\Http\Resources\Transcript\Resource::collection($mission->unlinkedRecordings);
+                    });
+                },
             ),
             'media' => \App\Http\Resources\Media\Resource::collection($this->whenLoaded('media')),
             'accounting_event' => new \App\Http\Resources\AccountingEvent\Resource($this->whenLoaded(

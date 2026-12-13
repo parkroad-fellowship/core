@@ -28,14 +28,14 @@ class DeleteStudentProfileJob
                 ->get()
                 ->each(fn(Student $student) => $student->delete());
 
-            if (!$this->user->tenants()->where('tenants.id', '!=', tenant('id'))->exists()) {
-                $this->user->delete();
-
+            // Someone who is also a member here keeps their access.
+            if (Member::query()->where('user_id', $this->user->getKey())->exists()) {
                 return;
             }
 
-            // Someone who is also a member here keeps their access.
-            if (Member::query()->where('user_id', $this->user->getKey())->exists()) {
+            if (!$this->user->tenants()->where('tenants.id', '!=', tenant('id'))->exists()) {
+                $this->user->delete();
+
                 return;
             }
 

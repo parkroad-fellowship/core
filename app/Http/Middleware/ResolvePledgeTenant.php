@@ -22,9 +22,11 @@ class ResolvePledgeTenant
             return $next($request);
         }
 
-        $tenant = app(PledgeTenantResolver::class)->resolve($request->header(RequestDataTenantResolver::headerName()));
+        $tenant = app(PledgeTenantResolver::class)->resolve($request->headers->get(
+            RequestDataTenantResolver::headerName() ?? 'X-Tenant',
+        ));
 
-        abort_if(!$tenant, 500, 'No tenant configured for pledges.');
+        abort_if(!$tenant, 422, 'This pledge could not be matched to an organisation.');
 
         tenancy()->initialize($tenant);
 

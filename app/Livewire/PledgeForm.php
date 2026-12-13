@@ -151,7 +151,7 @@ class PledgeForm extends Component
         if (!tenancy()->initialized) {
             $tenant = app(PledgeTenantResolver::class)->resolve();
 
-            abort_if(!$tenant, 500, 'No tenant configured for pledges.');
+            abort_if(!$tenant, 422, 'This pledge could not be matched to an organisation.');
 
             tenancy()->initialize($tenant);
 
