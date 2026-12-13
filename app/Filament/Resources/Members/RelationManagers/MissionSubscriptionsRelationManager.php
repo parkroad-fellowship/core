@@ -23,7 +23,6 @@ use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
-use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Colors\Color;
 use Filament\Tables\Columns\TextColumn;
@@ -83,8 +82,8 @@ class MissionSubscriptionsRelationManager extends RelationManager
                                 ->options(PRFMissionSubscriptionStatus::getFilterOptions())
                                 ->default(PRFMissionSubscriptionStatus::PENDING->value)
                                 ->rule(
-                                    fn(Get $get, ?MissionSubscription $record): CourseworkDone => new CourseworkDone(
-                                        $get('mission_id'),
+                                    fn(?MissionSubscription $record): CourseworkDone => new CourseworkDone(
+                                        $record?->mission_id,
                                         $this->getOwnerRecord()->getKey(),
                                         $record,
                                     ),
@@ -332,12 +331,17 @@ class MissionSubscriptionsRelationManager extends RelationManager
                             });
 
                             Notification::make()
-                                ->title('Subscriptions approved')
-                                ->body(
-                                    "{$count} mission subscriptions have been approved."
-                                    . ($held > 0 ? " {$held} held for coursework." : ''),
+                                ->title(
+                                    $held > 0
+                                        ? "{$count} approved, {$held} held for coursework"
+                                        : 'Subscriptions approved',
                                 )
-                                ->success()
+                                ->body("{$count} mission subscriptions have been approved.")
+                                ->status(match (true) {
+                                    $held === 0 => 'success',
+                                    $count === 0 => 'danger',
+                                    default => 'warning',
+                                })
                                 ->send();
                         }),
 

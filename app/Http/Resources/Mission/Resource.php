@@ -5,9 +5,39 @@ namespace App\Http\Resources\Mission;
 use App\Services\Souls\SoulSummary;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Pagination\AbstractPaginator;
 
 class Resource extends JsonResource
 {
+    /**
+     * The subscriptions of every listed mission are primed together, not mission by mission.
+     */
+    public static function collection($resource)
+    {
+        if (is_iterable($resource)) {
+            $missions = $resource instanceof AbstractPaginator ? $resource->getCollection() : collect($resource);
+
+            \App\Http\Resources\MissionSubscription\Resource::prime($missions->flatMap(function (
+                mixed $mission,
+            ): array {
+                if (!$mission instanceof \App\Models\Mission) {
+                    return [];
+                }
+
+                $own = $mission->relationLoaded('loggedInMemberMissionSubscription')
+                    ? $mission->loggedInMemberMissionSubscription
+                    : null;
+
+                return [
+                    ...($mission->relationLoaded('missionSubscriptions') ? $mission->missionSubscriptions : []),
+                    ...($own === null ? [] : [$own]),
+                ];
+            }));
+        }
+
+        return parent::collection($resource);
+    }
+
     /**
      * Transform the resource into an array.
      *

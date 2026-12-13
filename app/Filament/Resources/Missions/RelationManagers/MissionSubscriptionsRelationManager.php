@@ -362,13 +362,19 @@ class MissionSubscriptionsRelationManager extends RelationManager
                                 }
                             }
                             Notification::make()
-                                ->title("{$count} volunteers approved")
-                                ->body(match (true) {
-                                    $held > 0 => "{$held} held for coursework. Only pending volunteers are approved.",
-                                    $count < count($records) => 'Only pending volunteers were approved.',
-                                    default => null,
+                                ->title(
+                                    $held > 0
+                                        ? "{$count} volunteers approved, {$held} held for coursework"
+                                        : "{$count} volunteers approved",
+                                )
+                                ->body(
+                                    ($count + $held) < count($records) ? 'Only pending volunteers are approved.' : null,
+                                )
+                                ->status(match (true) {
+                                    $held === 0 => 'success',
+                                    $count === 0 => 'danger',
+                                    default => 'warning',
                                 })
-                                ->success()
                                 ->send();
                         })
                         ->requiresConfirmation()

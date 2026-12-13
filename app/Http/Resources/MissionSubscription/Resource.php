@@ -3,12 +3,51 @@
 namespace App\Http\Resources\MissionSubscription;
 
 use App\Models\Course;
+use App\Models\MissionSubscription;
 use App\Services\Missions\CourseworkCheck;
+use App\Services\Missions\CourseworkLookup;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Pagination\AbstractPaginator;
 
 class Resource extends JsonResource
 {
+    /**
+     * A list reads its coursework and exemptors once, before any row is rendered.
+     */
+    public static function collection($resource)
+    {
+        if (is_iterable($resource)) {
+            self::prime($resource instanceof AbstractPaginator ? $resource->getCollection() : $resource);
+        }
+
+        return parent::collection($resource);
+    }
+
+    /**
+     * @param  iterable<MissionSubscription>  $subscriptions
+     */
+    public static function prime(iterable $subscriptions): void
+    {
+        $rows = new Collection(collect($subscriptions)->all());
+
+        self::lookup(request())->prime($rows);
+        $rows->loadMissing('exemptedBy');
+    }
+
+    /**
+     * Kept on the request, so nothing read here outlives it.
+     */
+    private static function lookup(Request $request): CourseworkLookup
+    {
+        if (!$request->attributes->has(CourseworkLookup::class)) {
+            $request->attributes->set(CourseworkLookup::class, new CourseworkLookup());
+        }
+
+        return $request->attributes->get(CourseworkLookup::class);
+    }
+
     /**
      * Transform the resource into an array.
      *
@@ -17,7 +56,7 @@ class Resource extends JsonResource
     public function toArray(Request $request): array
     {
         $coursework = app(CourseworkCheck::class);
-        $missing = $coursework->missingFor($this->resource);
+        $missing = self::lookup($request)->missing($this->resource);
 
         return [
             'entity' => 'mission-subscription',

@@ -5,6 +5,10 @@ use App\Enums\PRFMissionSubscriptionStatus;
 use App\Events\MissionSubscription\HeldApplicationCleared;
 use App\Events\MissionSubscription\MissionSubscriptionExempted;
 use App\Exceptions\CourseworkMissing;
+use App\Filament\Resources\Members\Pages\EditMember;
+use App\Filament\Resources\Members\RelationManagers\MissionSubscriptionsRelationManager as MemberSubscriptionsRelationManager;
+use App\Filament\Resources\Missions\Pages\EditMission;
+use App\Filament\Resources\Missions\RelationManagers\MissionSubscriptionsRelationManager;
 use App\Models\AppSetting;
 use App\Models\Course;
 use App\Models\CourseMember;
@@ -14,9 +18,13 @@ use App\Models\MissionSubscription;
 use App\Models\MissionType;
 use App\Models\School;
 use App\Models\SchoolTerm;
+use Filament\Actions\Testing\TestAction;
+use Filament\Facades\Filament;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\TestResponse;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 it('starts a new mission with the tenant\'s default courses', function () {
@@ -248,4 +256,79 @@ it('raises HeldApplicationCleared when the last missing course is completed', fu
     Event::assertDispatched(HeldApplicationCleared::class, fn(
         HeldApplicationCleared $event,
     ) => $event->missionSubscription->is($subscription));
+});
+
+it('holds, and clears, every application that is not approved', function () {
+    Notification::fake();
+    $request = actingAsTenantUser(['missions secretary']);
+    [$subscription, $course] = heldApplication();
+    $subscription->update(['status' => PRFMissionSubscriptionStatus::CONFLICT]);
+
+    $request->getJson(route('api.mission-subscriptions.index'))->assertOk()->assertJsonPath('data.0.is_held', true);
+
+    $progress = CourseMember::factory()->create([
+        'course_id' => $course->id,
+        'member_id' => $subscription->member_id,
+    ]);
+    Event::fake([HeldApplicationCleared::class]);
+    $progress->update(['completion_status' => PRFCompletionStatus::COMPLETE]);
+
+    Event::assertDispatched(HeldApplicationCleared::class);
+});
+
+it('reads coursework and exemptors once however many subscriptions are listed', function (string $route) {
+    Notification::fake();
+    $request = actingAsTenantUser(['missions secretary']);
+    [$first] = heldApplication();
+    [$second] = heldApplication();
+    $exemptor = auth()->user();
+    foreach ([$first, $second] as $subscription) {
+        $subscription->forceFill(['exempted_by' => $exemptor->id, 'exempted_at' => now()])->save();
+    }
+    $url = $route === 'api.missions.index' ? route($route, ['include' => 'missionSubscriptions']) : route($route);
+
+    DB::enableQueryLog();
+    $request->getJson($url)->assertOk();
+    $queries = collect(DB::getQueryLog())->pluck('query');
+    DB::disableQueryLog();
+
+    expect($queries->filter(fn(string $sql) => str_contains($sql, 'course_mission')))
+        ->toHaveCount(1)
+        ->and($queries->filter(fn(string $sql) => str_contains($sql, 'course_members')))
+        ->toHaveCount(1);
+})->with(['api.mission-subscriptions.index', 'api.missions.index']);
+
+it('does not report a held bulk approval as a success', function () {
+    Notification::fake();
+    Filament::setCurrentPanel('admin');
+    actingAsTenantUser(['super admin']);
+    [$subscription] = heldApplication();
+
+    Livewire::test(MissionSubscriptionsRelationManager::class, [
+        'ownerRecord' => $subscription->mission,
+        'pageClass' => EditMission::class,
+    ])
+        ->selectTableRecords([$subscription->getKey()])
+        ->callAction(TestAction::make('bulk_approve')->table()->bulk())
+        ->assertNotified('0 volunteers approved, 1 held for coursework');
+
+    expect($subscription->fresh()->status)->toBe(PRFMissionSubscriptionStatus::PENDING);
+});
+
+it('refuses a held approval on the member\'s edit form', function () {
+    Notification::fake();
+    Filament::setCurrentPanel('admin');
+    actingAsTenantUser(['super admin']);
+    [$subscription] = heldApplication();
+
+    Livewire::test(MemberSubscriptionsRelationManager::class, [
+        'ownerRecord' => $subscription->member,
+        'pageClass' => EditMember::class,
+    ])
+        ->callAction(TestAction::make('edit')->table($subscription), [
+            'status' => PRFMissionSubscriptionStatus::APPROVED->value,
+        ])
+        ->assertHasFormErrors(['status']);
+
+    expect($subscription->fresh()->status)->toBe(PRFMissionSubscriptionStatus::PENDING);
 });

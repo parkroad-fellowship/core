@@ -2,14 +2,11 @@
 
 namespace App\Services\Missions;
 
-use App\Enums\PRFCompletionStatus;
 use App\Enums\PRFFeature;
 use App\Enums\PRFMissionSubscriptionStatus;
 use App\Exceptions\CourseworkMissing;
 use App\Models\AppSetting;
 use App\Models\Course;
-use App\Models\CourseMember;
-use App\Models\CourseMission;
 use App\Models\MissionSubscription;
 use Illuminate\Database\Eloquent\Collection;
 
@@ -20,21 +17,13 @@ use Illuminate\Database\Eloquent\Collection;
 class CourseworkCheck
 {
     /**
+     * Read afresh each time; lists go through CourseworkLookup instead.
+     *
      * @return Collection<int, Course>
      */
     public function missingFor(MissionSubscription $subscription): Collection
     {
-        return Course::query()
-            ->whereIn('id', CourseMission::query()->where('mission_id', $subscription->mission_id)->select('course_id'))
-            ->whereNotIn(
-                'id',
-                CourseMember::query()
-                    ->where('member_id', $subscription->member_id)
-                    ->where('completion_status', PRFCompletionStatus::COMPLETE)
-                    ->select('course_id'),
-            )
-            ->orderBy('name')
-            ->get();
+        return new CourseworkLookup()->missing($subscription);
     }
 
     public function holdIsOn(): bool
@@ -48,7 +37,7 @@ class CourseworkCheck
     public function isHeld(MissionSubscription $subscription, ?Collection $missing = null): bool
     {
         return (
-            $subscription->status === PRFMissionSubscriptionStatus::PENDING
+            $subscription->status !== PRFMissionSubscriptionStatus::APPROVED
             && $subscription->exempted_at === null
             && $this->holdIsOn()
             && ($missing ?? $this->missingFor($subscription))->isNotEmpty()

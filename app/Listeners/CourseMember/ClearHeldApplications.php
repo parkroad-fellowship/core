@@ -27,7 +27,7 @@ class ClearHeldApplications
         MissionSubscription::query()
             ->upcoming()
             ->where('member_id', $event->courseMember->member_id)
-            ->where('status', PRFMissionSubscriptionStatus::PENDING)
+            ->where('status', '!=', PRFMissionSubscriptionStatus::APPROVED)
             ->whereNull('exempted_at')
             ->whereIn(
                 'mission_id',
