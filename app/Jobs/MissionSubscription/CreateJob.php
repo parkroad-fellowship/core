@@ -37,7 +37,9 @@ class CreateJob
 
         if ($missionSubscription) {
             $missionSubscription->restore();
+            // The app goes on to use the ulid it sent, so the restored row takes it.
             $missionSubscription->update([
+                'ulid' => Arr::get($data, 'ulid', $missionSubscription->ulid),
                 'status' => PRFMissionSubscriptionStatus::PENDING,
                 'mission_role' => PRFMissionRole::MEMBER,
                 'notes' => $notes,
@@ -49,6 +51,7 @@ class CreateJob
 
         // Otherwise, make a new entry
         return MissionSubscription::create([
+            'ulid' => Arr::get($data, 'ulid'),
             'notes' => $notes,
             'status' => PRFMissionSubscriptionStatus::PENDING,
             'mission_id' => $mission->id,

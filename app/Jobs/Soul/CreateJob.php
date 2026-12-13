@@ -26,6 +26,7 @@ class CreateJob
         $classGroup = ClassGroup::query()->where('ulid', $data['class_group_ulid'])->first();
 
         return Soul::create([
+            'ulid' => Arr::get($data, 'ulid'),
             'mission_id' => $mission->id,
             'class_group_id' => $classGroup->id,
             'full_name' => $data['full_name'],

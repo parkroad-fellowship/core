@@ -5,6 +5,7 @@ namespace App\Http\Requests\MissionSession;
 use App\Models\MissionSession;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class CreateRequest extends FormRequest
 {
@@ -24,6 +25,7 @@ class CreateRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'ulid' => ['sometimes', 'ulid', 'lowercase', Rule::unique('mission_sessions', 'ulid')],
             'mission_ulid' => ['required', 'ulid', 'exists:missions,ulid'],
             'facilitator_ulid' => ['required', 'ulid', 'exists:members,ulid'],
             'speaker_ulid' => ['ulid', 'exists:members,ulid'],

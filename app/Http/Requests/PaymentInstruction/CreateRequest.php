@@ -5,6 +5,7 @@ namespace App\Http\Requests\PaymentInstruction;
 use App\Models\PaymentInstruction;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class CreateRequest extends FormRequest
 {
@@ -24,6 +25,7 @@ class CreateRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'ulid' => ['sometimes', 'ulid', 'lowercase', Rule::unique('payment_instructions', 'ulid')],
             'requisition_ulid' => ['required', 'string', 'exists:requisitions,ulid'],
             'payment_method' => ['required', 'integer'],
             'recipient_name' => ['required', 'string', 'max:255'],

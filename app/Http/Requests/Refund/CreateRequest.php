@@ -5,6 +5,7 @@ namespace App\Http\Requests\Refund;
 use App\Models\Refund;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class CreateRequest extends FormRequest
 {
@@ -24,6 +25,7 @@ class CreateRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'ulid' => ['sometimes', 'ulid', 'lowercase', Rule::unique('refunds', 'ulid')],
             'accounting_event_ulid' => ['required', 'string', 'exists:accounting_events,ulid'],
             'amount' => ['required', 'numeric', 'min:0'],
             'confirmation_message' => ['required', 'string'],

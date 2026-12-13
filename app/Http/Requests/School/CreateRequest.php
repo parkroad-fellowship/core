@@ -5,6 +5,7 @@ namespace App\Http\Requests\School;
 use App\Models\School;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class CreateRequest extends FormRequest
 {
@@ -24,6 +25,7 @@ class CreateRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'ulid' => ['sometimes', 'ulid', 'lowercase', Rule::unique('schools', 'ulid')],
             'name' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
             'total_students' => ['nullable', 'integer', 'min:0'],

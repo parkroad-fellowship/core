@@ -22,6 +22,7 @@ use Spatie\QueryBuilder\AllowedFilter;
 use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
 
 #[Fillable([
+    'ulid',
     'accounting_event_id',
     'requisition_id',
     'expense_category_id',

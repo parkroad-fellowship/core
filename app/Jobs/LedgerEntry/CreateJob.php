@@ -81,6 +81,7 @@ class CreateJob
                 'giver_phone',
             ]),
             'pledge_ulid' => $pledgeULID,
+            'ledger_entry_ulid' => $this->data['ulid'] ?? null,
             'fulfilled_on' => $this->data['transacted_on'] ?? null,
             'notes' => $this->data['description'] ?? null,
             'send_receipt' => $sendReceipt,

@@ -5,6 +5,7 @@ namespace App\Http\Requests\DebriefNote;
 use App\Models\DebriefNote;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class CreateRequest extends FormRequest
 {
@@ -24,6 +25,7 @@ class CreateRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'ulid' => ['sometimes', 'ulid', 'lowercase', Rule::unique('debrief_notes', 'ulid')],
             'mission_ulid' => ['required', 'exists:missions,ulid'],
             'note' => ['required', 'string'],
         ];

@@ -32,6 +32,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * and always positive; `flow` gives the direction.
  */
 #[Fillable([
+    'ulid',
     'financial_account_id',
     'ledger_category_id',
     'flow',

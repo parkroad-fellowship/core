@@ -17,6 +17,7 @@ use Spatie\QueryBuilder\AllowedFilter;
 use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
 
 #[Fillable([
+    'ulid',
     'mission_id',
     'name',
     'phone',

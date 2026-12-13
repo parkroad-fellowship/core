@@ -5,6 +5,7 @@ namespace App\Http\Requests\AccountTransfer;
 use App\Models\AccountTransfer;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class CreateRequest extends FormRequest
 {
@@ -19,6 +20,7 @@ class CreateRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'ulid' => ['sometimes', 'ulid', 'lowercase', Rule::unique('account_transfers', 'ulid')],
             'from_financial_account_ulid' => ['required', 'string', 'exists:financial_accounts,ulid'],
             'to_financial_account_ulid' => [
                 'required',

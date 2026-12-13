@@ -5,6 +5,7 @@ namespace App\Http\Requests\Mission;
 use App\Models\Mission;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class CreateRequest extends FormRequest
 {
@@ -19,6 +20,7 @@ class CreateRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'ulid' => ['sometimes', 'ulid', 'lowercase', Rule::unique('missions', 'ulid')],
             'school_term_ulid' => ['required', 'ulid', 'exists:school_terms,ulid'],
             'mission_type_ulid' => ['required', 'ulid', 'exists:mission_types,ulid'],
             'school_ulid' => ['required', 'ulid', 'exists:schools,ulid'],

@@ -26,6 +26,7 @@ class CreateRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'ulid' => ['sometimes', 'ulid', 'lowercase', Rule::unique('souls', 'ulid')],
             'mission_ulid' => ['required', 'exists:missions,ulid'],
             'class_group_ulid' => ['required', 'exists:class_groups,ulid'],
             'full_name' => ['required', 'string'],

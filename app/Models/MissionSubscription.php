@@ -30,6 +30,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property-read ?Mission $mission
  */
 #[Fillable([
+    'ulid',
     'mission_id',
     'member_id',
     'status',

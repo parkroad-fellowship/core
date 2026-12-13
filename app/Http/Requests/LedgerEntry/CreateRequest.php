@@ -23,6 +23,7 @@ class CreateRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'ulid' => ['sometimes', 'ulid', 'lowercase', Rule::unique('ledger_entries', 'ulid')],
             'financial_account_ulid' => ['required', 'string', 'exists:financial_accounts,ulid'],
             'ledger_category_ulid' => ['required', 'string', 'exists:ledger_categories,ulid'],
             // Only needed for transfer categories; every other kind has a natural direction.

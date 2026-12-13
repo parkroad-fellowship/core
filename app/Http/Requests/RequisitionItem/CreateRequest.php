@@ -5,6 +5,7 @@ namespace App\Http\Requests\RequisitionItem;
 use App\Models\RequisitionItem;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class CreateRequest extends FormRequest
 {
@@ -24,6 +25,7 @@ class CreateRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'ulid' => ['sometimes', 'ulid', 'lowercase', Rule::unique('requisition_items', 'ulid')],
             'requisition_ulid' => ['required', 'string', 'exists:requisitions,ulid'],
             'expense_category_ulid' => ['required', 'string', 'exists:expense_categories,ulid'],
             'item_name' => ['required', 'string', 'max:255'],

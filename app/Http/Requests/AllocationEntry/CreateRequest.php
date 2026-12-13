@@ -6,6 +6,7 @@ use App\Models\AllocationEntry;
 use App\Rules\AllocationEntry\LockedByAccountingEvent;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class CreateRequest extends FormRequest
 {
@@ -25,6 +26,7 @@ class CreateRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'ulid' => ['sometimes', 'ulid', 'lowercase', Rule::unique('allocation_entries', 'ulid')],
             'accounting_event_ulid' => [
                 'required',
                 'exists:accounting_events,ulid',

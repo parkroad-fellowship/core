@@ -34,6 +34,7 @@ class CreateJob
         }
 
         return MissionSession::create([
+            'ulid' => Arr::get($data, 'ulid'),
             'mission_id' => $mission->id,
             'facilitator_id' => $facilitator->id,
             'speaker_id' => $speaker?->id,
