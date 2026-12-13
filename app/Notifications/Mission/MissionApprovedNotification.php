@@ -5,6 +5,7 @@ namespace App\Notifications\Mission;
 use App\Contracts\HasTargetApp;
 use App\Enums\PRFAppTopics;
 use App\Enums\PRFNotificationType;
+use App\Helpers\AppLink;
 use App\Models\Mission;
 use App\Notifications\BaseNotification;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -29,8 +30,6 @@ class MissionApprovedNotification extends BaseNotification implements HasTargetA
         $mission = $this->mission;
         $mission->load(['school', 'missionType']);
 
-        $appStores = config('prf.app.app_stores');
-
         return new MailMessage()
             ->replyTo(config('prf.app.missions_desk.emails')[0] ?? config('mail.from.address'))
             ->subject("New Mission Available: {$mission->school->name}")
@@ -44,10 +43,7 @@ class MissionApprovedNotification extends BaseNotification implements HasTargetA
             ->line('')
             ->line('**Ready to serve?** Subscribe to this mission through the PRF Missions app:')
             ->line('')
-            ->action('📱 Download for Android', $appStores['android']['url'])
-            ->line('**Alternative Downloads:**')
-            ->line("🍎 [iOS App Store]({$appStores['ios']['url']})")
-            ->line("📲 [Huawei AppGallery]({$appStores['huawei']['url']})")
+            ->action('Open in the app', AppLink::for('missions', $this->target()))
             ->line('')
             ->line('---');
     }

@@ -5,6 +5,7 @@ namespace App\Notifications\StudentEnquiryReply;
 use App\Contracts\HasTargetApp;
 use App\Enums\PRFAppTopics;
 use App\Enums\PRFNotificationType;
+use App\Helpers\AppLink;
 use App\Models\StudentEnquiryReply;
 use App\Notifications\BaseNotification;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -29,7 +30,7 @@ class StudentEnquiryReplyCreatedNotification extends BaseNotification implements
         $reply = $this->studentEnquiryReply;
         $appStores = config('prf.app.app_stores');
 
-        return new MailMessage()
+        $mail = new MailMessage()
             ->replyTo(config('prf.app.missions_desk.emails')[0] ?? config('mail.from.address'))
             ->subject('📝 Your Student Enquiry Has a New Reply')
             ->greeting("Hello {$notifiable->full_name},")
@@ -47,12 +48,18 @@ class StudentEnquiryReplyCreatedNotification extends BaseNotification implements
             ->line('2. Navigate to your student enquiries')
             ->line('3. View the full reply and respond if necessary')
             ->line('')
-            ->line('**📱 Access the App:**')
-            ->action('📱 Open Android App', $appStores['android']['url'])
-            ->line("🍎 [iOS App Store]({$appStores['ios']['url']})")
-            ->line("📲 [Huawei AppGallery]({$appStores['huawei']['url']})")
-            ->line('')
-            ->line('Thank you for staying engaged! 🙏');
+            ->line('**📱 Access the App:**');
+
+        if ($notifiable instanceof \App\Models\Member) {
+            $mail->action('Open in the app', AppLink::for('missions', $this->target()));
+        } else {
+            $mail
+                ->action('📱 Open Android App', $appStores['android']['url'])
+                ->line("🍎 [iOS App Store]({$appStores['ios']['url']})")
+                ->line("📲 [Huawei AppGallery]({$appStores['huawei']['url']})");
+        }
+
+        return $mail->line('')->line('Thank you for staying engaged! 🙏');
     }
 
     public function type(): PRFNotificationType

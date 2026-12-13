@@ -91,7 +91,11 @@ trait StoresWithTarget
             ...$extra,
             'type' => $stored['type'],
             'target_kind' => $stored['target']['kind'],
-            'target' => json_encode($stored['target'], JSON_THROW_ON_ERROR),
+            // ulids stays an object when there are none.
+            'target' => json_encode([
+                'kind' => $stored['target']['kind'],
+                'ulids' => (object) $stored['target']['ulids'],
+            ], JSON_THROW_ON_ERROR),
             'target_app' => $app,
         ]);
 

@@ -5,6 +5,7 @@ namespace App\Notifications\Mission;
 use App\Contracts\HasTargetApp;
 use App\Enums\PRFAppTopics;
 use App\Enums\PRFNotificationType;
+use App\Helpers\AppLink;
 use App\Models\Mission;
 use App\Notifications\BaseNotification;
 use Carbon\Carbon;
@@ -31,8 +32,6 @@ class MissionPostponedNotification extends BaseNotification implements HasTarget
     {
         $mission = $this->mission;
         $mission->load(['school', 'missionType']);
-
-        $appStores = config('prf.app.app_stores');
 
         $mailMessage = new MailMessage()
             ->replyTo(config('prf.app.missions_desk.emails')[0] ?? config('mail.from.address'))
@@ -96,10 +95,7 @@ class MissionPostponedNotification extends BaseNotification implements HasTarget
             ->line('')
             ->line('**View more details in the app:**')
             ->line('')
-            ->action('📱 Open Android App', $appStores['android']['url'])
-            ->line('**Alternative Downloads:**')
-            ->line("🍎 [iOS App Store]({$appStores['ios']['url']})")
-            ->line("📲 [Huawei AppGallery]({$appStores['huawei']['url']})")
+            ->action('Open in the app', AppLink::for('missions', $this->target()))
             ->line('')
             ->line('---')
             ->line('Thank you for your understanding and prompt action,')

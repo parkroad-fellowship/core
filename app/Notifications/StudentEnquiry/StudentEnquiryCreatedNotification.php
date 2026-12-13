@@ -5,6 +5,7 @@ namespace App\Notifications\StudentEnquiry;
 use App\Contracts\HasTargetApp;
 use App\Enums\PRFAppTopics;
 use App\Enums\PRFNotificationType;
+use App\Helpers\AppLink;
 use App\Models\StudentEnquiry;
 use App\Notifications\BaseNotification;
 use Illuminate\Database\Eloquent\Model;
@@ -32,8 +33,6 @@ class StudentEnquiryCreatedNotification extends BaseNotification implements HasT
     public function toMail(object $notifiable): MailMessage
     {
         $studentEnquiry = $this->studentEnquiry;
-        $appStores = config('prf.app.app_stores');
-
         return new MailMessage()
             ->replyTo(config('prf.app.missions_desk.emails')[0] ?? config('mail.from.address'))
             ->subject('📩 New Student Enquiry Requires Your Response')
@@ -60,10 +59,7 @@ class StudentEnquiryCreatedNotification extends BaseNotification implements HasT
             ->line('')
             ->line('**📱 Access the App:**')
             ->line('')
-            ->action('📱 Open Android App', $appStores['android']['url'])
-            ->line('**Alternative Downloads:**')
-            ->line("🍎 [iOS App Store]({$appStores['ios']['url']})")
-            ->line("📲 [Huawei AppGallery]({$appStores['huawei']['url']})")
+            ->action('Open in the app', AppLink::for('missions', $this->target()))
             ->line('')
             ->line('Thank you for your commitment to supporting our students! 🙏');
     }

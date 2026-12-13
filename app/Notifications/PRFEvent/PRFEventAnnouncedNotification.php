@@ -5,7 +5,7 @@ namespace App\Notifications\PRFEvent;
 use App\Contracts\HasTargetApp;
 use App\Enums\PRFAppTopics;
 use App\Enums\PRFNotificationType;
-use App\Models\AppSetting;
+use App\Helpers\AppLink;
 use App\Models\PRFEvent;
 use App\Notifications\BaseNotification;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -36,7 +36,7 @@ class PRFEventAnnouncedNotification extends BaseNotification implements HasTarge
             ->line("Start Date: {$event->start_date->format('D, d-M-Y')}")
             ->line("End Date: {$event->end_date->format('D, d-M-Y')}")
             ->line('Please visit the missions app to subscribe to this event and to view more details.')
-            ->action('Google Play', AppSetting::get('app_stores.android_url', ''))
+            ->action('Open in the app', AppLink::for('missions', $this->target()))
             ->line('Thank you for using our application!');
     }
 

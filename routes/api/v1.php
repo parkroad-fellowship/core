@@ -53,6 +53,7 @@ use App\Http\Controllers\API\MissionTypeController;
 use App\Http\Controllers\API\MissionWrappedController;
 use App\Http\Controllers\API\ModuleController;
 use App\Http\Controllers\API\MoneyToComeBackController;
+use App\Http\Controllers\API\NotificationController;
 use App\Http\Controllers\API\PaymentController;
 use App\Http\Controllers\API\PaymentInstructionController;
 use App\Http\Controllers\API\PaymentTypeController;
@@ -158,6 +159,15 @@ Route::middleware([
         Route::delete('/delete-student-profile', [AuthController::class, 'deleteStudentProfile'])->name(
             'delete-student-profile',
         );
+    });
+
+    Route::group([
+        'prefix' => 'v1/notifications',
+        'as' => 'api.notifications.',
+    ], function () {
+        Route::get('/', [NotificationController::class, 'index'])->name('index');
+        Route::post('/read-all', [NotificationController::class, 'readAll'])->name('read-all');
+        Route::post('/{id}/read', [NotificationController::class, 'read'])->name('read');
     });
 
     Route::group([

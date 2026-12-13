@@ -6,6 +6,7 @@ use App\Contracts\HasTargetApp;
 use App\Enums\PRFAppTopics;
 use App\Enums\PRFMissionSubscriptionStatus;
 use App\Enums\PRFNotificationType;
+use App\Helpers\AppLink;
 use App\Models\MissionSubscription;
 use App\Notifications\BaseNotification;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -32,9 +33,6 @@ class MissionSubscriptionStatusChangedNotification extends BaseNotification impl
 
         $mission = $missionSubscription->mission;
         $member = $missionSubscription->member;
-
-        $appStores = config('prf.app.app_stores');
-
         // Status-specific messages and emojis
         [$statusEmoji, $statusMessage] = match ($missionSubscription->mission_subscription_status) {
             PRFMissionSubscriptionStatus::APPROVED => [
@@ -119,10 +117,7 @@ class MissionSubscriptionStatusChangedNotification extends BaseNotification impl
         return $mailMessage
             ->line('**Stay Connected:** Access your mission information through the PRF app:')
             ->line('')
-            ->action('📱 Open Android App', $appStores['android']['url'])
-            ->line('**Alternative Downloads:**')
-            ->line("🍎 [iOS App Store]({$appStores['ios']['url']})")
-            ->line("📲 [Huawei AppGallery]({$appStores['huawei']['url']})")
+            ->action('Open in the app', AppLink::for('missions', $this->target()))
             ->line('');
     }
 

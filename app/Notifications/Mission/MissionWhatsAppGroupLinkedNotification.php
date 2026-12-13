@@ -5,6 +5,7 @@ namespace App\Notifications\Mission;
 use App\Contracts\HasTargetApp;
 use App\Enums\PRFAppTopics;
 use App\Enums\PRFNotificationType;
+use App\Helpers\AppLink;
 use App\Models\Mission;
 use App\Notifications\BaseNotification;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -28,8 +29,6 @@ class MissionWhatsAppGroupLinkedNotification extends BaseNotification implements
     {
         $mission = $this->mission;
         $mission->load(['school', 'missionType']);
-
-        $appStores = config('prf.app.app_stores');
 
         return new MailMessage()
             ->replyTo(config('prf.app.missions_desk.emails')[0] ?? config('mail.from.address'))
@@ -58,9 +57,7 @@ class MissionWhatsAppGroupLinkedNotification extends BaseNotification implements
             ->action('💬 Join WhatsApp Group', $mission->whats_app_link)
             ->line('')
             ->line('**Stay Updated:** You can also access mission information through the PRF app:')
-            ->line("📲 [Android Play Store]({$appStores['android']['url']})")
-            ->line("🍎 [iOS App Store]({$appStores['ios']['url']})")
-            ->line("📲 [Huawei AppGallery]({$appStores['huawei']['url']})")
+            ->line('[Open the mission in the app](' . AppLink::for('missions', $this->target()) . ')')
             ->line('')
             ->line('---')
             ->line('We\'re excited to have you as part of this mission team!')

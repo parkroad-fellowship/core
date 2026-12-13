@@ -5,6 +5,7 @@ namespace App\Notifications\Requisition;
 use App\Contracts\HasTargetApp;
 use App\Enums\PRFAppTopics;
 use App\Enums\PRFNotificationType;
+use App\Helpers\AppLink;
 use App\Models\Requisition;
 use App\Notifications\BaseNotification;
 use App\Notifications\Concerns\BuildsFinanceTargets;
@@ -55,7 +56,7 @@ class RequisitionApprovedNotification extends BaseNotification implements HasTar
             ->line('1. The attached Excel report contains all requisition details for accounting purposes')
             ->line('2. Payment instruction will be processed according to the provided details')
             ->line('')
-            ->action('View Full Requisition', config('prf.app.leadership_app.android.url'))
+            ->action('View Full Requisition', AppLink::for('leadership', $this->target()))
             ->line('')
             ->line(
                 'The detailed requisition report is attached to this email for your records and accounting purposes.',

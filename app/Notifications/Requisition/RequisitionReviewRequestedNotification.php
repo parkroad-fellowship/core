@@ -5,6 +5,7 @@ namespace App\Notifications\Requisition;
 use App\Contracts\HasTargetApp;
 use App\Enums\PRFAppTopics;
 use App\Enums\PRFNotificationType;
+use App\Helpers\AppLink;
 use App\Models\Requisition;
 use App\Notifications\BaseNotification;
 use App\Notifications\Concerns\BuildsFinanceTargets;
@@ -63,7 +64,7 @@ class RequisitionReviewRequestedNotification extends BaseNotification implements
             ->line('• Ensure the requisition aligns with the event budget')
             ->line('• Add approval notes if rejecting to guide the requester')
             ->line('')
-            ->action('Review Requisition Now', config('prf.app.leadership_app.android.url'))
+            ->action('Review Requisition Now', AppLink::for('leadership', $this->target()))
             ->line('')
             ->line('Please complete your review soon to avoid delays in event preparation.')
             ->line('')

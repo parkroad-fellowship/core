@@ -5,6 +5,7 @@ namespace App\Notifications\Requisition;
 use App\Contracts\HasTargetApp;
 use App\Enums\PRFAppTopics;
 use App\Enums\PRFNotificationType;
+use App\Helpers\AppLink;
 use App\Models\Requisition;
 use App\Notifications\BaseNotification;
 use App\Notifications\Concerns\BuildsFinanceTargets;
@@ -55,7 +56,7 @@ class RequisitionRecalledNotification extends BaseNotification implements HasTar
             ->line('• No payments should be processed for this requisition')
             ->line('• A new requisition may be submitted if needed')
             ->line('')
-            ->action('View Requisition Details', config('prf.app.leadership_app.android.url'))
+            ->action('View Requisition Details', AppLink::for('leadership', $this->target()))
             ->line('')
             ->line('If you have any questions about this recall, please contact the requisition originator.')
             ->line('')

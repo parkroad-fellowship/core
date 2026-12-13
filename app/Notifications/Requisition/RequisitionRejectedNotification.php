@@ -5,6 +5,7 @@ namespace App\Notifications\Requisition;
 use App\Contracts\HasTargetApp;
 use App\Enums\PRFAppTopics;
 use App\Enums\PRFNotificationType;
+use App\Helpers\AppLink;
 use App\Models\Requisition;
 use App\Notifications\BaseNotification;
 use App\Notifications\Concerns\BuildsFinanceTargets;
@@ -59,7 +60,7 @@ class RequisitionRejectedNotification extends BaseNotification implements HasTar
             ->line('3. Submit a new requisition if needed')
             ->line('4. Contact the approver if you need clarification')
             ->line('')
-            ->action('View Requisition Details', config('prf.app.leadership_app.android.url'))
+            ->action('View Requisition Details', AppLink::for('leadership', $this->target()))
             ->line('')
             ->line(
                 'If you have any questions about this rejection, please don\'t hesitate to reach out to the approver.',
