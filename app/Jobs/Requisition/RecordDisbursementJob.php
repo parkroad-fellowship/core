@@ -61,6 +61,9 @@ class RecordDisbursementJob
                 recordedBy: $this->recordedBy,
             );
 
+            // A real line replaces the note that it was paid before the cashbook.
+            $requisition->update(['paid_outside_ledger_at' => null]);
+
             if ($lines['isNewPayout']) {
                 RequisitionPaidOut::dispatch($requisition);
             }

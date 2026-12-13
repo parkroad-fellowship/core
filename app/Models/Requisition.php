@@ -44,6 +44,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
     'rejected_at',
     'review_requested_at',
     'charge_suggestion_discarded_at',
+    'paid_outside_ledger_at',
 ])]
 class Requisition extends Model implements HasQueryBuilderCapabilities
 {
@@ -66,6 +67,7 @@ class Requisition extends Model implements HasQueryBuilderCapabilities
             'approved_at' => 'datetime',
             'rejected_at' => 'datetime',
             'charge_suggestion_discarded_at' => 'datetime',
+            'paid_outside_ledger_at' => 'datetime',
         ];
     }
 
@@ -208,7 +210,8 @@ class Requisition extends Model implements HasQueryBuilderCapabilities
 
     /**
      * Approved with money still to be paid out: no live cashbook line yet. Requisitions approved
-     * before the cashbook existed were paid out in the imported history, so they are left out.
+     * before the cashbook existed, or marked as paid before it (by an import or by hand), were paid
+     * out in the imported history, so they are left out.
      *
      * @param  Builder<Requisition>  $query
      */
@@ -218,6 +221,7 @@ class Requisition extends Model implements HasQueryBuilderCapabilities
         $query
             ->where('approval_status', PRFApprovalStatus::APPROVED)
             ->where('total_amount', '>', 0)
+            ->whereNull('paid_outside_ledger_at')
             ->where('approved_at', '>=', FinancialAccount::withTrashed()->min('created_at') ?? now())
             ->whereNotExists(
                 fn(QueryBuilder $entries) => $entries

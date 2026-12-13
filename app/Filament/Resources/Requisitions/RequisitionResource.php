@@ -16,6 +16,7 @@ use App\Filament\Resources\Requisitions\Pages\ViewRequisition;
 use App\Filament\Resources\Requisitions\RelationManagers\RequisitionItemsRelationManager;
 use App\Helpers\Utils;
 use App\Jobs\Requisition\ApproveJob;
+use App\Jobs\Requisition\MarkPaidOutsideLedgerJob;
 use App\Jobs\Requisition\RecallJob;
 use App\Jobs\Requisition\RecordDisbursementJob;
 use App\Jobs\Requisition\RejectJob;
@@ -633,6 +634,8 @@ class RequisitionResource extends Resource
                             ),
                         ),
 
+                    static::paidBeforeCashbookAction(),
+
                     Action::make('reject')
                         ->label('Reject')
                         ->icon('heroicon-m-x-circle')
@@ -875,6 +878,35 @@ class RequisitionResource extends Resource
     /**
      * Runs a requisition job, showing a refusal as a notification. False when it was refused.
      */
+    /**
+     * For a payout made before the cashbook began that no import covered. Posts no line.
+     */
+    public static function paidBeforeCashbookAction(): Action
+    {
+        return Action::make('paid_before_cashbook')
+            ->label('Paid before the cashbook')
+            ->icon('heroicon-o-archive-box')
+            ->color('gray')
+            ->requiresConfirmation()
+            ->modalHeading('Paid before the cashbook')
+            ->modalDescription('It will stop awaiting payout. Nothing is posted to the cashbook.')
+            ->action(function (Requisition $record): void {
+                if (!static::attempt(fn() => MarkPaidOutsideLedgerJob::dispatchSync($record->ulid))) {
+                    return;
+                }
+
+                Notification::make()->success()->title('Marked as paid before the cashbook')->send();
+            })
+            ->visible(
+                fn(Requisition $record) => (
+                    userCan(LedgerEntry::permission('create'))
+                    && $record->approval_status === PRFApprovalStatus::APPROVED
+                    && $record->paid_outside_ledger_at === null
+                    && !static::isDisbursed($record)
+                ),
+            );
+    }
+
     public static function attempt(Closure $job): bool
     {
         try {

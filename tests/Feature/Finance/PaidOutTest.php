@@ -2,14 +2,23 @@
 
 use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFFinancialAccountType;
+use App\Enums\PRFProcessingStatus;
 use App\Events\Requisition\RequisitionApproved;
 use App\Events\Requisition\RequisitionPaidOut;
 use App\Events\Requisition\RequisitionRecalled;
+use App\Filament\Widgets\RequisitionsAwaitingDisbursementWidget;
 use App\Models\LedgerEntry;
+use App\Models\LedgerImport;
 use App\Models\Member;
 use App\Models\Requisition;
 use App\Services\Finance\ChartOfAccounts;
+use App\Services\Finance\WorkbookImporter;
+use Filament\Actions\Testing\TestAction;
+use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Event;
+use Livewire\Livewire;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 function approvedRequisition(int $total = 6_000): Requisition
 {
@@ -18,6 +27,35 @@ function approvedRequisition(int $total = 6_000): Requisition
         'approved_at' => now(),
         'total_amount' => $total,
     ]);
+}
+
+/**
+ * Imports a one-line cashbook dated today.
+ */
+function importTodaysHistory(): void
+{
+    $book = new Spreadsheet();
+    $sheet = $book->getActiveSheet()->setTitle('Paybill ' . today()->year);
+    $sheet->fromArray(
+        ['Date', 'Paid to', 'Description', 'Reference', 'Receipts', 'Payments', null, null, 'Desk/Category'],
+        null,
+        'A2',
+    );
+    $sheet->fromArray(
+        [today()->format('d/m/Y'), 'Jane Giver', 'Gift', null, 100, null, null, null, 'Member Contribution'],
+        null,
+        'A4',
+    );
+
+    $path = tempnam(sys_get_temp_dir(), 'history') . '.xlsx';
+    new Xlsx($book)->save($path);
+
+    app(WorkbookImporter::class)->import(LedgerImport::create([
+        'file_path' => $path,
+        'original_name' => 'cashbook.xlsx',
+        'year' => today()->year,
+        'status' => PRFProcessingStatus::PROCESSING,
+    ]));
 }
 
 beforeEach(function () {
@@ -180,4 +218,40 @@ it('refuses to approve with an account while an old payout line is still live', 
     ])->assertUnprocessable()->assertJsonPath('code', 'already_paid_out');
 
     expect($requisition->fresh()->approval_status)->toBe(PRFApprovalStatus::PENDING);
+});
+
+it('requisitions covered by an import are not awaiting payout', function () {
+    $later = approvedRequisition();
+    $later->update(['approved_at' => now()->addDay()]);
+    $client = actingAsTenantUser();
+
+    importTodaysHistory();
+
+    expect($this->requisition->fresh()->paid_outside_ledger_at)
+        ->not
+        ->toBeNull()
+        ->and($later->fresh()->paid_outside_ledger_at)
+        ->toBeNull();
+
+    $client
+        ->getJson(route('api.requisitions.index', ['filter' => ['awaiting_payout' => 1]]))
+        ->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.ulid', $later->ulid)
+        ->assertJsonPath('meta.awaiting_payout_count', 1);
+});
+
+it('one can be marked as paid before the cashbook without posting a line', function () {
+    Filament::setCurrentPanel('admin');
+    actingAsTenantUser();
+
+    Livewire::test(RequisitionsAwaitingDisbursementWidget::class)
+        ->callAction(TestAction::make('paid_before_cashbook')->table($this->requisition))
+        ->assertCanNotSeeTableRecords([$this->requisition]);
+
+    expect($this->requisition->fresh()->paid_outside_ledger_at)
+        ->not
+        ->toBeNull()
+        ->and(LedgerEntry::query()->count())
+        ->toBe(0);
 });

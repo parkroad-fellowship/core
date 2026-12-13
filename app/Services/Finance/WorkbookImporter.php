@@ -15,6 +15,7 @@ use App\Models\FinancialAccount;
 use App\Models\LedgerCategory;
 use App\Models\LedgerEntry;
 use App\Models\LedgerImport;
+use App\Models\Requisition;
 use Closure;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
@@ -473,7 +474,27 @@ class WorkbookImporter
             $summary[$count] += 2;
         }
 
+        $this->markImportedHistoryAsPaid();
+
         return $summary;
+    }
+
+    /**
+     * A requisition approved on or before the latest imported cashbook line was paid out in the
+     * workbook, so it is not awaiting payout.
+     */
+    private function markImportedHistoryAsPaid(): void
+    {
+        $latest = LedgerEntry::query()->whereNotNull('ledger_import_id')->max('transacted_on');
+
+        if ($latest === null) {
+            return;
+        }
+
+        Requisition::query()
+            ->awaitingDisbursement()
+            ->whereDate('approved_at', '<=', Carbon::parse($latest)->toDateString())
+            ->update(['paid_outside_ledger_at' => now()]);
     }
 
     /**

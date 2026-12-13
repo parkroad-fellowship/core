@@ -78,6 +78,7 @@ class RecallJob
                 'approved_at' => null,
                 'rejected_at' => null,
                 'review_requested_at' => null,
+                'paid_outside_ledger_at' => null,
             ]);
 
             RequisitionRecalled::dispatch($requisition, $formerApproverId);
