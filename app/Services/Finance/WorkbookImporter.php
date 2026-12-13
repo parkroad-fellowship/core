@@ -165,6 +165,31 @@ class WorkbookImporter
             ...array_slice(array_values(array_filter($parsed['skipped'], $isTotal)), 0, 10),
         ];
 
+        $preview->unaccountedLines = $this->previewUnaccountedLines($year, $parsed, $mapping);
+
+        return $preview;
+    }
+
+    /**
+     * Post every mapped row of the import, all or nothing. A row already on the books (even from an
+     * earlier import of the same workbook) is skipped; a row corrected since then replaces its line.
+     *
+     * @return array{sheets: array<string, array{rows: int, posted: int, skipped: int, receipts: int, payments: int}>, posted: int, skipped: int, replaced: int, unmapped: int, unaccounted: list<array<string, mixed>>, voided: int, unmapped_rows: list<array<string, mixed>>, skipped_rows: list<array{sheet: string, row: int, reason: string}>, transfers_paired: int, transfers_unpaired: int, accounts_created: list<string>, categories_created: list<string>}
+     */
+    public function import(LedgerImport $import): array
+    {
+        return DB::transaction(fn(): array => $this->post($import));
+    }
+
+    /**
+     * What the import would list as unaccounted, worked out without writing anything.
+     *
+     * @param  array<string, mixed>  $parsed
+     * @param  array<string, string|array<string, mixed>>  $mapping
+     * @return list<array<string, mixed>>
+     */
+    private function previewUnaccountedLines(int $year, array $parsed, array $mapping): array
+    {
         $accounts = [];
         foreach ($parsed['sheets'] as $sheetName => $sheet) {
             $account = FinancialAccount::query()->active()->where('type', $sheet['type'])->orderBy('id')->first();
@@ -172,6 +197,71 @@ class WorkbookImporter
             if ($account !== null) {
                 $accounts[$sheetName] = $account;
             }
+        }
+
+        // Rows the import would leave out for want of a category count as unmapped here too. A new
+        // category the treasurer described is only created by the import, so it stands in as 0.
+        $codeToCategoryId = [];
+        foreach ($parsed['rows'] as $row) {
+            $code = $row['category_code'];
+
+            if (!is_string($code)) {
+                continue;
+            }
+
+            if (str_starts_with($code, 'new:')) {
+                if (is_array($mapping[substr($code, strlen('new:'))] ?? null)) {
+                    $codeToCategoryId[$code] = 0;
+                }
+
+                continue;
+            }
+
+            $category = $this->findCategory($code);
+
+            if ($category instanceof LedgerCategory) {
+                $codeToCategoryId[$code] = $category->id;
+            }
+        }
+
+        $this->demoteRowsWithMissingCategories($parsed, $codeToCategoryId);
+
+        $rows = $parsed['rows'];
+        $pairs = $this->pairTransfers($rows);
+
+        ['posted' => $posted, 'corrected' => $corrected] = $this->matchPostedLines($year, $rows);
+        $claims = $this->claimExistingTransfers($accounts, $pairs['paired'], $posted + $corrected);
+
+        return array_map(
+            fn(array $entry): array => $entry['listing'],
+            $this->unaccountedLines($year, $parsed, $accounts, $posted + $corrected, $claims),
+        );
+    }
+
+    /**
+     * @return array{sheets: array<string, array{rows: int, posted: int, skipped: int, receipts: int, payments: int}>, posted: int, skipped: int, replaced: int, unmapped: int, unaccounted: list<array<string, mixed>>, voided: int, unmapped_rows: list<array<string, mixed>>, skipped_rows: list<array{sheet: string, row: int, reason: string}>, transfers_paired: int, transfers_unpaired: int, accounts_created: list<string>, categories_created: list<string>}
+     */
+    private function post(LedgerImport $import): array
+    {
+        $mapping = $import->mapping ?? [];
+        $parsed = $this->parse($this->resolvePath($import), $import->year, $mapping);
+
+        $accounts = [];
+        $accountsCreated = [];
+        foreach ($parsed['sheets'] as $sheetName => $sheet) {
+            $accounts[$sheetName] = $this->ensureAccount($sheet['type'], $sheetName, $accountsCreated);
+        }
+
+        [$codeToCategoryId, $categoriesCreated] = $this->resolveCategories($parsed['rows'], $mapping);
+
+        $this->demoteRowsWithMissingCategories($parsed, $codeToCategoryId);
+
+        $rows = $parsed['rows'];
+        $pairs = $this->pairTransfers($rows);
+        $pairedRows = [];
+        foreach ($pairs['paired'] as $pair) {
+            $pairedRows[$pair['out']['index']] = true;
+            $pairedRows[$pair['in']['index']] = true;
         }
 
         ['posted' => $posted, 'corrected' => $corrected] = $this->matchPostedLines($import->year, $rows);
@@ -433,6 +523,10 @@ class WorkbookImporter
      * was deleted, or changed too much to be recognised. Lines of rows that are still there but
      * can't be read or booked are left out.
      *
+     * A line is voidable only when it can't be one of those rows: its sheet was read in full, and a
+     * line without a remembered row sits on an account no other sheet books to. Without a remembered
+     * row, only lines this year's workbook imported are considered; lines entered in the app never.
+     *
      * @param  array<string, mixed>  $parsed
      * @param  array<string, FinancialAccount>  $accounts
      * @param  array<int, LedgerEntry>  $matched
@@ -459,11 +553,23 @@ class WorkbookImporter
             }
         }
 
+        // Sheets that book to one account can't tell their older lines apart.
+        $typeValue = fn(mixed $type): int => $type instanceof PRFFinancialAccountType ? $type->value : (int) $type;
+        $configured = array_count_values(array_map(
+            $typeValue,
+            array_values((array) config('prf.finance.import.sheets', [])),
+        ));
+        $loaded = array_count_values(array_map(fn(array $sheet): int => $typeValue(
+            $sheet['type'],
+        ), array_values($parsed['sheets'])));
+
         $found = [];
 
         foreach (array_keys($parsed['sheets']) as $sheetName) {
             $sheet = self::normaliseLabel($sheetName);
             $account = $accounts[$sheetName] ?? null;
+            $type = $typeValue($parsed['sheets'][$sheetName]['type']);
+            $sharedAccount = ($configured[$type] ?? 0) > 1 || ($loaded[$type] ?? 0) > 1;
 
             $lines = LedgerEntry::query()
                 ->where(function ($query) use ($year, $sheet, $account): void {
@@ -474,12 +580,9 @@ class WorkbookImporter
                             ->whereNull('import_fingerprint')
                             ->where('financial_account_id', $account->id)
                             ->whereYear('transacted_on', $year)
-                            ->where(
-                                fn($imported) => $imported->whereNotNull('ledger_import_id')->orWhere(
-                                    'source_key',
-                                    'like',
-                                    'import:%',
-                                ),
+                            ->whereIn(
+                                'ledger_import_id',
+                                LedgerImport::withTrashed()->where('year', $year)->select('id'),
                             ));
                     }
                 })
@@ -498,7 +601,7 @@ class WorkbookImporter
                     continue;
                 }
 
-                $found[] = [
+                $found[$line->id] ??= [
                     'line' => $line,
                     'listing' => [
                         'sheet' => $sheetName,
@@ -511,14 +614,14 @@ class WorkbookImporter
                             ->receiptDeliveries()
                             ->where('status', '!=', PRFDeliveryStatus::FAILED->value)
                             ->exists(),
-                        // Without a remembered row, it may be one of the rows we couldn't book.
-                        'voidable' => $rowNumber !== null || !isset($doubtfulSheets[$sheetName]),
+                        // It may be one of the rows we couldn't book, or another sheet's.
+                        'voidable' => !isset($doubtfulSheets[$sheetName]) && ($rowNumber !== null || !$sharedAccount),
                     ],
                 ];
             }
         }
 
-        return $found;
+        return array_values($found);
     }
 
     /**
@@ -687,15 +790,6 @@ class WorkbookImporter
         $lines = LedgerEntry::query()->where('account_transfer_id', $transferId)->get();
         $correctedIds = array_map(fn(LedgerEntry $line): int => $line->id, $corrected);
         $keep = [];
-        // When every imported side is being voided, a charge added in the app goes with them.
-        $voidAll = $lines->every(
-            fn(LedgerEntry $line): bool => (
-                isset($void[$line->id])
-                || $line->import_fingerprint === null
-                && $line->ledger_import_id === null
-            ),
-        );
-
         foreach ($lines as $line) {
             $index = null;
 
@@ -707,7 +801,7 @@ class WorkbookImporter
 
             if ($index !== null) {
                 unset($posted[$index]);
-            } elseif (!$voidAll && !isset($void[$line->id]) && !in_array($line->id, $correctedIds, true)) {
+            } elseif (!isset($void[$line->id]) && !in_array($line->id, $correctedIds, true)) {
                 $keep[] = Arr::except(
                     Arr::only($line->getAttributes(), $line->getFillable()),
                     [

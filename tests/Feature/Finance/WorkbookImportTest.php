@@ -1,9 +1,14 @@
 <?php
 
+use App\Enums\PRFFinancialAccountType;
+use App\Enums\PRFLedgerFlow;
 use App\Enums\PRFProcessingStatus;
 use App\Models\AccountTransfer;
+use App\Models\FinancialAccount;
 use App\Models\LedgerEntry;
 use App\Models\LedgerImport;
+use App\Services\Finance\ChartOfAccounts;
+use App\Services\Finance\Ledger;
 use App\Services\Finance\WorkbookImporter;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -289,4 +294,120 @@ it('does not give a new payer the details of the old one', function () {
     $line = LedgerEntry::query()->sole();
 
     expect($line->counterparty)->toBe('John Giver')->and($line->giver_email)->toBeNull();
+});
+
+/**
+ * A line as imports posted it before rows were remembered.
+ */
+function legacyLine(FinancialAccount $account, int $year, int $amount): LedgerEntry
+{
+    $import = LedgerImport::create([
+        'file_path' => 'old.xlsx',
+        'original_name' => 'old.xlsx',
+        'year' => $year,
+        'status' => PRFProcessingStatus::COMPLETED,
+    ]);
+
+    return app(Ledger::class)->post([
+        'financial_account_id' => $account->id,
+        'ledger_category_id' => app(ChartOfAccounts::class)->category('income.other')->id,
+        'flow' => PRFLedgerFlow::RECEIPT,
+        'amount' => $amount,
+        'transacted_on' => '2026-01-20',
+        'ledger_import_id' => $import->id,
+        'source_key' => "import:legacy-{$year}-{$amount}",
+    ]);
+}
+
+it('never voids a line on a sheet with a row it could not book', function () {
+    importCashbook(cashbook(['bank 2026' => [giftRow('Jane Giver', 100), giftRow('John Giver', 200)]]));
+    $doubtful = cashbook([
+        'bank 2026' => [
+            giftRow('Jane Giver', 100),
+            // John's row is gone; the rows that can't be booked are elsewhere.
+            [null, null, null, null, null, null],
+            ['05/03/2026', 'Vendor', 'Chairs', null, 900, 'Furniture'],
+            ['05/03/2026', 'Mary Giver', 'Gift', 'seven hundred', null, null],
+        ],
+    ]);
+
+    $preview = app(WorkbookImporter::class)->preview($doubtful, 2026);
+    $summary = importCashbook($doubtful, void: true);
+
+    expect(array_column($preview->unaccountedLines, 'voidable'))
+        ->toBe([false])
+        ->and($summary['voided'])
+        ->toBe(0)
+        ->and(LedgerEntry::query()->count())
+        ->toBe(2);
+});
+
+it('never voids an older line of an account two sheets share', function () {
+    config()->set('prf.finance.import.sheets', [
+        'bank {year}' => PRFFinancialAccountType::BANK,
+        'bank two {year}' => PRFFinancialAccountType::BANK,
+    ]);
+    $path = cashbook([
+        'bank 2026' => [giftRow('Jane Giver', 100)],
+        'bank two 2026' => [giftRow('John Giver', 200)],
+    ]);
+    importCashbook($path);
+    legacyLine(FinancialAccount::query()->where('type', PRFFinancialAccountType::BANK)->sole(), 2026, 700);
+
+    $summary = importCashbook($path, void: true);
+
+    expect(array_column($summary['unaccounted'], 'voidable'))->toBe([false])->and($summary['voided'])->toBe(0);
+});
+
+it('voids an older line of this year but leaves one from another year\'s workbook', function () {
+    $path = cashbook(['bank 2026' => [giftRow('Jane Giver', 100)]]);
+    importCashbook($path);
+    $account = FinancialAccount::query()->where('type', PRFFinancialAccountType::BANK)->sole();
+    $mine = legacyLine($account, 2026, 700);
+    $other = legacyLine($account, 2025, 800);
+
+    $summary = importCashbook($path, void: true);
+
+    expect($summary['voided'])
+        ->toBe(1)
+        ->and($mine->fresh()->trashed())
+        ->toBeTrue()
+        ->and($other->fresh()->trashed())
+        ->toBeFalse();
+});
+
+it('keeps a charge added by hand when both sides of its transfer are voided', function () {
+    importCashbook(cashbook([
+        'Paybill 2026' => [transferRow(payments: 1_000), giftRow('Jane Giver', 100)],
+        'bank 2026' => [transferRow(receipts: 1_000), giftRow('John Giver', 200)],
+    ]));
+    $transfer = AccountTransfer::query()->sole();
+    app(Ledger::class)->post([
+        'financial_account_id' => $transfer->from_financial_account_id,
+        'ledger_category_id' => app(ChartOfAccounts::class)->transactionCosts()->id,
+        'flow' => PRFLedgerFlow::PAYMENT,
+        'amount' => 33,
+        'transacted_on' => '2026-03-05',
+        'account_transfer_id' => $transfer->id,
+    ]);
+    // The transfer rows are gone; the gifts keep their rows' place.
+    $without = cashbook([
+        'Paybill 2026' => [[null, null, null, null, null, null], giftRow('Jane Giver', 100)],
+        'bank 2026' => [[null, null, null, null, null, null], giftRow('John Giver', 200)],
+    ]);
+
+    $summary = importCashbook($without, void: true);
+
+    expect($summary['voided'])
+        ->toBe(2)
+        ->and(AccountTransfer::query()->count())
+        ->toBe(0)
+        ->and(LedgerEntry::query()->where('amount', 33)->count())
+        ->toBe(1)
+        ->and(LedgerEntry::query()->where('amount', 1_000)->count())
+        ->toBe(0);
+
+    $again = importCashbook($without, void: true);
+
+    expect($again['voided'])->toBe(0)->and(LedgerEntry::query()->where('amount', 33)->count())->toBe(1);
 });
