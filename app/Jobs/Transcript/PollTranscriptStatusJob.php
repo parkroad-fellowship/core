@@ -141,7 +141,7 @@ class PollTranscriptStatusJob implements ShouldQueue, ShouldBeUniqueUntilProcess
             'transcription_content_url' => null,
             'phrases' => $speech->phrases,
             'locale' => $speech->locale,
-            'duration_seconds' => $speech->durationSeconds,
+            'duration_seconds' => $speech->durationSeconds ?? $this->transcript->duration_seconds,
             'speaker_count' => $speech->speakerCount,
             'transcription_meta' => $files,
             'transcription_request_meta' => $response,

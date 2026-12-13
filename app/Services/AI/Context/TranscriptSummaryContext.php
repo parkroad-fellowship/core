@@ -2,6 +2,7 @@
 
 namespace App\Services\AI\Context;
 
+use App\Models\Mission;
 use App\Models\MissionQuestion;
 use App\Models\MissionSession;
 use App\Models\PRFEvent;
@@ -43,6 +44,7 @@ class TranscriptSummaryContext
             $owner instanceof PRFEvent => (string) $owner->name,
             $owner instanceof MissionQuestion => (string) $owner->question,
             $owner instanceof MissionSession => self::sessionTitle($owner),
+            $owner instanceof Mission => (string) data_get($owner, 'school.name'),
             default => '',
         };
     }

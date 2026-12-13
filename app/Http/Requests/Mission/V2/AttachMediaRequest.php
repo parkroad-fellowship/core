@@ -33,6 +33,9 @@ class AttachMediaRequest extends FormRequest
                 'string',
                 'in:' . implode(',', Mission::MEDIA_COLLECTIONS),
             ],
+            // For recordings: when it started on the phone and how long it runs.
+            'recorded_at' => ['nullable', 'date'],
+            'duration_seconds' => ['nullable', 'integer', 'min:0', 'max:86400'],
         ];
     }
 }

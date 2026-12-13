@@ -980,5 +980,7 @@ Route::middleware([
     ], function () {
         Route::get('/', [TranscriptController::class, 'index'])->name('index');
         Route::get('/{ulid}', [TranscriptController::class, 'show'])->name('show');
+        Route::post('/{ulid}/link', [TranscriptController::class, 'link'])->name('link');
+        Route::delete('/{ulid}/link', [TranscriptController::class, 'unlink'])->name('unlink');
     });
 });

@@ -4,6 +4,7 @@ namespace Database\Factories;
 
 use App\Enums\PRFMorphType;
 use App\Enums\PRFTranscriptionStatus;
+use App\Models\Mission;
 use App\Models\MissionQuestion;
 use App\Models\MissionSession;
 use App\Models\PRFEvent;
@@ -33,6 +34,7 @@ class TranscriptFactory extends Factory
                 [$model, $collection] = match ($attributes['transcriptable_type']) {
                     PRFMorphType::MISSION_QUESTION => [MissionQuestion::class, MissionQuestion::QUESTION_ANSWERS],
                     PRFMorphType::EVENT => [PRFEvent::class, PRFEvent::EVENT_RECORDINGS],
+                    PRFMorphType::MISSION => [Mission::class, Mission::MISSION_RECORDINGS],
                     default => [MissionSession::class, MissionSession::SESSION_AUDIOS],
                 };
 
@@ -64,6 +66,14 @@ class TranscriptFactory extends Factory
         return $this->state([
             'transcriptable_type' => PRFMorphType::MISSION_SESSION,
             'transcriptable_id' => fn(): int => $session->id ?? MissionSession::factory()->create()->id,
+        ]);
+    }
+
+    public function forMission(?Mission $mission = null): static
+    {
+        return $this->state([
+            'transcriptable_type' => PRFMorphType::MISSION,
+            'transcriptable_id' => fn(): int => $mission->id ?? Mission::factory()->create()->id,
         ]);
     }
 

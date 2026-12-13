@@ -25,6 +25,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Facades\URL;
 use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
 
@@ -45,6 +46,8 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property int|null $speaker_count
  * @property string|null $error
  * @property \Illuminate\Support\Carbon|null $submitted_at
+ * @property \Illuminate\Support\Carbon|null $recorded_at
+ * @property \Illuminate\Support\Carbon|null $linked_by_person_at
  * @property \Illuminate\Support\Carbon|null $created_at
  */
 #[Fillable([
@@ -65,6 +68,8 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
     'phrases',
     'error',
     'submitted_at',
+    'recorded_at',
+    'linked_by_person_at',
 ])]
 #[ObservedBy(TranscriptObserver::class)]
 #[Table('mission_session_transcripts')]
@@ -103,6 +108,8 @@ class Transcript extends Model implements HasQueryBuilderCapabilities, HasAISumm
             'transcription_meta' => 'array',
             'phrases' => 'array',
             'submitted_at' => 'datetime',
+            'recorded_at' => 'datetime',
+            'linked_by_person_at' => 'datetime',
         ];
     }
 
@@ -120,6 +127,29 @@ class Transcript extends Model implements HasQueryBuilderCapabilities, HasAISumm
     public function missionSession(): BelongsTo
     {
         return $this->belongsTo(MissionSession::class);
+    }
+
+    /**
+     * The mission a recording belongs to, whether or not it is on a session yet.
+     * Null for recordings of questions and events.
+     */
+    public function recordingMissionID(): ?int
+    {
+        if ($this->transcriptable_type === PRFMorphType::MISSION) {
+            return $this->transcriptable_id;
+        }
+
+        if ($this->mission_session_id === null) {
+            return null;
+        }
+
+        // A deleted session still says which mission its recording can be moved within.
+        $missionID = MissionSession::query()
+            ->withoutGlobalScope(SoftDeletingScope::class)
+            ->whereKey($this->mission_session_id)
+            ->value('mission_id');
+
+        return $missionID === null ? null : (int) $missionID;
     }
 
     /**

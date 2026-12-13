@@ -6,6 +6,7 @@ use App\Contracts\Services\AudioConverterInterface;
 use App\Enums\PRFMorphType;
 use App\Enums\PRFTranscriptionStatus;
 use App\Jobs\Middleware\SkipWhenIntegrationMissing;
+use App\Models\Mission;
 use App\Models\MissionQuestion;
 use App\Models\MissionSession;
 use App\Models\PRFEvent;
@@ -17,6 +18,7 @@ use Illuminate\Queue\Attributes\MaxExceptions;
 use Illuminate\Queue\Attributes\Queue;
 use Illuminate\Queue\Attributes\Timeout;
 use Illuminate\Queue\Attributes\Tries;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -39,7 +41,9 @@ class ProcessAudioTranscriptJob implements ShouldQueue
 
     public function __construct(
         public Media $media,
-        public MissionSession|MissionQuestion|PRFEvent $transcriptable,
+        public MissionSession|MissionQuestion|PRFEvent|Mission $transcriptable,
+        public ?string $recordedAt = null,
+        public ?int $durationSeconds = null,
     ) {}
 
     /**
@@ -65,10 +69,15 @@ class ProcessAudioTranscriptJob implements ShouldQueue
             'transcriptable_type' => match (true) {
                 $transcriptable instanceof MissionSession => PRFMorphType::MISSION_SESSION,
                 $transcriptable instanceof MissionQuestion => PRFMorphType::MISSION_QUESTION,
+                $transcriptable instanceof Mission => PRFMorphType::MISSION,
                 default => PRFMorphType::EVENT,
             },
             'media_id' => $audio->id,
             'status' => PRFTranscriptionStatus::NOT_STARTED,
+            'recorded_at' => $this->recordedAt === null
+                ? null
+                : Carbon::parse($this->recordedAt)->setTimezone(config()->string('app.timezone')),
+            'duration_seconds' => $this->durationSeconds,
         ]);
 
         SubmitTranscriptionJob::dispatch($transcript);
@@ -109,6 +118,7 @@ class ProcessAudioTranscriptJob implements ShouldQueue
                 ->toMediaCollection(match (true) {
                     $this->transcriptable instanceof MissionSession => MissionSession::SESSION_AUDIOS,
                     $this->transcriptable instanceof MissionQuestion => MissionQuestion::QUESTION_ANSWERS,
+                    $this->transcriptable instanceof Mission => Mission::MISSION_RECORDINGS,
                     default => PRFEvent::EVENT_RECORDINGS,
                 });
         } finally {

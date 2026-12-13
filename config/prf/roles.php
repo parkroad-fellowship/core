@@ -1806,6 +1806,7 @@ return [
 
             'viewAny transcript',
             'view transcript',
+            'edit transcript',
 
             'viewAny cohort letter',
             'view cohort letter',

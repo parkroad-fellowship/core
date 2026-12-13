@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Transcript;
 
+use App\Enums\PRFMorphType;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -34,6 +35,10 @@ class Resource extends JsonResource
                 ];
             }),
 
+            'mission_ulid' => $this->missionULID(),
+            'mission_session_ulid' => $this->mission_session_id === null ? null : $this->missionSession?->ulid,
+            'recorded_at' => $this->recorded_at,
+
             'audio_url' => $this->shareURL('audio'),
             'transcript_url' => $this->shareURL('text'),
             // Older mobile clients read this one.
@@ -54,5 +59,14 @@ class Resource extends JsonResource
 
             'media' => new \App\Http\Resources\Media\Resource($this->whenLoaded('media')),
         ];
+    }
+
+    private function missionULID(): ?string
+    {
+        if ($this->transcriptable_type === PRFMorphType::MISSION) {
+            return $this->transcriptable?->getAttribute('ulid');
+        }
+
+        return $this->mission_session_id === null ? null : $this->missionSession?->mission?->ulid;
     }
 }
