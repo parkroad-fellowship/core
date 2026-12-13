@@ -60,7 +60,7 @@ class Department extends Model implements HasQueryBuilderCapabilities
      */
     public function members(): BelongsToMany
     {
-        return $this->belongsToMany(Member::class);
+        return $this->belongsToMany(Member::class)->using(DepartmentMember::class)->withTimestamps();
     }
 
     public function getActivitylogOptions(): LogOptions

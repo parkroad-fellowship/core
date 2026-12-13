@@ -193,7 +193,7 @@ class Member extends Model implements HasMedia, HasQueryBuilderCapabilities
      */
     public function departments(): BelongsToMany
     {
-        return $this->belongsToMany(Department::class);
+        return $this->belongsToMany(Department::class)->using(DepartmentMember::class)->withTimestamps();
     }
 
     /**
@@ -201,7 +201,7 @@ class Member extends Model implements HasMedia, HasQueryBuilderCapabilities
      */
     public function gifts(): BelongsToMany
     {
-        return $this->belongsToMany(Gift::class);
+        return $this->belongsToMany(Gift::class)->using(GiftMember::class)->withTimestamps();
     }
 
     /**

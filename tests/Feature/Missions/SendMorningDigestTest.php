@@ -199,6 +199,9 @@ it('sends one message a day, the push cut short and the email whole', function (
     Notification::assertSentToTimes($secretary, MissionMorningDigestNotification::class, 1);
     Notification::assertSentOnDemandTimes(MissionMorningDigestNotification::class, 1);
     $notification = Notification::sent($secretary, MissionMorningDigestNotification::class)->first();
+    // The command ended tenancy; the queued email is built inside it, and its link needs it.
+    initTenancy(createOrGetTenant());
+
     expect($notification->body($secretary))
         ->toEndWith('and 2 more')
         ->and($notification->toMail($secretary)->introLines)
