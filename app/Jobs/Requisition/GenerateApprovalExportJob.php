@@ -21,20 +21,23 @@ class GenerateApprovalExportJob implements ShouldQueue
 
     public function __construct(
         public int $requisitionId,
+        public bool $notify = true,
     ) {}
 
     public function handle(): void
     {
         $requisition = Requisition::query()->findOrFail($this->requisitionId);
 
-        $notifiables = $requisition->stakeholders(includeTreasury: true);
-
         // Generate an excel sheet
         $fileName = Utils::generateRequisitionFileName(requisition: $requisition, type: 'approval', extension: '.xlsx');
         Excel::store(export: new Export(requisitionId: $requisition->id), filePath: $fileName);
 
+        if (!$this->notify) {
+            return;
+        }
+
         Notification::send(
-            $notifiables,
+            $requisition->stakeholders(includeTreasury: true),
             new RequisitionApprovedNotification(requisition: $requisition, fileName: $fileName),
         );
     }
