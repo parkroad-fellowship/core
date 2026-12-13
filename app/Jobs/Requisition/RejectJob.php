@@ -7,6 +7,8 @@ use App\Events\Requisition\RequisitionRejected;
 use App\Models\Member;
 use App\Models\Requisition;
 use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class RejectJob
 {
@@ -18,20 +20,42 @@ class RejectJob
         public int $rejectorUserId,
     ) {}
 
+    /**
+     * The row stays locked while the status is checked, so an approval cannot land in between and be
+     * flipped to rejected with its credit and cashbook lines still in place.
+     *
+     * @throws ValidationException
+     */
     public function handle(): Requisition
     {
+        // Read before the transaction, so the locked row below is the first thing it sees.
         $rejector = Member::query()->where('user_id', $this->rejectorUserId)->firstOrFail();
-        $requisition = Requisition::query()->where('ulid', $this->ulid)->firstOrFail();
 
-        $requisition->update([
-            'approval_status' => PRFApprovalStatus::REJECTED,
-            'approval_notes' => $this->data['approval_notes'],
-            'approved_by' => $rejector->id,
-            'rejected_at' => now(),
-        ]);
+        return DB::transaction(function () use ($rejector): Requisition {
+            $requisition = Requisition::query()->where('ulid', $this->ulid)->lockForUpdate()->firstOrFail();
 
-        RequisitionRejected::dispatch($requisition);
+            if ($requisition->approval_status === PRFApprovalStatus::APPROVED) {
+                throw ValidationException::withMessages([
+                    'ulid' => 'Recall this approved requisition before rejecting it.',
+                ]);
+            }
 
-        return $requisition;
+            if ($requisition->approval_status === PRFApprovalStatus::REJECTED) {
+                throw ValidationException::withMessages([
+                    'ulid' => 'You cannot reject an already rejected requisition.',
+                ]);
+            }
+
+            $requisition->update([
+                'approval_status' => PRFApprovalStatus::REJECTED,
+                'approval_notes' => $this->data['approval_notes'],
+                'approved_by' => $rejector->id,
+                'rejected_at' => now(),
+            ]);
+
+            RequisitionRejected::dispatch($requisition);
+
+            return $requisition;
+        });
     }
 }

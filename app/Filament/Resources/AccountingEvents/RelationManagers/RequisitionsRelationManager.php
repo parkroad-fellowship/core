@@ -767,14 +767,16 @@ class RequisitionsRelationManager extends RelationManager
                                 ->required()
                                 ->rows(3),
                         ])
-                        ->action(function (Requisition $record, array $data): void {
-                            RejectJob::dispatchSync(
+                        ->action(function (Requisition $record, array $data, Action $action): void {
+                            if (!RequisitionResource::attempt(fn() => RejectJob::dispatchSync(
                                 $record->ulid,
                                 [
                                     'approval_notes' => $data['approval_notes'],
                                 ],
                                 Auth::id(),
-                            );
+                            ))) {
+                                $action->cancel();
+                            }
                         })
                         ->visible(function (Requisition $record) {
                             $currentUser = Auth::user();

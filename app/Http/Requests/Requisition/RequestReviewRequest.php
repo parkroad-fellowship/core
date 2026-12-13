@@ -78,6 +78,19 @@ class RequestReviewRequest extends FormRequest
                     );
                 }
 
+                // The requester has their own message above. An approver who is already appointed may
+                // re-send to themselves: that is a reminder, not an appointment.
+                if (
+                    $approverId === $this->user()->member?->id
+                    && $approverId !== $requisition->member_id
+                    && $approverId !== $requisition->appointed_approver_id
+                ) {
+                    $validator->errors()->add(
+                        'appointed_approver_ulid',
+                        'You cannot appoint yourself as the approver.',
+                    );
+                }
+
                 // Sending again to the same approver is a reminder, not a change.
                 if (
                     $requisition->appointed_approver_id !== null

@@ -650,14 +650,16 @@ class RequisitionResource extends Resource
                                 ->required()
                                 ->rows(3),
                         ])
-                        ->action(function (array $data, Requisition $record): void {
-                            RejectJob::dispatchSync(
+                        ->action(function (array $data, Requisition $record, Action $action): void {
+                            if (!static::attempt(fn() => RejectJob::dispatchSync(
                                 $record->ulid,
                                 [
                                     'approval_notes' => $data['approval_notes'],
                                 ],
                                 Auth::id(),
-                            );
+                            ))) {
+                                $action->cancel();
+                            }
                         })
                         ->successNotificationTitle('Requisition rejected')
                         ->visible(

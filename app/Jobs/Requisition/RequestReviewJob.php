@@ -17,6 +17,8 @@ class RequestReviewJob
     public function __construct(
         public string $ulid,
         public array $data,
+        // Sent by the API only. The admin panel just re-sends to the appointed approver.
+        public ?int $requestedByUserId = null,
     ) {}
 
     public function handle(): void
@@ -36,6 +38,18 @@ class RequestReviewJob
             if ($requisition->approval_status === PRFApprovalStatus::APPROVED) {
                 throw ValidationException::withMessages([
                     'ulid' => 'Recall this approved requisition before requesting another review.',
+                ]);
+            }
+
+            // Checked on the locked row: a reminder to yourself must not turn into an appointment
+            // because the requester changed the approver in the meantime.
+            if (
+                $this->requestedByUserId !== null
+                && $appointedApprover->user_id === $this->requestedByUserId
+                && $requisition->appointed_approver_id !== $appointedApprover->id
+            ) {
+                throw ValidationException::withMessages([
+                    'appointed_approver_ulid' => 'You cannot appoint yourself as the approver.',
                 ]);
             }
 

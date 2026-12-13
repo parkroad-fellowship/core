@@ -110,7 +110,7 @@ class RequisitionController extends Controller
     {
         $validated = $request->validated();
 
-        RequestReviewJob::dispatchSync($ulid, $validated);
+        RequestReviewJob::dispatchSync($ulid, $validated, auth()->id());
 
         return response()->json([
             'message' => 'Review requested successfully',
