@@ -3,8 +3,13 @@
 use App\Enums\PRFMissionRole;
 use App\Enums\PRFMissionSubscriptionStatus;
 use App\Events\MissionSubscription\MissionSubscriptionStatusChanged;
+use App\Jobs\MissionSubscription\IdentifyConflictJob;
+use App\Jobs\MissionSubscription\NotifyMemberJob;
+use App\Models\Member;
+use App\Models\Mission;
 use App\Models\MissionSubscription;
 use App\Models\User;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Event;
 
 function approvedSubscription(): MissionSubscription
@@ -55,4 +60,30 @@ it('refuses a null status and an unknown role', function () {
         ])
         ->assertUnprocessable()
         ->assertJsonValidationErrors(['status', 'mission_role']);
+});
+
+it('does not let an ordinary member set a mission role', function () {
+    $actor = actingAsStaticUser(User::factory()->create(), ['member']);
+    $subscription = approvedSubscription();
+
+    $actor->putJson(route('api.mission-subscriptions.update', ['ulid' => $subscription->ulid]), [
+        'mission_role' => PRFMissionRole::LEADER->value,
+    ])->assertForbidden();
+
+    expect($subscription->refresh()->mission_role)->toBe(PRFMissionRole::MEMBER);
+});
+
+it('checks for a clash before telling the member about a new application', function () {
+    actingAsTenantUser();
+    $mission = Mission::factory()->create();
+    $member = Member::factory()->create();
+    Bus::fake();
+
+    MissionSubscription::factory()->create([
+        'mission_id' => $mission->id,
+        'member_id' => $member->id,
+        'status' => PRFMissionSubscriptionStatus::PENDING,
+    ]);
+
+    Bus::assertChained([IdentifyConflictJob::class, NotifyMemberJob::class]);
 });

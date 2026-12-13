@@ -3,6 +3,7 @@
 namespace App\Http\Requests\MissionSubscription;
 
 use App\Enums\PRFMissionRole;
+use App\Models\Mission;
 use App\Models\MissionSubscription;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -15,7 +16,12 @@ class UpdateRequest extends FormRequest
      */
     public function authorize(): bool
     {
-        return $this->user()->can(MissionSubscription::permission('edit'));
+        if (!$this->user()->can(MissionSubscription::permission('edit'))) {
+            return false;
+        }
+
+        // Members hold the permission above; setting a role on a team is for those who run missions.
+        return $this->input('mission_role') === null || $this->user()->can(Mission::permission('edit'));
     }
 
     /**
