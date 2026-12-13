@@ -276,27 +276,51 @@ it('holds, and clears, every application that is not approved', function () {
     Event::assertDispatched(HeldApplicationCleared::class);
 });
 
-it('reads coursework and exemptors once however many subscriptions are listed', function (string $route) {
+it('reads coursework and exemptors once however many subscriptions are listed', function (
+    string $route,
+    ?string $include,
+) {
     Notification::fake();
     $request = actingAsTenantUser(['missions secretary']);
     [$first] = heldApplication();
     [$second] = heldApplication();
     $exemptor = auth()->user();
+    // Both rows are the signed-in member's, so the nested include has something to load.
+    $own = Member::factory()->create();
+    $own->forceFill(['user_id' => $exemptor->id])->save();
     foreach ([$first, $second] as $subscription) {
-        $subscription->forceFill(['exempted_by' => $exemptor->id, 'exempted_at' => now()])->save();
+        $subscription->forceFill([
+            'member_id' => $own->id,
+            'exempted_by' => $exemptor->id,
+            'exempted_at' => now(),
+        ])->save();
     }
-    $url = $route === 'api.missions.index' ? route($route, ['include' => 'missionSubscriptions']) : route($route);
+    $url = route($route, $include === null ? [] : ['include' => $include]);
 
     DB::enableQueryLog();
     $request->getJson($url)->assertOk();
     $queries = collect(DB::getQueryLog())->pluck('query');
     DB::disableQueryLog();
 
+    // The exemptors, eager or lazy, whatever the driver quotes identifiers with.
+    $exemptorReads = $queries->filter(
+        fn(string $sql) => preg_match('/from users where users\.id (in|=)/', str_replace(['"', '`'], '', $sql)) === 1,
+    );
+
     expect($queries->filter(fn(string $sql) => str_contains($sql, 'course_mission')))
         ->toHaveCount(1)
         ->and($queries->filter(fn(string $sql) => str_contains($sql, 'course_members')))
+        ->toHaveCount(1)
+        ->and($exemptorReads)
         ->toHaveCount(1);
-})->with(['api.mission-subscriptions.index', 'api.missions.index']);
+})->with([
+    'subscriptions' => ['api.mission-subscriptions.index', null],
+    'subscriptions with their own nested' => [
+        'api.mission-subscriptions.index',
+        'mission.loggedInMemberMissionSubscription',
+    ],
+    'missions' => ['api.missions.index', 'missionSubscriptions'],
+]);
 
 it('does not report a held bulk approval as a success', function () {
     Notification::fake();

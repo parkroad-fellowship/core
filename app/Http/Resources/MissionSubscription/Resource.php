@@ -32,6 +32,19 @@ class Resource extends JsonResource
     {
         $rows = new Collection(collect($subscriptions)->all());
 
+        // A row's loaded mission renders the signed-in member's own subscription, so that one is read too.
+        foreach ($rows->all() as $row) {
+            if (
+                !$row->relationLoaded('mission') || !$row->mission?->relationLoaded('loggedInMemberMissionSubscription')
+            ) {
+                continue;
+            }
+
+            if ($row->mission->loggedInMemberMissionSubscription !== null) {
+                $rows->push($row->mission->loggedInMemberMissionSubscription);
+            }
+        }
+
         self::lookup(request())->prime($rows);
         $rows->loadMissing('exemptedBy');
     }
