@@ -281,6 +281,8 @@ Route::middleware([
     ], function () {
         Route::get('/', [CourseController::class, 'index'])->name('index');
         Route::get('/{ulid}', [CourseController::class, 'show'])->name('show');
+        Route::get('/{ulid}/progress', [CourseController::class, 'progress'])->name('progress');
+        Route::post('/{ulid}/assign', [CourseController::class, 'assign'])->name('assign');
     });
 
     Route::group([
