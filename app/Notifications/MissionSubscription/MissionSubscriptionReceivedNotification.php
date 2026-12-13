@@ -2,6 +2,7 @@
 
 namespace App\Notifications\MissionSubscription;
 
+use App\Enums\PRFNotificationType;
 use App\Models\MissionSubscription;
 use App\Notifications\BaseNotification;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -11,16 +12,6 @@ class MissionSubscriptionReceivedNotification extends BaseNotification
     public function __construct(
         public MissionSubscription $missionSubscription,
     ) {}
-
-    /**
-     * Get the notification's delivery channels.
-     *
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        return ['mail'];
-    }
 
     /**
      * Get the mail representation of the notification.
@@ -63,5 +54,34 @@ class MissionSubscriptionReceivedNotification extends BaseNotification
             ->line('')
             ->action('🔧 Manage Mission', route('filament.admin.resources.missions.edit', $mission->id))
             ->line('');
+    }
+
+    public function type(): PRFNotificationType
+    {
+        return PRFNotificationType::MISSION_SUBSCRIPTION_RECEIVED;
+    }
+
+    public function title(object $notifiable): string
+    {
+        return "New Mission Volunteer: {$this->missionSubscription->mission->school->name}";
+    }
+
+    public function body(object $notifiable): string
+    {
+        return "{$this->missionSubscription->member->full_name} subscribed to the mission to {$this->missionSubscription->mission->school->name}.";
+    }
+
+    /**
+     * @return array{kind: string, ulids: array<string, string>}
+     */
+    public function target(): array
+    {
+        return [
+            'kind' => 'mission_subscription',
+            'ulids' => [
+                'mission_subscription' => $this->missionSubscription->ulid,
+                'mission' => $this->missionSubscription->mission->ulid,
+            ],
+        ];
     }
 }

@@ -4,15 +4,12 @@ namespace App\Notifications\PRFEvent;
 
 use App\Contracts\HasTargetApp;
 use App\Enums\PRFAppTopics;
-use App\Enums\PRFEnvironment;
 use App\Enums\PRFNotificationType;
 use App\Models\AppSetting;
 use App\Models\PRFEvent;
 use App\Notifications\BaseNotification;
 use Illuminate\Notifications\Messages\MailMessage;
-use NotificationChannels\Fcm\FcmChannel;
 use NotificationChannels\Fcm\FcmMessage;
-use NotificationChannels\Fcm\Resources\Notification as FcmNotification;
 
 class PRFEventAnnouncedNotification extends BaseNotification implements HasTargetApp
 {
@@ -23,21 +20,6 @@ class PRFEventAnnouncedNotification extends BaseNotification implements HasTarge
     public function targetApp(object $notifiable): PRFAppTopics
     {
         return PRFAppTopics::MISSIONS_APP;
-    }
-
-    /**
-     * Get the notification's delivery channels.
-     *
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        $channels = ['mail'];
-        if ($this->shouldSendFcm($notifiable)) {
-            $channels[] = FcmChannel::class;
-        }
-
-        return $channels;
     }
 
     /**
@@ -58,16 +40,31 @@ class PRFEventAnnouncedNotification extends BaseNotification implements HasTarge
             ->line('Thank you for using our application!');
     }
 
-    public function toFcm($notifiable)
+    public function type(): PRFNotificationType
     {
-        $event = $this->prfEvent;
-        $title = "New Event: {$event->name}";
-        $body = $event->description;
+        return PRFNotificationType::PRF_EVENT_ANNOUNCED;
+    }
 
-        return new FcmMessage(notification: new FcmNotification(title: $title, body: $body))->data([
-            'type' => PRFNotificationType::PRF_EVENT_ANNOUNCED->value,
-            'event_ulid' => $event->ulid,
-            'target_app' => PRFAppTopics::MISSIONS_APP->value,
-        ])->topic(PRFEnvironment::fromEnv(config('app.env'))->value . '_' . PRFAppTopics::MISSIONS_APP->value);
+    public function title(object $notifiable): string
+    {
+        return "New Event: {$this->prfEvent->name}";
+    }
+
+    public function body(object $notifiable): string
+    {
+        return (string) $this->prfEvent->description;
+    }
+
+    /**
+     * @return array{kind: string, ulids: array<string, string>}
+     */
+    public function target(): array
+    {
+        return ['kind' => 'activity', 'ulids' => ['activity' => $this->prfEvent->ulid]];
+    }
+
+    public function toFcm(object $notifiable): FcmMessage
+    {
+        return $this->push($notifiable, ['event_ulid' => $this->prfEvent->ulid]);
     }
 }

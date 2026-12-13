@@ -4,14 +4,11 @@ namespace App\Notifications\Mission;
 
 use App\Contracts\HasTargetApp;
 use App\Enums\PRFAppTopics;
-use App\Enums\PRFEnvironment;
 use App\Enums\PRFNotificationType;
 use App\Models\Mission;
 use App\Notifications\BaseNotification;
 use Illuminate\Notifications\Messages\MailMessage;
-use NotificationChannels\Fcm\FcmChannel;
 use NotificationChannels\Fcm\FcmMessage;
-use NotificationChannels\Fcm\Resources\Notification as FcmNotification;
 
 class MissionServicedNotification extends BaseNotification implements HasTargetApp
 {
@@ -22,21 +19,6 @@ class MissionServicedNotification extends BaseNotification implements HasTargetA
     public function targetApp(object $notifiable): PRFAppTopics
     {
         return PRFAppTopics::MISSIONS_APP;
-    }
-
-    /**
-     * Get the notification's delivery channels.
-     *
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        $channels = ['mail'];
-        if ($this->shouldSendFcm($notifiable)) {
-            $channels[] = FcmChannel::class;
-        }
-
-        return $channels;
     }
 
     /**
@@ -86,17 +68,31 @@ class MissionServicedNotification extends BaseNotification implements HasTargetA
             ->line('');
     }
 
-    public function toFcm($notifiable)
+    public function type(): PRFNotificationType
     {
-        $mission = $this->mission;
-        $mission->load(['school', 'missionType']);
-        $title = "Thank You: {$mission->school->name}";
-        $body = "Thank you for serving in the {$mission->missionType->name} mission to {$mission->school->name}.";
+        return PRFNotificationType::MISSION_SERVICED;
+    }
 
-        return new FcmMessage(notification: new FcmNotification(title: $title, body: $body))->data([
-            'type' => PRFNotificationType::MISSION_SERVICED->value,
-            'mission_ulid' => $mission->ulid,
-            'target_app' => PRFAppTopics::MISSIONS_APP->value,
-        ])->topic(PRFEnvironment::fromEnv(config('app.env'))->value . '_' . PRFAppTopics::MISSIONS_APP->value);
+    public function title(object $notifiable): string
+    {
+        return "Thank You: {$this->mission->school->name}";
+    }
+
+    public function body(object $notifiable): string
+    {
+        return "Thank you for serving in the {$this->mission->missionType->name} mission to {$this->mission->school->name}.";
+    }
+
+    /**
+     * @return array{kind: string, ulids: array<string, string>}
+     */
+    public function target(): array
+    {
+        return ['kind' => 'mission', 'ulids' => ['mission' => $this->mission->ulid]];
+    }
+
+    public function toFcm(object $notifiable): FcmMessage
+    {
+        return $this->push($notifiable, ['mission_ulid' => $this->mission->ulid]);
     }
 }

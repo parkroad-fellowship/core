@@ -2,9 +2,11 @@
 
 namespace App\Notifications\Member;
 
+use App\Enums\PRFNotificationType;
 use App\Enums\PRFResponsibleDesk;
 use App\Helpers\Utils;
 use App\Models\Member;
+use App\Notifications\Concerns\StoresWithTarget;
 use App\Settings\TenantSettings;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
@@ -17,18 +19,12 @@ use Illuminate\Notifications\Notification;
  */
 class MemberCredentialsIssuedNotification extends Notification
 {
+    use StoresWithTarget;
+
     public function __construct(
         public Member $member,
         private readonly string $temporaryPassword,
     ) {}
-
-    /**
-     * @return list<string>
-     */
-    public function via(object $notifiable): array
-    {
-        return ['mail'];
-    }
 
     public function toMail(object $notifiable): MailMessage
     {
@@ -46,5 +42,28 @@ class MemberCredentialsIssuedNotification extends Notification
                 'Open the app, tap "Sign in with Google" and use the details above. Google will ask you to choose your own password the first time you sign in.',
             )
             ->line('If you did not expect this email, please contact your organisation\'s missions desk.');
+    }
+
+    public function type(): PRFNotificationType
+    {
+        return PRFNotificationType::MEMBER_CREDENTIALS_ISSUED;
+    }
+
+    public function title(object $notifiable): string
+    {
+        return 'Your account is ready';
+    }
+
+    public function body(object $notifiable): string
+    {
+        return 'Your Google account has been created. The sign-in details were sent to your personal email.';
+    }
+
+    /**
+     * @return array{kind: string, ulids: array<string, string>}
+     */
+    public function target(): array
+    {
+        return ['kind' => 'member', 'ulids' => ['member' => $this->member->ulid]];
     }
 }

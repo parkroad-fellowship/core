@@ -2,27 +2,21 @@
 
 namespace App\Notifications\AccountingEvent;
 
+use App\Enums\PRFNotificationType;
 use App\Models\AccountingEvent;
 use App\Notifications\BaseNotification;
+use App\Notifications\Concerns\BuildsFinanceTargets;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\Storage;
 
 class AccountingEventFinancialsReadyNotification extends BaseNotification
 {
+    use BuildsFinanceTargets;
+
     public function __construct(
         public AccountingEvent $accountingEvent,
         public string $fileName,
     ) {}
-
-    /**
-     * Get the notification's delivery channels.
-     *
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        return ['mail'];
-    }
 
     /**
      * Get the mail representation of the notification.
@@ -57,5 +51,28 @@ class AccountingEventFinancialsReadyNotification extends BaseNotification
             ->attachData(Storage::get($this->fileName), $this->fileName, [
                 'mime' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             ]);
+    }
+
+    public function type(): PRFNotificationType
+    {
+        return PRFNotificationType::ACCOUNTING_EVENT_FINANCIALS_READY;
+    }
+
+    public function title(object $notifiable): string
+    {
+        return "Financial Report: {$this->accountingEvent->name}";
+    }
+
+    public function body(object $notifiable): string
+    {
+        return "The financial report for {$this->accountingEvent->name} has been sent by email.";
+    }
+
+    /**
+     * @return array{kind: string, ulids: array<string, string>}
+     */
+    public function target(): array
+    {
+        return $this->accountingEventTarget($this->accountingEvent);
     }
 }

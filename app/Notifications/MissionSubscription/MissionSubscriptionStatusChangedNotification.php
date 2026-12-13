@@ -4,15 +4,12 @@ namespace App\Notifications\MissionSubscription;
 
 use App\Contracts\HasTargetApp;
 use App\Enums\PRFAppTopics;
-use App\Enums\PRFEnvironment;
 use App\Enums\PRFMissionSubscriptionStatus;
 use App\Enums\PRFNotificationType;
 use App\Models\MissionSubscription;
 use App\Notifications\BaseNotification;
 use Illuminate\Notifications\Messages\MailMessage;
-use NotificationChannels\Fcm\FcmChannel;
 use NotificationChannels\Fcm\FcmMessage;
-use NotificationChannels\Fcm\Resources\Notification as FcmNotification;
 
 class MissionSubscriptionStatusChangedNotification extends BaseNotification implements HasTargetApp
 {
@@ -23,21 +20,6 @@ class MissionSubscriptionStatusChangedNotification extends BaseNotification impl
     public function targetApp(object $notifiable): PRFAppTopics
     {
         return PRFAppTopics::MISSIONS_APP;
-    }
-
-    /**
-     * Get the notification's delivery channels.
-     *
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        $channels = ['mail'];
-        if ($this->shouldSendFcm($notifiable)) {
-            $channels[] = FcmChannel::class;
-        }
-
-        return $channels;
     }
 
     /**
@@ -144,25 +126,50 @@ class MissionSubscriptionStatusChangedNotification extends BaseNotification impl
             ->line('');
     }
 
-    public function toFcm($notifiable)
+    public function type(): PRFNotificationType
     {
-        $missionSubscription = $this->missionSubscription;
-        $missionSubscription->load(['mission', 'mission.missionType', 'mission.school', 'member']);
-        $mission = $missionSubscription->mission;
-        $title = "Mission Subscription Update: {$mission->school->name}";
-        $body = "Your subscription for the {$mission->missionType->name} mission to {$mission->school->name} is now {$missionSubscription->status_label}.";
+        return PRFNotificationType::MISSION_SUBSCRIPTION_STATUS_CHANGED;
+    }
 
-        if ($missionSubscription->mission_subscription_status === PRFMissionSubscriptionStatus::FULLY_SUBSCRIBED) {
-            $body = "The {$mission->missionType->name} mission to {$mission->school->name} is currently fully subscribed. You have been added to the waiting list.";
-        } elseif ($missionSubscription->mission_subscription_status === PRFMissionSubscriptionStatus::CONFLICT) {
-            $body = 'There is a scheduling conflict with another mission you are approved for. Please contact the mission desk to resolve.';
-        }
+    public function title(object $notifiable): string
+    {
+        return "Mission Subscription Update: {$this->missionSubscription->mission->school->name}";
+    }
 
-        return new FcmMessage(notification: new FcmNotification(title: $title, body: $body))->data([
-            'type' => PRFNotificationType::MISSION_SUBSCRIPTION_STATUS_CHANGED->value,
-            'mission_ulid' => $mission->ulid,
-            'subscription_status' => $missionSubscription->status_label,
-            'target_app' => PRFAppTopics::MISSIONS_APP->value,
-        ])->topic(PRFEnvironment::fromEnv(config('app.env'))->value . '_' . PRFAppTopics::MISSIONS_APP->value);
+    public function body(object $notifiable): string
+    {
+        $subscription = $this->missionSubscription;
+        $mission = $subscription->mission;
+        $name = "{$mission->missionType->name} mission to {$mission->school->name}";
+
+        return match ($subscription->mission_subscription_status) {
+            PRFMissionSubscriptionStatus::FULLY_SUBSCRIBED
+                => "The {$name} is currently fully subscribed. You have been added to the waiting list.",
+            PRFMissionSubscriptionStatus::CONFLICT
+                => 'There is a scheduling conflict with another mission you are approved for. Please contact the mission desk to resolve.',
+            default => "Your subscription for the {$name} is now {$subscription->status_label}.",
+        };
+    }
+
+    /**
+     * @return array{kind: string, ulids: array<string, string>}
+     */
+    public function target(): array
+    {
+        return [
+            'kind' => 'mission_subscription',
+            'ulids' => [
+                'mission_subscription' => $this->missionSubscription->ulid,
+                'mission' => $this->missionSubscription->mission->ulid,
+            ],
+        ];
+    }
+
+    public function toFcm(object $notifiable): FcmMessage
+    {
+        return $this->push($notifiable, [
+            'mission_ulid' => $this->missionSubscription->mission->ulid,
+            'subscription_status' => $this->missionSubscription->status_label,
+        ]);
     }
 }

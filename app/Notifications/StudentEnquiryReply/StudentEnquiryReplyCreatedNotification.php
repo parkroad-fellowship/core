@@ -4,14 +4,11 @@ namespace App\Notifications\StudentEnquiryReply;
 
 use App\Contracts\HasTargetApp;
 use App\Enums\PRFAppTopics;
-use App\Enums\PRFEnvironment;
 use App\Enums\PRFNotificationType;
 use App\Models\StudentEnquiryReply;
 use App\Notifications\BaseNotification;
 use Illuminate\Notifications\Messages\MailMessage;
-use NotificationChannels\Fcm\FcmChannel;
 use NotificationChannels\Fcm\FcmMessage;
-use NotificationChannels\Fcm\Resources\Notification as FcmNotification;
 
 class StudentEnquiryReplyCreatedNotification extends BaseNotification implements HasTargetApp
 {
@@ -22,23 +19,6 @@ class StudentEnquiryReplyCreatedNotification extends BaseNotification implements
     public function targetApp(object $notifiable): PRFAppTopics
     {
         return $notifiable instanceof \App\Models\Member ? PRFAppTopics::MISSIONS_APP : PRFAppTopics::STUDENTS_APP;
-    }
-
-    /**
-     * Get the notification's delivery channels.
-     *
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        $channels = [
-            // 'mail'
-        ];
-        if ($this->shouldSendFcm($notifiable)) {
-            $channels[] = FcmChannel::class;
-        }
-
-        return $channels;
     }
 
     /**
@@ -75,29 +55,50 @@ class StudentEnquiryReplyCreatedNotification extends BaseNotification implements
             ->line('Thank you for staying engaged! 🙏');
     }
 
-    /**
-     * Get the FCM representation of the notification.
-     */
-    public function toFcm($notifiable)
+    public function type(): PRFNotificationType
     {
-        $reply = $this->studentEnquiryReply;
-        $reply->load(['studentEnquiry', 'commentorable']);
-        if (!$reply->studentEnquiry) {
-            return;
+        return PRFNotificationType::STUDENT_ENQUIRY_REPLY_CREATED;
+    }
+
+    public function title(object $notifiable): string
+    {
+        return (string) ($notifiable->full_name ?? $notifiable->name);
+    }
+
+    public function body(object $notifiable): string
+    {
+        return (string) $this->studentEnquiryReply->content;
+    }
+
+    /**
+     * @return array{kind: string, ulids: array<string, string>}
+     */
+    public function target(): array
+    {
+        $enquiry = $this->studentEnquiryReply->studentEnquiry;
+
+        return [
+            'kind' => 'student_enquiry',
+            'ulids' => $enquiry ? ['student_enquiry' => $enquiry->ulid] : [],
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    protected function channels(object $notifiable): array
+    {
+        return [];
+    }
+
+    public function toFcm(object $notifiable): ?FcmMessage
+    {
+        $enquiry = $this->studentEnquiryReply->studentEnquiry;
+
+        if (!$enquiry) {
+            return null;
         }
 
-        $title = $notifiable->full_name ?? $notifiable->name;
-
-        return new FcmMessage(notification: new FcmNotification(title: $title, body: $reply->content))->data([
-            'type' => PRFNotificationType::STUDENT_ENQUIRY_REPLY_CREATED->value,
-            'student_enquiry_ulid' => $reply->studentEnquiry->ulid,
-            'target_app' => $notifiable->full_name !== null
-                ? PRFAppTopics::MISSIONS_APP->value
-                : PRFAppTopics::STUDENTS_APP->value,
-        ])->topic(
-            PRFEnvironment::fromEnv(config('app.env'))->value
-            . '_'
-            . ($notifiable->full_name !== null ? PRFAppTopics::MISSIONS_APP->value : PRFAppTopics::STUDENTS_APP->value),
-        );
+        return $this->push($notifiable, ['student_enquiry_ulid' => $enquiry->ulid]);
     }
 }

@@ -4,15 +4,12 @@ namespace App\Notifications\Mission;
 
 use App\Contracts\HasTargetApp;
 use App\Enums\PRFAppTopics;
-use App\Enums\PRFEnvironment;
 use App\Enums\PRFNotificationType;
 use App\Models\Mission;
 use App\Notifications\BaseNotification;
 use Carbon\Carbon;
 use Illuminate\Notifications\Messages\MailMessage;
-use NotificationChannels\Fcm\FcmChannel;
 use NotificationChannels\Fcm\FcmMessage;
-use NotificationChannels\Fcm\Resources\Notification as FcmNotification;
 
 class MissionPostponedNotification extends BaseNotification implements HasTargetApp
 {
@@ -25,21 +22,6 @@ class MissionPostponedNotification extends BaseNotification implements HasTarget
     public function targetApp(object $notifiable): PRFAppTopics
     {
         return PRFAppTopics::MISSIONS_APP;
-    }
-
-    /**
-     * Get the notification's delivery channels.
-     *
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        $channels = ['mail'];
-        if ($this->shouldSendFcm($notifiable)) {
-            $channels[] = FcmChannel::class;
-        }
-
-        return $channels;
     }
 
     /**
@@ -124,17 +106,31 @@ class MissionPostponedNotification extends BaseNotification implements HasTarget
             ->line('**PRF Missions Team**');
     }
 
-    public function toFcm($notifiable)
+    public function type(): PRFNotificationType
     {
-        $mission = $this->mission;
-        $mission->load(['school', 'missionType']);
-        $title = "Mission Postponed: {$mission->school->name}";
-        $body = "The {$mission->missionType->name} mission to {$mission->school->name} has new dates.";
+        return PRFNotificationType::MISSION_POSTPONED;
+    }
 
-        return new FcmMessage(notification: new FcmNotification(title: $title, body: $body))->data([
-            'type' => PRFNotificationType::MISSION_POSTPONED->value,
-            'mission_ulid' => $mission->ulid,
-            'target_app' => PRFAppTopics::MISSIONS_APP->value,
-        ])->topic(PRFEnvironment::fromEnv(config('app.env'))->value . '_' . PRFAppTopics::MISSIONS_APP->value);
+    public function title(object $notifiable): string
+    {
+        return "Mission Postponed: {$this->mission->school->name}";
+    }
+
+    public function body(object $notifiable): string
+    {
+        return "The {$this->mission->missionType->name} mission to {$this->mission->school->name} has new dates.";
+    }
+
+    /**
+     * @return array{kind: string, ulids: array<string, string>}
+     */
+    public function target(): array
+    {
+        return ['kind' => 'mission', 'ulids' => ['mission' => $this->mission->ulid]];
+    }
+
+    public function toFcm(object $notifiable): FcmMessage
+    {
+        return $this->push($notifiable, ['mission_ulid' => $this->mission->ulid]);
     }
 }
