@@ -338,7 +338,7 @@ it('counts only money received towards a membership fee', function () {
     expect($membership->fresh())->approved->toBeFalse()->amount->toBe(200);
 });
 
-it('keeps imported opening balances of other years', function () {
+it('keeps imported opening balances of earlier years', function () {
     $lastYear = LedgerEntry::factory()->create([
         'financial_account_id' => $this->paybill->id,
         'ledger_category_id' => $this->chart->openingBalance()->id,

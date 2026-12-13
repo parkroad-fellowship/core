@@ -72,8 +72,9 @@ class WorkbookImporter
         $preview = new WorkbookPreview();
         $accountNames = $this->defaultAccountNames();
 
-        $openings = $this->planOpenings($year, $parsed['rows'], $this->existingAccounts($parsed['sheets']));
-        $preview->openingNotes = $openings['notes'];
+        $books = $this->previewBooks($year, $parsed, $mapping);
+        $openings = $books['openings'];
+        $preview->openingNotes = $books['notes'];
 
         foreach ($parsed['sheets'] as $sheetName => $sheet) {
             /** @var PRFFinancialAccountType $type */
@@ -174,7 +175,7 @@ class WorkbookImporter
             ...array_slice(array_values(array_filter($parsed['skipped'], $isTotal)), 0, 10),
         ];
 
-        $preview->unaccountedLines = $this->previewUnaccountedLines($year, $parsed, $mapping);
+        $preview->unaccountedLines = $books['unaccounted'];
 
         return $preview;
     }
@@ -191,13 +192,13 @@ class WorkbookImporter
     }
 
     /**
-     * What the import would list as unaccounted, worked out without writing anything.
+     * What the import would do to the books (openings, unaccounted lines), worked out without writing anything.
      *
      * @param  array<string, mixed>  $parsed
      * @param  array<string, string|array<string, mixed>>  $mapping
-     * @return list<array<string, mixed>>
+     * @return array{openings: array{held: array<int, true>, superseded: list<LedgerEntry>, notes: list<string>}, notes: list<string>, unaccounted: list<array<string, mixed>>}
      */
-    private function previewUnaccountedLines(int $year, array $parsed, array $mapping): array
+    private function previewBooks(int $year, array $parsed, array $mapping): array
     {
         $accounts = $this->existingAccounts($parsed['sheets']);
 
@@ -234,10 +235,46 @@ class WorkbookImporter
         ['posted' => $posted, 'corrected' => $corrected] = $this->matchPostedLines($year, $rows);
         $claims = $this->claimExistingTransfers($accounts, $pairs['paired'], $posted + $corrected);
 
-        return array_map(
-            fn(array $entry): array => $entry['listing'],
-            $this->unaccountedLines($year, $parsed, $accounts, $posted + $corrected, $claims),
+        $openings = $this->planOpenings($year, $rows, $accounts);
+        $unaccounted = $this->unaccountedLines(
+            $year,
+            $parsed,
+            $accounts,
+            [...array_values($posted + $corrected), ...$openings['superseded']],
+            $claims,
         );
+
+        // Rows already on the books, or never going onto them, add nothing to a closing balance.
+        $adds = array_diff_key($rows, $openings['held'], $this->withoutSuperseded($posted, $openings['superseded']));
+        foreach (array_keys($claims) as $pair) {
+            unset($adds[$pairs['paired'][$pair]['out']['index']], $adds[$pairs['paired'][$pair]['in']['index']]);
+        }
+
+        $replaced = [...array_values(array_diff_key($corrected, $openings['held'])), ...$openings['superseded']];
+
+        $closing = function (FinancialAccount $account, int $before) use ($adds, $accounts, $replaced): int {
+            $balance = $this->closingBefore($account, $before);
+
+            foreach ($adds as $row) {
+                if ($row['kind'] !== 'unmapped' && ($accounts[$row['sheet']] ?? null)?->id === $account->id) {
+                    $balance += $row['amount'] * $row['flow']->sign();
+                }
+            }
+
+            foreach ($replaced as $line) {
+                if ((int) $line->financial_account_id === $account->id && $line->transacted_on->year < $before) {
+                    $balance -= $line->signed_amount;
+                }
+            }
+
+            return $balance;
+        };
+
+        return [
+            'openings' => $openings,
+            'notes' => [...$openings['notes'], ...$this->removedOpeningNotes($year, $openings['superseded'], $closing)],
+            'unaccounted' => array_map(fn(array $entry): array => $entry['listing'], $unaccounted),
+        ];
     }
 
     /**
@@ -268,10 +305,17 @@ class WorkbookImporter
 
         ['posted' => $posted, 'corrected' => $corrected] = $this->matchPostedLines($import->year, $rows);
         $claims = $this->claimExistingTransfers($accounts, $pairs['paired'], $posted + $corrected);
-        $unaccounted = $this->unaccountedLines($import->year, $parsed, $accounts, $posted + $corrected, $claims);
-
         $openings = $this->planOpenings($import->year, $rows, $accounts);
-        // A held opening row posts nothing, so a line already standing for it is left as it is.
+        // Lines being removed here are neither unaccounted for nor there to be voided or matched.
+        $unaccounted = $this->unaccountedLines(
+            $import->year,
+            $parsed,
+            $accounts,
+            [...array_values($posted + $corrected), ...$openings['superseded']],
+            $claims,
+        );
+        $posted = $this->withoutSuperseded($posted, $openings['superseded']);
+        // A held opening row posts nothing, so a line already standing for it is not amended.
         $corrected = array_diff_key($corrected, $openings['held']);
 
         foreach ($openings['superseded'] as $line) {
@@ -364,7 +408,6 @@ class WorkbookImporter
         }
 
         $summary = [
-            'opening_notes' => $openings['notes'],
             'sheets' => [],
             'posted' => 0,
             'skipped' => 0,
@@ -485,6 +528,10 @@ class WorkbookImporter
         }
 
         $summary['marked_paid'] = $this->markImportedHistoryAsPaid($import);
+        $summary['opening_notes'] = [
+            ...$openings['notes'],
+            ...$this->removedOpeningNotes($import->year, $openings['superseded'], $this->closingBefore(...)),
+        ];
 
         return $summary;
     }
@@ -511,10 +558,10 @@ class WorkbookImporter
     }
 
     /**
-     * What to do with the workbook's opening balances, worked out without writing anything.
-     * An account with earlier entries already carries its balance, so nothing is posted and a
-     * different figure is only reported. An older year's opening supersedes the imported ones of
-     * later years. A line set by hand is never removed.
+     * What to do with the opening balances of every loaded account, worked out without writing
+     * anything. An account with earlier entries already carries its balance, so nothing is posted, an
+     * opening imported for this year goes, and a different figure is reported. An older year
+     * supersedes the imported openings of later years. A line set by hand is never removed.
      *
      * @param  list<array<string, mixed>>  $rows
      * @param  array<string, FinancialAccount>  $accounts
@@ -524,7 +571,8 @@ class WorkbookImporter
     {
         $plan = ['held' => [], 'superseded' => [], 'notes' => []];
         $category = LedgerCategory::query()->where('code', 'opening_balance')->first();
-        $openings = [];
+        $amounts = [];
+        $indexes = [];
 
         foreach ($rows as $row) {
             $account = $accounts[$row['sheet']] ?? null;
@@ -533,22 +581,22 @@ class WorkbookImporter
                 continue;
             }
 
-            $openings[$account->id] ??= ['account' => $account, 'amount' => 0, 'indexes' => []];
-            $openings[$account->id]['amount'] += $row['amount'] * $row['flow']->sign();
-            $openings[$account->id]['indexes'][] = $row['index'];
+            $amounts[$account->id] = ($amounts[$account->id] ?? 0) + ($row['amount'] * $row['flow']->sign());
+            $indexes[$account->id][] = $row['index'];
         }
 
         $start = Carbon::create($year, 1, 1)->startOfDay();
 
-        foreach ($openings as ['account' => $account, 'amount' => $amount, 'indexes' => $indexes]) {
-            $hold = $account->ledgerEntries()->whereDate('transacted_on', '<', $start->toDateString())->exists();
+        // Sheets may share an account.
+        foreach (collect($accounts)->unique('id') as $account) {
+            $amount = $amounts[$account->id] ?? null;
+            $carried =
+                $amount !== null
+                && $account->ledgerEntries()->whereDate('transacted_on', '<', $start->toDateString())->exists();
+            $hold = $carried;
 
-            if ($hold) {
-                $books = (int) FinancialAccount::query()
-                    ->withBalance($start->copy()->subDay())
-                    ->whereKey($account->id)
-                    ->firstOrFail()
-                    ->balance;
+            if ($carried) {
+                $books = $this->closingBefore($account, $year);
 
                 if ($books !== $amount) {
                     $plan['notes'][] = sprintf(
@@ -572,30 +620,97 @@ class WorkbookImporter
 
             foreach ($lines as $line) {
                 $date = $line->transacted_on->format('j F Y');
-                $figure = number_format($line->amount * $line->flow->sign());
+                $figure = number_format($line->signed_amount);
+                $sameYear = $line->transacted_on->year === $year;
 
                 if (str_starts_with((string) $line->source_key, 'import:')) {
-                    if ($line->transacted_on->year > $year) {
+                    if (!$sameYear || $carried) {
                         $plan['superseded'][] = $line;
-                        $plan['notes'][] = "{$account->name}: the imported opening balance of {$figure} on {$date} is removed, as the {$year} workbook is older.";
+                        $plan['notes'][] =
+                            "{$account->name}: the imported opening balance of {$figure} on {$date} is removed, "
+                            . (
+                                $sameYear
+                                    ? 'as the books already carry the balance.'
+                                    : "as the {$year} workbook is older."
+                            );
                     }
-                } elseif ($line->transacted_on->year === $year) {
+                } elseif (!$sameYear) {
+                    $plan['notes'][] = "{$account->name}: an opening balance of {$figure} was set by hand on {$date}. It is kept; check that the account is not counted twice.";
+                } elseif ($amount !== null) {
                     $hold = true;
                     $plan['notes'][] =
                         "{$account->name}: an opening balance of {$figure} was set by hand on {$date}, so the workbook's "
                         . number_format($amount)
                         . ' is not posted.';
-                } else {
-                    $plan['notes'][] = "{$account->name}: an opening balance of {$figure} was set by hand on {$date}. It is kept; check that the account is not counted twice.";
                 }
             }
 
             if ($hold) {
-                $plan['held'] += array_fill_keys($indexes, true);
+                $plan['held'] += array_fill_keys($indexes[$account->id], true);
             }
         }
 
         return $plan;
+    }
+
+    /**
+     * How each newer year's removed opening compares with what the books close at before that year.
+     *
+     * @param  list<LedgerEntry>  $superseded
+     * @param  Closure(FinancialAccount, int): int  $closing
+     * @return list<string>
+     */
+    private function removedOpeningNotes(int $year, array $superseded, Closure $closing): array
+    {
+        $notes = [];
+        $newer = collect($superseded)
+            ->filter(fn(LedgerEntry $line): bool => $line->transacted_on->year > $year)
+            ->groupBy(fn(LedgerEntry $line): string => $line->financial_account_id . '|' . $line->transacted_on->year);
+
+        foreach ($newer as $lines) {
+            $account = $lines->first()->financialAccount()->firstOrFail();
+            $openingYear = $lines->first()->transacted_on->year;
+            $removed = (int) $lines->sum(fn(LedgerEntry $line): int => $line->signed_amount);
+            $books = $closing($account, $openingYear);
+
+            if ($books !== $removed) {
+                $notes[] = sprintf(
+                    '%s: The removed %d opening was %s; the books close %d at %s; %s unexplained.',
+                    $account->name,
+                    $openingYear,
+                    number_format($removed),
+                    $openingYear - 1,
+                    number_format($books),
+                    number_format(abs($removed - $books)),
+                );
+            }
+        }
+
+        return $notes;
+    }
+
+    /**
+     * The account's balance at 31 December of the year before $year.
+     */
+    private function closingBefore(FinancialAccount $account, int $year): int
+    {
+        return (int) FinancialAccount::query()
+            ->withBalance(Carbon::create($year - 1, 12, 31))
+            ->whereKey($account->id)
+            ->firstOrFail()
+            ->balance;
+    }
+
+    /**
+     * @param  array<int, LedgerEntry>  $matched
+     * @param  list<LedgerEntry>  $superseded
+     * @return array<int, LedgerEntry>
+     */
+    private function withoutSuperseded(array $matched, array $superseded): array
+    {
+        $ids = array_map(fn(LedgerEntry $line): int => $line->id, $superseded);
+
+        return array_filter($matched, fn(LedgerEntry $line): bool => !in_array($line->id, $ids, true));
     }
 
     /**
@@ -927,17 +1042,8 @@ class WorkbookImporter
      */
     private function retireLine(LedgerEntry $line): void
     {
-        $this->forgetRow($line);
+        $line->forgetImportedRow();
         $line->delete();
-    }
-
-    private function forgetRow(LedgerEntry $line): void
-    {
-        $line->updateQuietly([
-            'source_key' => "replaced:{$line->id}",
-            'import_row_key' => null,
-            'import_fingerprint' => null,
-        ]);
     }
 
     /**
@@ -975,7 +1081,7 @@ class WorkbookImporter
                 );
             }
 
-            $this->forgetRow($line);
+            $line->forgetImportedRow();
         }
 
         AccountTransfer::query()->find($transferId)?->delete();

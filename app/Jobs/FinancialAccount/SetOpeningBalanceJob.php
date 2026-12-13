@@ -14,11 +14,15 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Posts what an account held when its cashbook was opened. Setting it again replaces the lines set
- * before; opening lines imported from the workbooks of other years are history and stay.
+ * before, and the opening lines imported for that year or later ones, which would count the money
+ * twice. Those imported for earlier years are history and stay.
  */
 class SetOpeningBalanceJob
 {
     use Dispatchable;
+
+    /** How many imported opening lines the last run removed. */
+    public int $importedRemoved = 0;
 
     /**
      * @param  array{financial_account_ulid: string, amount: int, transacted_on: string, description?: string|null, recorded_by?: int|null}  $data  `amount` is negative for an overdrawn account
@@ -44,9 +48,20 @@ class SetOpeningBalanceJob
                 ->where(fn(Builder $lines) => $lines
                     ->whereNull('source_key')
                     ->orWhere('source_key', 'not like', 'import:%')
-                    ->orWhereYear('transacted_on', Carbon::parse($this->data['transacted_on'])->year))
+                    ->orWhereDate(
+                        'transacted_on',
+                        '>=',
+                        Carbon::parse($this->data['transacted_on'])->startOfYear()->toDateString(),
+                    ))
                 ->get()
-                ->each(fn(LedgerEntry $entry) => $entry->delete());
+                ->each(function (LedgerEntry $entry): void {
+                    if (str_starts_with((string) $entry->source_key, 'import:')) {
+                        $entry->forgetImportedRow();
+                        $this->importedRemoved++;
+                    }
+
+                    $entry->delete();
+                });
 
             $amount = $this->data['amount'];
 

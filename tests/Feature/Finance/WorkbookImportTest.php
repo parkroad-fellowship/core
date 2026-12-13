@@ -561,12 +561,43 @@ it('replaces a newer year\'s imported opening when an older year is imported', f
         ->toBe(1_200);
 });
 
-it('removes no opening when the older year has none', function () {
+it('removes a newer imported opening even when the older year has none, and says what differs', function () {
+    importCashbook(yearBook(2026, 1_100));
+    $older = yearBook(2025, null);
+
+    $preview = app(WorkbookImporter::class)->preview($older, 2025);
+    $summary = importCashbook($older, year: 2025);
+
+    expect(openingAmounts())
+        ->toBe([])
+        ->and($summary['opening_notes'])
+        ->toBe($preview->openingNotes)
+        ->and($summary['opening_notes'][1])
+        ->toContain('The removed 2026 opening was 1,100; the books close 2025 at 100; 1,000 unexplained');
+});
+
+it('removes an already doubled opening when its year is imported again', function () {
+    importCashbook(yearBook(2026, 1_100));
+    legacyLine(bankAccount(), 2025, 1_100)->update(['transacted_on' => '2025-06-01']);
+
+    $summary = importCashbook(yearBook(2026, 1_100), void: true);
+
+    expect(openingAmounts())
+        ->toBe([])
+        ->and($summary['opening_notes'][0])
+        ->toContain('is removed')
+        ->and($summary['voided'])
+        ->toBe(0)
+        ->and((int) bankAccount()->balance)
+        ->toBe(1_200);
+});
+
+it('removes a later imported opening when one is set by hand before it', function () {
+    importCashbook(yearBook(2026, 1_100));
+    setOpeningByHand(700, '2025-01-01');
     importCashbook(yearBook(2026, 1_100));
 
-    $summary = importCashbook(yearBook(2025, null), year: 2025);
-
-    expect(openingAmounts())->toBe([1_100])->and($summary['opening_notes'])->toBe([]);
+    expect(openingAmounts())->toBe([700]);
 });
 
 it('warns about a newer opening set by hand instead of removing it', function () {

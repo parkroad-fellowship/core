@@ -162,6 +162,19 @@ class LedgerEntry extends Model implements HasQueryBuilderCapabilities
     }
 
     /**
+     * Stop standing for a workbook row, before being taken off the books for good: a later import
+     * neither matches this line nor is blocked by its source key.
+     */
+    public function forgetImportedRow(): void
+    {
+        $this->updateQuietly([
+            'source_key' => "replaced:{$this->id}",
+            'import_row_key' => null,
+            'import_fingerprint' => null,
+        ]);
+    }
+
+    /**
      * In one transaction with whatever the line takes with it.
      */
     public function delete(): ?bool

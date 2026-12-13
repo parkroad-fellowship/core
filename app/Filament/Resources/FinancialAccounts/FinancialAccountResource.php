@@ -385,13 +385,14 @@ class FinancialAccountResource extends Resource
             ])
             ->action(function (array $data, ?FinancialAccount $record = null): void {
                 try {
-                    SetOpeningBalanceJob::dispatchSync([
+                    $job = new SetOpeningBalanceJob([
                         'financial_account_ulid' => $data['financial_account_ulid'] ?? $record?->ulid,
                         'amount' => (int) $data['amount'],
                         'transacted_on' => $data['transacted_on'],
                         'description' => $data['description'] ?? null,
                         'recorded_by' => Auth::id(),
                     ]);
+                    dispatch_sync($job);
                 } catch (Throwable $exception) {
                     Notification::make()
                         ->danger()
@@ -405,7 +406,14 @@ class FinancialAccountResource extends Resource
                 Notification::make()
                     ->success()
                     ->title('Opening balance recorded')
-                    ->body('The account balance has been updated.')
+                    ->body(
+                        'The account balance has been updated.'
+                        . (
+                            $job->importedRemoved > 0
+                                ? " Imported opening balances removed: {$job->importedRemoved}."
+                                : ''
+                        ),
+                    )
                     ->send();
             })
             ->visible(
