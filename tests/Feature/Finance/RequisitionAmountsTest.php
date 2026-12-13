@@ -274,7 +274,7 @@ it('refuses approval of your own requisition', function () {
 
     $this->postJson(route('api.requisitions.approve', $this->requisition->ulid), [
         'expected_total' => 1_000,
-    ])->assertUnprocessable()->assertJsonValidationErrors('ulid');
+    ])->assertUnprocessable()->assertJsonValidationErrors(['ulid' => 'You cannot approve your own requisition.']);
 
     expect($this->requisition->fresh()->approval_status)->toBe(PRFApprovalStatus::PENDING);
     expect(AllocationEntry::query()->where('requisition_id', $this->requisition->id)->count())->toBe(0);
