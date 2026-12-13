@@ -60,6 +60,8 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
     'account_transfer_id',
     'ledger_import_id',
     'source_key',
+    'import_row_key',
+    'import_fingerprint',
     'recorded_by',
 ])]
 class LedgerEntry extends Model implements HasQueryBuilderCapabilities

@@ -69,7 +69,7 @@
                 ['Rows found', $preview['total_rows'], 'heroicon-o-table-cells', 'gray', 'Across '.count($preview['sheets']).' sheets of '.$import->original_name],
                 ['Ready to post', $preview['mapped_rows'], 'heroicon-o-check-circle', 'success', 'Booked under a category'],
                 ['Need a category', $preview['unmapped_rows'], 'heroicon-o-question-mark-circle', $preview['unmapped_rows'] > 0 ? 'warning' : 'success', $preview['unmapped_rows'] > 0 ? 'Map the labels below' : 'Every label is recognised'],
-                ['Skipped', $preview['skipped_rows'], 'heroicon-o-minus-circle', 'gray', 'Totals and rows without an amount or date'],
+                ['Skipped', $preview['skipped_rows'], 'heroicon-o-minus-circle', 'gray', 'Totals, and rows whose date or amount is missing or unreadable'],
             ] as [$label, $value, $icon, $color, $hint])
                 <div class="rounded-xl bg-white p-4 shadow-xs ring-1 ring-gray-950/5 dark:bg-gray-900 dark:ring-white/10">
                     <div class="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
@@ -304,7 +304,18 @@
                                     <td class="px-3 py-3"><x-filament::badge :color="$past->status->getColor()">{{ $past->status === \App\Enums\PRFProcessingStatus::PROCESSING ? 'Importing…' : $past->status->getLabel() }}</x-filament::badge></td>
                                     <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
                                         @if (is_array($past->summary))
-                                            {{ number_format($past->summary['posted'] ?? 0) }} posted · {{ number_format($past->summary['skipped'] ?? 0) }} already on the books · {{ number_format($past->summary['unmapped'] ?? 0) }} unmapped
+                                            {{ number_format($past->summary['posted'] ?? 0) }} posted · {{ number_format($past->summary['skipped'] ?? 0) }} already on the books · {{ number_format($past->summary['replaced'] ?? 0) }} corrected · {{ number_format($past->summary['unmapped'] ?? 0) }} unmapped
+                                            @php($leftOut = [...($past->summary['unmapped_rows'] ?? []), ...($past->summary['skipped_rows'] ?? [])])
+                                            @if ($leftOut !== [])
+                                                <details class="mt-1 text-xs">
+                                                    <summary class="cursor-pointer">Rows left out ({{ count($leftOut) }})</summary>
+                                                    <ul>
+                                                        @foreach ($leftOut as $row)
+                                                            <li>{{ $row['sheet'] }} row {{ $row['row'] }}: {{ $row['reason'] ?? 'unmapped, KES '.number_format($row['amount']).' ('.$row['label'].')' }}</li>
+                                                        @endforeach
+                                                    </ul>
+                                                </details>
+                                            @endif
                                         @else
                                             {{ $past->error ?? '—' }}
                                         @endif

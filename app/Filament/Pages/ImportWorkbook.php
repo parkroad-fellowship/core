@@ -166,7 +166,7 @@ class ImportWorkbook extends Page
                     $text .=
                         ' '
                         . number_format($unmapped)
-                        . ' rows still have unmapped labels and will be left out. You can map them and import the same workbook again later; rows already posted are never duplicated.';
+                        . ' rows still have unmapped labels and will be left out. You can map them and import the same workbook again later; rows already posted are never duplicated, and a corrected row replaces its line.';
                 }
 
                 return $text;
@@ -243,7 +243,9 @@ class ImportWorkbook extends Page
                     ->searchable()
                     ->native(false)
                     ->required()
-                    ->helperText('A receipt on an expense desk is booked as that desk’s refund automatically.'),
+                    ->helperText(
+                        'A receipt on an expense desk is booked as that desk’s refund automatically. Choose Inter-account transfer for money moved between our own accounts.',
+                    ),
             ])
             ->modalSubmitActionLabel('Save mapping')
             ->action(function (array $data, array $arguments): void {
@@ -419,7 +421,7 @@ class ImportWorkbook extends Page
 
         $categories = LedgerCategory::query()
             ->where('is_active', true)
-            ->whereNotIn('kind', [PRFLedgerCategoryKind::TRANSFER, PRFLedgerCategoryKind::OPENING_BALANCE])
+            ->where('kind', '!=', PRFLedgerCategoryKind::OPENING_BALANCE)
             ->orderBy('sort')
             ->orderBy('name')
             ->get();
