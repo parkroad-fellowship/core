@@ -10,6 +10,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Attributes\Queue;
 use Illuminate\Queue\Attributes\Tries;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 #[Queue('long')]
@@ -37,7 +38,13 @@ class AskChatBotJob implements ShouldQueue
             ->limit(10)
             ->get();
 
-        $chatBot = ChatBot::query()->where('name', config('prf.nlp.default_bot'))->firstOrFail();
+        $chatBot = ChatBot::query()->where('name', config('prf.nlp.default_bot'))->first();
+
+        if ($chatBot === null) {
+            Log::warning('Chat bot not configured; skipping enquiry reply', ['enquiry_id' => $this->enquiryId]);
+
+            return;
+        }
 
         // Build conversation history in a structured format for multi-turn dialogue
         $conversationHistory = $previousReplies

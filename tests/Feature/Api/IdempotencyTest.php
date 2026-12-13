@@ -144,11 +144,13 @@ it('leaves a newer claim alone when a slow request fails', function () {
     $user = tenantUser(createOrGetTenant());
     $newer = null;
 
-    expect(fn() => runIdempotent($user->id, function () use ($user, &$newer) {
-        $newer = replaceClaim($user->id);
+    expect(function () use ($user, &$newer) {
+        runIdempotent($user->id, function () use ($user, &$newer) {
+            $newer = replaceClaim($user->id);
 
-        throw new RuntimeException('handler failed');
-    }))->toThrow(RuntimeException::class, 'handler failed');
+            throw new RuntimeException('handler failed');
+        });
+    })->toThrow(RuntimeException::class, 'handler failed');
 
     expect(IdempotencyKey::query()->sole()->id)->toBe($newer->id);
 });

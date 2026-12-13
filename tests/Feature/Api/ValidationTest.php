@@ -16,6 +16,10 @@ it('rejects an empty payload on every create endpoint', function () {
             return false;
         }
 
+        if ($route->parameterNames() !== []) {
+            return false;
+        }
+
         $controller = $route->getControllerClass();
 
         if ($controller === null || !method_exists($controller, 'store')) {

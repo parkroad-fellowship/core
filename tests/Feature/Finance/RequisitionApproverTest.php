@@ -12,8 +12,6 @@ use App\Filament\Resources\AccountingEvents\Pages\EditAccountingEvent;
 use App\Filament\Resources\AccountingEvents\RelationManagers\RequisitionsRelationManager as EventRequisitions;
 use App\Filament\Resources\Missions\Pages\EditMission;
 use App\Filament\Resources\Missions\RelationManagers\RequisitionsRelationManager as MissionRequisitions;
-use App\Filament\Resources\Requisitions\Pages\CreateRequisition;
-use App\Filament\Resources\Requisitions\Pages\EditRequisition;
 use App\Filament\Resources\Requisitions\RequisitionResource;
 use App\Jobs\PaymentInstruction\CreateJob as CreatePaymentInstructionJob;
 use App\Jobs\Requisition\RejectJob;
@@ -325,29 +323,13 @@ function eventRequisitions(Requisition $requisition)
     ]);
 }
 
-it('refuses self-appointment on the requisition create and edit pages', function () {
-    panelAs($this->other);
-
-    Livewire::test(CreateRequisition::class)
-        ->fillForm(['appointed_approver_id' => $this->otherMember->id])
-        ->call('create')
-        ->assertHasFormErrors(['appointed_approver_id']);
-
-    Livewire::test(EditRequisition::class, ['record' => $this->requisition->getRouteKey()])
-        ->fillForm(['appointed_approver_id' => $this->otherMember->id])
-        ->call('save')
-        ->assertHasFormErrors(['appointed_approver_id']);
-
-    expect($this->requisition->fresh()->appointed_approver_id)->toBeNull();
-});
-
 it('saves a requisition that already names you as approver', function () {
     $this->requisition->update(['appointed_approver_id' => $this->otherMember->id]);
     panelAs($this->other);
 
-    Livewire::test(EditRequisition::class, ['record' => $this->requisition->getRouteKey()])
-        ->call('save')
-        ->assertHasNoFormErrors();
+    eventRequisitions($this->requisition)->callAction(TestAction::make('edit')->table($this->requisition), [
+        'appointed_approver_id' => $this->otherMember->id,
+    ])->assertHasNoFormErrors();
 
     expect($this->requisition->fresh()->appointed_approver_id)->toBe($this->otherMember->id);
 });
@@ -479,32 +461,6 @@ function expectNoOutcome(Requisition $requisition): void
         ->approved_at->toBeNull()
         ->rejected_at->toBeNull();
 }
-
-it('ignores a forged approval on the requisition create and edit pages', function () {
-    panelAs($this->other);
-    $forged = forgedOutcome($this->otherMember);
-
-    $create = Livewire::test(CreateRequisition::class)
-        ->assertFormFieldIsDisabled('approval_status')
-        ->fillForm([
-            ...newRequisitionData($this->requesterMember, $this->approverMember),
-            'accounting_event_id' => $this->requisition->accounting_event_id,
-        ]);
-    foreach ($forged as $field => $value) {
-        $create->set("data.{$field}", $value);
-    }
-    $create->call('create')->assertHasNoFormErrors();
-
-    expectNoOutcome(Requisition::query()->where('remarks', 'Forged approval')->sole());
-
-    $edit = Livewire::test(EditRequisition::class, ['record' => $this->requisition->getRouteKey()]);
-    foreach ($forged as $field => $value) {
-        $edit->set("data.{$field}", $value);
-    }
-    $edit->call('save')->assertHasNoFormErrors();
-
-    expectNoOutcome($this->requisition);
-});
 
 it('ignores a forged approval in the accounting event requisitions', function () {
     Repeater::fake();

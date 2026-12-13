@@ -6,8 +6,8 @@ use App\Enums\PRFProcessingStatus;
 use App\Events\Requisition\RequisitionApproved;
 use App\Events\Requisition\RequisitionPaidOut;
 use App\Events\Requisition\RequisitionRecalled;
-use App\Filament\Resources\Requisitions\Pages\ListRequisitions;
 use App\Filament\Widgets\RequisitionsAwaitingDisbursementWidget;
+use App\Jobs\Requisition\MarkNotPaidOutsideLedgerJob;
 use App\Models\LedgerEntry;
 use App\Models\LedgerImport;
 use App\Models\Member;
@@ -283,11 +283,10 @@ it('refuses to record a payout on a requisition marked as paid', function () {
 });
 
 it('can be unmarked, paid, and is not marked again by an import', function () {
-    Filament::setCurrentPanel('admin');
     $this->requisition->update(['paid_outside_ledger_at' => now()]);
     $client = actingAsTenantUser();
 
-    Livewire::test(ListRequisitions::class)->callAction(TestAction::make('not_paid_yet')->table($this->requisition));
+    MarkNotPaidOutsideLedgerJob::dispatchSync($this->requisition->ulid);
 
     $summary = importTodaysHistory();
 

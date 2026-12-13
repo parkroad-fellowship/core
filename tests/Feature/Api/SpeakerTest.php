@@ -13,7 +13,9 @@ beforeEach(function () {
     config(['media-library.disk_name' => 'public', 'media-library.queue_conversions_by_default' => false]);
     Queue::fake([DeleteTemporaryFileJob::class]);
     // The client uploads to temporary storage first; the API downloads the file from there.
-    Http::fake(['*' => Http::response(UploadedFile::fake()->image('photo.jpg', 800, 600)->getContent())]);
+    $photo = UploadedFile::fake()->image('photo.jpg', 800, 600)->getContent();
+    // A fresh response per request: a shared response body is already read by the second download.
+    Http::fake(['*' => fn() => Http::response($photo)]);
 });
 
 /**

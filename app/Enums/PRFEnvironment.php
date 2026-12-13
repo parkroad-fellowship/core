@@ -12,7 +12,7 @@ enum PRFEnvironment: string
     public static function fromEnv(string $value): self
     {
         return match ($value) {
-            'local' => self::LOCAL,
+            'local', 'testing' => self::LOCAL,
             'development' => self::DEVELOPMENT,
             'staging' => self::STAGING,
             'production' => self::PRODUCTION,
