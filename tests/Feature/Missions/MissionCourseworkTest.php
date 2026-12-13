@@ -1,11 +1,23 @@
 <?php
 
+use App\Enums\PRFCompletionStatus;
+use App\Enums\PRFMissionSubscriptionStatus;
+use App\Events\MissionSubscription\HeldApplicationCleared;
+use App\Events\MissionSubscription\MissionSubscriptionExempted;
+use App\Exceptions\CourseworkMissing;
 use App\Models\AppSetting;
 use App\Models\Course;
+use App\Models\CourseMember;
+use App\Models\Member;
 use App\Models\Mission;
+use App\Models\MissionSubscription;
 use App\Models\MissionType;
 use App\Models\School;
 use App\Models\SchoolTerm;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Testing\TestResponse;
+use Tests\TestCase;
 
 it('starts a new mission with the tenant\'s default courses', function () {
     $request = actingAsTenantUser();
@@ -63,4 +75,177 @@ it('refuses a course from another tenant', function () {
         ->assertJsonValidationErrors('course_ulids.0');
 
     expect($mission->courses()->count())->toBe(0);
+});
+
+/**
+ * A pending application for an upcoming mission that recommends one course, the hold on.
+ *
+ * @return array{MissionSubscription, Course}
+ */
+function heldApplication(bool $switchOn = true): array
+{
+    AppSetting::set('feature.hold_applications_for_coursework', $switchOn ? '1' : '0', 'features', 'boolean');
+
+    $mission = Mission::factory()->create();
+    $course = Course::factory()->create();
+    $mission->courses()->attach($course);
+
+    $subscription = MissionSubscription::factory()->create([
+        'mission_id' => $mission->id,
+        'status' => PRFMissionSubscriptionStatus::PENDING,
+    ]);
+
+    return [$subscription, $course];
+}
+
+function approveSubscription(TestCase $request, MissionSubscription $subscription): TestResponse
+{
+    return $request->putJson(route('api.mission-subscriptions.update', ['ulid' => $subscription->ulid]), [
+        'status' => PRFMissionSubscriptionStatus::APPROVED->value,
+    ]);
+}
+
+it('lists the mission\'s courses the member has not completed', function () {
+    Notification::fake();
+    $request = actingAsTenantUser(['missions secretary']);
+    [$subscription, $missing] = heldApplication();
+    $done = Course::factory()->create();
+    $subscription->mission->courses()->attach($done);
+    CourseMember::factory()->create([
+        'course_id' => $done->id,
+        'member_id' => $subscription->member_id,
+        'completion_status' => PRFCompletionStatus::COMPLETE,
+    ]);
+
+    $request
+        ->getJson(route('api.mission-subscriptions.index'))
+        ->assertOk()
+        ->assertJsonCount(1, 'data.0.missing_courses')
+        ->assertJsonPath('data.0.missing_courses.0.ulid', $missing->ulid)
+        ->assertJsonPath('data.0.missing_courses.0.name', $missing->name)
+        ->assertJsonPath('data.0.is_held', true)
+        ->assertJsonPath('data.0.is_exempt', false)
+        ->assertJsonPath('data.0.exemption', null);
+});
+
+it('lets a member apply with courses missing', function () {
+    Notification::fake();
+    $request = actingAsTenantUser(['member']);
+    AppSetting::set('feature.hold_applications_for_coursework', '1', 'features', 'boolean');
+    $mission = Mission::factory()->create();
+    $mission->courses()->attach(Course::factory()->create());
+
+    $request->postJson(route('api.mission-subscriptions.store'), [
+        'mission_ulid' => $mission->ulid,
+        'member_ulid' => Member::factory()->create()->ulid,
+    ])->assertSuccessful()->assertJsonCount(1, 'data.missing_courses')->assertJsonPath('data.is_held', true);
+});
+
+it('refuses approval while held and the switch is on', function () {
+    Notification::fake();
+    $request = actingAsTenantUser(['missions secretary']);
+    [$subscription, $course] = heldApplication();
+
+    approveSubscription($request, $subscription)
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'coursework_missing')
+        ->assertJsonPath('courses.0.ulid', $course->ulid);
+
+    expect($subscription->fresh()->status)->toBe(PRFMissionSubscriptionStatus::PENDING);
+});
+
+it('refuses a held approval written straight to the model', function () {
+    Notification::fake();
+    // Seeds the roles that onboarding the factory member assigns.
+    actingAsTenantUser();
+    [$subscription] = heldApplication();
+
+    expect(fn() => $subscription->update(['status' => PRFMissionSubscriptionStatus::APPROVED]))
+        ->toThrow(CourseworkMissing::class);
+});
+
+it('approves as today when the switch is off', function () {
+    Notification::fake();
+    $request = actingAsTenantUser(['missions secretary']);
+    [$subscription] = heldApplication(switchOn: false);
+
+    approveSubscription($request, $subscription)->assertOk()->assertJsonPath('data.is_held', false);
+
+    expect($subscription->fresh()->status)->toBe(PRFMissionSubscriptionStatus::APPROVED);
+});
+
+it('approves an exempted member', function () {
+    Notification::fake();
+    Event::fake([MissionSubscriptionExempted::class]);
+    $request = actingAsTenantUser(['missions secretary']);
+    [$subscription] = heldApplication();
+
+    $request
+        ->postJson(route('api.mission-subscriptions.exempt', ['ulid' => $subscription->ulid]), [
+            'reason' => 'Has taught this before',
+        ])
+        ->assertOk()
+        ->assertJsonPath('data.is_exempt', true)
+        ->assertJsonPath('data.is_held', false)
+        ->assertJsonPath('data.exemption.reason', 'Has taught this before')
+        ->assertJsonPath('data.exemption.by', auth()->user()->name);
+
+    Event::assertDispatched(MissionSubscriptionExempted::class);
+
+    approveSubscription($request, $subscription)->assertOk();
+
+    expect($subscription->fresh()->status)->toBe(PRFMissionSubscriptionStatus::APPROVED);
+});
+
+it('undoing an exemption holds the application again', function () {
+    Notification::fake();
+    $request = actingAsTenantUser(['missions secretary']);
+    [$subscription] = heldApplication();
+    $route = ['ulid' => $subscription->ulid];
+
+    $request->postJson(route('api.mission-subscriptions.exempt', $route))->assertOk();
+    $request
+        ->deleteJson(route('api.mission-subscriptions.remove-exemption', $route))
+        ->assertOk()
+        ->assertJsonPath('data.is_exempt', false)
+        ->assertJsonPath('data.is_held', true);
+
+    approveSubscription($request, $subscription)->assertUnprocessable();
+});
+
+it('only the mission desk can exempt', function () {
+    Notification::fake();
+    $request = actingAsTenantUser(['member']);
+    [$subscription] = heldApplication();
+    $route = ['ulid' => $subscription->ulid];
+
+    $request->postJson(route('api.mission-subscriptions.exempt', $route))->assertForbidden();
+    $request->deleteJson(route('api.mission-subscriptions.remove-exemption', $route))->assertForbidden();
+
+    expect($subscription->fresh()->exempted_at)->toBeNull();
+});
+
+it('raises HeldApplicationCleared when the last missing course is completed', function () {
+    Notification::fake();
+    // Seeds the roles that onboarding the factory member assigns.
+    actingAsTenantUser();
+    [$subscription, $first] = heldApplication();
+    $second = Course::factory()->create();
+    $subscription->mission->courses()->attach($second);
+    [$firstProgress, $secondProgress] = collect([
+        $first,
+        $second,
+    ])->map(fn(Course $course) => CourseMember::factory()->create([
+        'course_id' => $course->id,
+        'member_id' => $subscription->member_id,
+    ]))->all();
+    Event::fake([HeldApplicationCleared::class]);
+
+    $firstProgress->update(['completion_status' => PRFCompletionStatus::COMPLETE]);
+    Event::assertNotDispatched(HeldApplicationCleared::class);
+
+    $secondProgress->update(['completion_status' => PRFCompletionStatus::COMPLETE]);
+    Event::assertDispatched(HeldApplicationCleared::class, fn(
+        HeldApplicationCleared $event,
+    ) => $event->missionSubscription->is($subscription));
 });

@@ -4,7 +4,9 @@ namespace App\Filament\Resources\Members\RelationManagers;
 
 use App\Enums\PRFMissionRole;
 use App\Enums\PRFMissionSubscriptionStatus;
+use App\Exceptions\CourseworkMissing;
 use App\Models\MissionSubscription;
+use App\Rules\MissionSubscription\CourseworkDone;
 use Carbon\Carbon;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
@@ -21,6 +23,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Colors\Color;
 use Filament\Tables\Columns\TextColumn;
@@ -79,6 +82,13 @@ class MissionSubscriptionsRelationManager extends RelationManager
                                 ->required()
                                 ->options(PRFMissionSubscriptionStatus::getFilterOptions())
                                 ->default(PRFMissionSubscriptionStatus::PENDING->value)
+                                ->rule(
+                                    fn(Get $get, ?MissionSubscription $record): CourseworkDone => new CourseworkDone(
+                                        $get('mission_id'),
+                                        $this->getOwnerRecord()->getKey(),
+                                        $record,
+                                    ),
+                                )
                                 ->native(false)
                                 ->hiddenOn(['create']),
 
@@ -248,7 +258,17 @@ class MissionSubscriptionsRelationManager extends RelationManager
                     ->icon('heroicon-o-check-circle')
                     ->color(Color::Green)
                     ->action(function ($record) {
-                        $record->update(['status' => PRFMissionSubscriptionStatus::APPROVED]);
+                        try {
+                            $record->update(['status' => PRFMissionSubscriptionStatus::APPROVED]);
+                        } catch (CourseworkMissing $exception) {
+                            Notification::make()
+                                ->title('Application held')
+                                ->body($exception->getMessage())
+                                ->danger()
+                                ->send();
+
+                            return;
+                        }
                         Notification::make()
                             ->title('Subscription approved')
                             ->body('Mission subscription has been approved.')
@@ -298,16 +318,25 @@ class MissionSubscriptionsRelationManager extends RelationManager
                         ->icon('heroicon-o-check-circle')
                         ->color(Color::Green)
                         ->action(function ($records) {
-                            $count = $records->where('status', PRFMissionSubscriptionStatus::PENDING)->count();
-                            $records->each(function ($record) {
+                            $count = 0;
+                            $held = 0;
+                            $records->each(function ($record) use (&$count, &$held) {
                                 if ($record->status === PRFMissionSubscriptionStatus::PENDING) {
-                                    $record->update(['status' => PRFMissionSubscriptionStatus::APPROVED]);
+                                    try {
+                                        $record->update(['status' => PRFMissionSubscriptionStatus::APPROVED]);
+                                        $count++;
+                                    } catch (CourseworkMissing) {
+                                        $held++;
+                                    }
                                 }
                             });
 
                             Notification::make()
                                 ->title('Subscriptions approved')
-                                ->body("{$count} mission subscriptions have been approved.")
+                                ->body(
+                                    "{$count} mission subscriptions have been approved."
+                                    . ($held > 0 ? " {$held} held for coursework." : ''),
+                                )
                                 ->success()
                                 ->send();
                         }),

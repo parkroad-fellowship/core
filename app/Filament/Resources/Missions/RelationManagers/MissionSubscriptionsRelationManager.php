@@ -5,9 +5,11 @@ namespace App\Filament\Resources\Missions\RelationManagers;
 use App\Enums\PRFGender;
 use App\Enums\PRFMissionRole;
 use App\Enums\PRFMissionSubscriptionStatus;
+use App\Exceptions\CourseworkMissing;
 use App\Jobs\MissionSubscription\UpdateJob;
 use App\Models\Member;
 use App\Models\MissionSubscription;
+use App\Rules\MissionSubscription\CourseworkDone;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkAction;
@@ -24,6 +26,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -135,6 +138,13 @@ class MissionSubscriptionsRelationManager extends RelationManager
                                 ->required()
                                 ->options(PRFMissionSubscriptionStatus::getOptions())
                                 ->default(PRFMissionSubscriptionStatus::PENDING->value)
+                                ->rule(
+                                    fn(Get $get, ?MissionSubscription $record): CourseworkDone => new CourseworkDone(
+                                        $this->getOwnerRecord()->getKey(),
+                                        $get('member_id'),
+                                        $record,
+                                    ),
+                                )
                                 ->live()
                                 ->helperText('Current status of this subscription'),
                         ])
@@ -243,9 +253,19 @@ class MissionSubscriptionsRelationManager extends RelationManager
                         ->icon('heroicon-o-check-circle')
                         ->color('success')
                         ->action(function (MissionSubscription $record) {
-                            UpdateJob::dispatchSync([
-                                'status' => PRFMissionSubscriptionStatus::APPROVED,
-                            ], $record->ulid);
+                            try {
+                                UpdateJob::dispatchSync([
+                                    'status' => PRFMissionSubscriptionStatus::APPROVED,
+                                ], $record->ulid);
+                            } catch (CourseworkMissing $exception) {
+                                Notification::make()
+                                    ->title('Application held')
+                                    ->body($exception->getMessage())
+                                    ->danger()
+                                    ->send();
+
+                                return;
+                            }
                             Notification::make()->title('Volunteer approved')->success()->send();
                         })
                         ->visible(
@@ -328,17 +348,26 @@ class MissionSubscriptionsRelationManager extends RelationManager
                         ->color('success')
                         ->action(function (Collection $records) {
                             $count = 0;
+                            $held = 0;
                             foreach ($records->whereInstanceOf(MissionSubscription::class) as $record) {
                                 if ($record->status === PRFMissionSubscriptionStatus::PENDING) {
-                                    UpdateJob::dispatchSync([
-                                        'status' => PRFMissionSubscriptionStatus::APPROVED,
-                                    ], $record->ulid);
-                                    $count++;
+                                    try {
+                                        UpdateJob::dispatchSync([
+                                            'status' => PRFMissionSubscriptionStatus::APPROVED,
+                                        ], $record->ulid);
+                                        $count++;
+                                    } catch (CourseworkMissing) {
+                                        $held++;
+                                    }
                                 }
                             }
                             Notification::make()
                                 ->title("{$count} volunteers approved")
-                                ->body($count < count($records) ? 'Only pending volunteers were approved.' : null)
+                                ->body(match (true) {
+                                    $held > 0 => "{$held} held for coursework. Only pending volunteers are approved.",
+                                    $count < count($records) => 'Only pending volunteers were approved.',
+                                    default => null,
+                                })
                                 ->success()
                                 ->send();
                         })

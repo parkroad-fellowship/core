@@ -26,6 +26,10 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
 /**
  * @property PRFMissionSubscriptionStatus $status
  * @property ?PRFMissionRole $mission_role
+ * @property ?int $exempted_by
+ * @property ?\Illuminate\Support\Carbon $exempted_at
+ * @property ?string $exemption_reason
+ * @property-read ?User $exemptedBy
  * @property-read ?Member $member
  * @property-read ?Mission $mission
  */
@@ -113,6 +117,7 @@ class MissionSubscription extends Model implements HasQueryBuilderCapabilities
             'notes' => 'array',
             'status' => PRFMissionSubscriptionStatus::class,
             'mission_role' => PRFMissionRole::class,
+            'exempted_at' => 'datetime',
         ];
     }
 
@@ -130,6 +135,16 @@ class MissionSubscription extends Model implements HasQueryBuilderCapabilities
     public function member(): BelongsTo
     {
         return $this->belongsTo(Member::class);
+    }
+
+    /**
+     * Who exempted the member from the mission's coursework.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function exemptedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'exempted_by');
     }
 
     public function scopeUpcoming($query)

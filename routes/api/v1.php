@@ -222,6 +222,10 @@ Route::middleware([
         Route::get('/', [MissionSubscriptionController::class, 'index'])->name('index');
         Route::post('/', [MissionSubscriptionController::class, 'store'])->name('store');
         Route::match(['put', 'patch'], '/{ulid}', [MissionSubscriptionController::class, 'update'])->name('update');
+        Route::post('/{ulid}/exempt', [MissionSubscriptionController::class, 'exempt'])->name('exempt');
+        Route::delete('/{ulid}/exempt', [MissionSubscriptionController::class, 'removeExemption'])->name(
+            'remove-exemption',
+        );
     });
 
     Route::group([
