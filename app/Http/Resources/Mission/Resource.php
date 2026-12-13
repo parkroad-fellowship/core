@@ -88,6 +88,10 @@ class Resource extends JsonResource
                 'weatherForecasts',
             )),
             'courses' => \App\Http\Resources\Course\Resource::collection($this->whenLoaded('courses')),
+            'unlinked_recordings' => $this->when(
+                $request->user()?->can(\App\Models\Transcript::permission('view')) ?? false,
+                fn() => \App\Http\Resources\Transcript\Resource::collection($this->whenLoaded('unlinkedRecordings')),
+            ),
             'media' => \App\Http\Resources\Media\Resource::collection($this->whenLoaded('media')),
             'accounting_event' => new \App\Http\Resources\AccountingEvent\Resource($this->whenLoaded(
                 'accountingEvent',

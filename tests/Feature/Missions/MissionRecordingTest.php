@@ -1,0 +1,140 @@
+<?php
+
+use App\Contracts\Services\AudioConverterInterface;
+use App\Enums\PRFMorphType;
+use App\Jobs\Transcript\ProcessAudioTranscriptJob;
+use App\Jobs\Transcript\SubmitTranscriptionJob;
+use App\Models\Mission;
+use App\Models\MissionSession;
+use App\Models\Transcript;
+use Database\Seeders\RolesAndPermissionsSeeder;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use Tests\Fakes\FakeAudioConverter;
+
+beforeEach(function () {
+    new RolesAndPermissionsSeeder()->run();
+    config(['media-library.disk_name' => 'public']);
+    Storage::fake('public');
+    Storage::fake('azure_tmp');
+});
+
+function missionRecording(Mission $mission): Transcript
+{
+    return Transcript::factory()->forMission($mission)->create();
+}
+
+it('uploads a recording against a mission and starts transcription', function () {
+    Bus::fake();
+    Http::fake(['*' => Http::response('audio bytes')]);
+    $mission = Mission::factory()->create();
+
+    actingAsTenantUser()->postJson(route('v2.api.missions.attach-media', $mission->ulid), [
+        'media_file_storage_path' => 'uploads/recording.m4a',
+        'collection' => Mission::MISSION_RECORDINGS,
+        'recorded_at' => '2026-12-13T09:00:00+00:00',
+        'duration_seconds' => 1800,
+    ])->assertSuccessful();
+
+    Bus::assertDispatched(
+        ProcessAudioTranscriptJob::class,
+        fn(ProcessAudioTranscriptJob $job) => (
+            $job->transcriptable->is($mission)
+            && $job->recordedAt === '2026-12-13T09:00:00+00:00'
+            && $job->durationSeconds === 1800
+        ),
+    );
+});
+
+it('keeps when the recording started and how long it is', function () {
+    Bus::fake([SubmitTranscriptionJob::class]);
+    $mission = Mission::factory()->create();
+    $media = $mission
+        ->addMediaFromString('audio bytes')
+        ->usingFileName('recording.m4a')
+        ->toMediaCollection(Mission::MISSION_RECORDINGS);
+    $media->update(['mime_type' => 'audio/mp4']);
+
+    new ProcessAudioTranscriptJob($media, $mission, '2026-12-13T09:00:00+00:00', 1800)->handle(
+        new FakeAudioConverter(),
+    );
+
+    $transcript = Transcript::query()->sole();
+
+    expect($transcript->transcriptable_type)
+        ->toBe(PRFMorphType::MISSION)
+        ->and($transcript->mission_session_id)
+        ->toBeNull()
+        ->and($transcript->duration_seconds)
+        ->toBe(1800)
+        ->and($transcript->recorded_at?->getTimestamp())
+        ->toBe(strtotime('2026-12-13T09:00:00+00:00'));
+});
+
+it('links it to a session of the same mission', function () {
+    $mission = Mission::factory()->create();
+    $session = MissionSession::factory()->create(['mission_id' => $mission->id]);
+    $transcript = missionRecording($mission);
+
+    actingAsTenantUser(['missions secretary'])->postJson(route('api.transcripts.link', $transcript->ulid), [
+        'mission_session_ulid' => $session->ulid,
+    ])->assertOk()->assertJsonPath('data.mission_session_ulid', $session->ulid)->assertJsonPath('data.mission_ulid', $mission->ulid);
+
+    expect($transcript->refresh()->transcriptable_type)
+        ->toBe(PRFMorphType::MISSION_SESSION)
+        ->and($transcript->transcriptable_id)
+        ->toBe($session->id)
+        ->and($transcript->linked_by_person_at)
+        ->not->toBeNull();
+});
+
+it('refuses a session of another mission', function () {
+    $mission = Mission::factory()->create();
+    $session = MissionSession::factory()->create(['mission_id' => Mission::factory()->create()->id]);
+    $transcript = missionRecording($mission);
+
+    actingAsTenantUser()->postJson(route('api.transcripts.link', $transcript->ulid), [
+        'mission_session_ulid' => $session->ulid,
+    ])->assertUnprocessable()->assertJsonValidationErrors('mission_session_ulid');
+
+    expect($transcript->refresh()->mission_session_id)->toBeNull();
+});
+
+it('refuses a link with no session', function () {
+    $transcript = missionRecording(Mission::factory()->create());
+
+    actingAsTenantUser()->postJson(route('api.transcripts.link', $transcript->ulid), [])->assertUnprocessable();
+});
+
+it('unlinks it', function () {
+    $mission = Mission::factory()->create();
+    $session = MissionSession::factory()->create(['mission_id' => $mission->id]);
+    $transcript = Transcript::factory()->forMissionSession($session)->create();
+
+    actingAsTenantUser(['missions secretary'])
+        ->deleteJson(route('api.transcripts.unlink', $transcript->ulid))
+        ->assertOk()
+        ->assertJsonPath('data.mission_session_ulid', null)
+        ->assertJsonPath('data.mission_ulid', $mission->ulid);
+
+    expect($transcript->refresh()->transcriptable_type)
+        ->toBe(PRFMorphType::MISSION)
+        ->and($transcript->transcriptable_id)
+        ->toBe($mission->id);
+});
+
+it("lists a mission's unlinked recordings", function () {
+    $mission = Mission::factory()->create();
+    $unlinked = missionRecording($mission);
+    Transcript::factory()
+        ->forMissionSession(MissionSession::factory()->create(['mission_id' => $mission->id]))
+        ->create();
+
+    actingAsTenantUser()
+        ->getJson(route('api.missions.show', ['ulid' => $mission->ulid, 'include' => 'unlinkedRecordings']))
+        ->assertOk()
+        ->assertJsonCount(1, 'data.unlinked_recordings')
+        ->assertJsonPath('data.unlinked_recordings.0.ulid', $unlinked->ulid)
+        ->assertJsonPath('data.unlinked_recordings.0.mission_ulid', $mission->ulid);
+});

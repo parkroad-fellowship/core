@@ -12,6 +12,7 @@ use App\Jobs\MissionSession\CreateJob;
 use App\Jobs\MissionSession\UpdateJob;
 use App\Jobs\Transcript\ProcessAudioTranscriptJob;
 use App\Models\MissionSession;
+use Illuminate\Support\Facades\DB;
 use Spatie\QueryBuilder\QueryBuilder;
 
 class MissionSessionController extends Controller
@@ -52,13 +53,19 @@ class MissionSessionController extends Controller
 
     public function attachMedia(AttachMediaRequest $request, string $ulid): \App\Http\Resources\Media\Resource
     {
-        $missionSession = MissionSession::query()->where('ulid', $ulid)->firstOrFail();
+        // Locked, so the AI session filler cannot remove the session while the audio lands on it.
+        [$missionSession, $media] = DB::transaction(function () use ($request, $ulid): array {
+            $missionSession = MissionSession::query()->where('ulid', $ulid)->lockForUpdate()->firstOrFail();
 
-        $media = $this->attachUploadedMedia(
-            $missionSession,
-            $this->uploadedMediaFile($request),
-            $request->safe()->string('collection')->toString(),
-        );
+            return [
+                $missionSession,
+                $this->attachUploadedMedia(
+                    $missionSession,
+                    $this->uploadedMediaFile($request),
+                    $request->safe()->string('collection')->toString(),
+                ),
+            ];
+        });
 
         ProcessAudioTranscriptJob::dispatch($media, $missionSession);
 

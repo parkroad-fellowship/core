@@ -27,12 +27,13 @@ class CreateRequest extends FormRequest
         return [
             'ulid' => ['sometimes', 'ulid', 'lowercase', Rule::unique('mission_sessions', 'ulid')],
             'mission_ulid' => ['required', 'ulid', 'exists:missions,ulid'],
-            'facilitator_ulid' => ['required', 'ulid', 'exists:members,ulid'],
-            'speaker_ulid' => ['ulid', 'exists:members,ulid'],
-            'class_group_ulid' => ['ulid', 'exists:class_groups,ulid'],
+            'facilitator_ulid' => ['nullable', 'ulid', 'exists:members,ulid'],
+            'speaker_ulid' => ['nullable', 'ulid', 'exists:members,ulid'],
+            'external_speaker_ulid' => ['nullable', 'ulid', 'exists:speakers,ulid', 'prohibits:speaker_ulid'],
+            'class_group_ulid' => ['nullable', 'ulid', 'exists:class_groups,ulid'],
             'starts_at' => ['required', 'date'],
             'ends_at' => ['required', 'date'],
-            'notes' => ['required', 'string'],
+            'notes' => ['nullable', 'string'],
         ];
     }
 }

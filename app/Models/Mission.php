@@ -136,6 +136,7 @@ class Mission extends Model implements HasMedia, HasQueryBuilderCapabilities, Ha
         'offlineMembers',
         'latestReportSummary',
         'courses',
+        'unlinkedRecordings',
     ];
 
     public const SORTS = ['created_at', 'updated_at', 'start_date'];
@@ -188,6 +189,7 @@ class Mission extends Model implements HasMedia, HasQueryBuilderCapabilities, Ha
         self::MISSION_PHOTOS,
         self::MISSION_FIT_CHECKS,
         self::MISSION_VIDEOS,
+        self::MISSION_RECORDINGS,
     ];
 
     public const MISSION_PHOTOS = 'mission-photos';
@@ -195,6 +197,9 @@ class Mission extends Model implements HasMedia, HasQueryBuilderCapabilities, Ha
     public const MISSION_FIT_CHECKS = 'mission-fit-checks';
 
     public const MISSION_VIDEOS = 'mission-videos';
+
+    /** Audio recorded on the mission before anyone has chosen a session for it. */
+    public const MISSION_RECORDINGS = 'mission-recordings';
 
     /**
      * @return BelongsTo<SchoolTerm, $this>
@@ -257,6 +262,19 @@ class Mission extends Model implements HasMedia, HasQueryBuilderCapabilities, Ha
     public function approvedSubscriptions(): HasMany
     {
         return $this->missionSubscriptions()->where('status', PRFMissionSubscriptionStatus::APPROVED);
+    }
+
+    /**
+     * Recordings made on this mission that are not on a session yet.
+     *
+     * @return MorphMany<Transcript, $this>
+     */
+    public function unlinkedRecordings(): MorphMany
+    {
+        return $this
+            ->morphMany(Transcript::class, 'transcriptable')
+            ->chaperone('transcriptable')
+            ->orderBy('recorded_at');
     }
 
     /**

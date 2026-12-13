@@ -65,7 +65,6 @@ class SubmitTranscriptionJob implements ShouldQueue
             'text_media_id' => null,
             'phrases' => null,
             'locale' => null,
-            'duration_seconds' => null,
             'speaker_count' => null,
             'transcription_status_url' => $response['self'],
             'submitted_at' => now(),

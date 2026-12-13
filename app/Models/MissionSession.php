@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Contracts\HasQueryBuilderCapabilities;
+use App\Enums\PRFSessionSource;
 use App\Models\Concerns\HasModelPermissions;
 use App\Models\Concerns\HasULID;
 use Database\Factories\MissionSessionFactory;
@@ -27,6 +28,9 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
     'ends_at',
     'notes',
     'order',
+    'external_speaker_id',
+    'source',
+    'edited_by_person_at',
 ])]
 class MissionSession extends Model implements HasMedia, HasQueryBuilderCapabilities
 {
@@ -43,6 +47,7 @@ class MissionSession extends Model implements HasMedia, HasQueryBuilderCapabilit
         'mission',
         'facilitator',
         'speaker',
+        'externalSpeaker',
         'classGroup',
         'media',
         'transcripts',
@@ -87,6 +92,8 @@ class MissionSession extends Model implements HasMedia, HasQueryBuilderCapabilit
         return [
             'starts_at' => 'datetime',
             'ends_at' => 'datetime',
+            'source' => PRFSessionSource::class,
+            'edited_by_person_at' => 'datetime',
         ];
     }
 
@@ -112,6 +119,16 @@ class MissionSession extends Model implements HasMedia, HasQueryBuilderCapabilit
     public function speaker(): BelongsTo
     {
         return $this->belongsTo(related: Member::class, foreignKey: 'speaker_id');
+    }
+
+    /**
+     * A speaker from outside the fellowship; a session has this or `speaker`, not both.
+     *
+     * @return BelongsTo<Speaker, $this>
+     */
+    public function externalSpeaker(): BelongsTo
+    {
+        return $this->belongsTo(related: Speaker::class, foreignKey: 'external_speaker_id');
     }
 
     /**

@@ -265,9 +265,9 @@
                             <td>{{ $session->starts_at?->format('M d, Y') ?? 'N/A' }}</td>
                             <td>{{ $session->starts_at?->format('H:i') ?? 'N/A' }}</td>
                             <td>{{ $session->facilitator?->full_name ?? 'N/A' }}</td>
-                            <td>{{ $session->speaker?->full_name ?? 'N/A' }}</td>
+                            <td>{{ $session->speaker?->full_name ?? $session->externalSpeaker?->name ?? 'N/A' }}</td>
                             <td>{{ $session->classGroup?->name ?? 'N/A' }}</td>
-                            <td>{{ Str::limit($session->notes, 50) ?? '-' }}</td>
+                            <td>{{ $session->notes === null ? '-' : Str::limit($session->notes, 50) }}</td>
                         </tr>
                     @endforeach
                 </tbody>
