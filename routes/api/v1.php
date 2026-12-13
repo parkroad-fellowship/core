@@ -789,6 +789,13 @@ Route::middleware([
         Route::get('/{ulid}', [SpeakerController::class, 'show'])->name('show');
         Route::match(['put', 'patch'], '/{ulid}', [SpeakerController::class, 'update'])->name('update');
         Route::delete('/{ulid}', [SpeakerController::class, 'destroy'])->name('destroy');
+        Route::post('/{ulid}/photos', [SpeakerController::class, 'attachPhoto'])->name('photos.store');
+        Route::post('/{ulid}/photos/{media}/main', [SpeakerController::class, 'setMainPhoto'])
+            ->whereUuid('media')
+            ->name('photos.main');
+        Route::delete('/{ulid}/photos/{media}', [SpeakerController::class, 'deletePhoto'])
+            ->whereUuid('media')
+            ->name('photos.destroy');
     });
 
     Route::group([
