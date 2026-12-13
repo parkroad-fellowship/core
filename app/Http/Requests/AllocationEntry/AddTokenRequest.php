@@ -30,6 +30,7 @@ class AddTokenRequest extends FormRequest
             'entry_type' => ['required', 'integer', Rule::in([PRFEntryType::CREDIT->value])],
             'unit_cost' => ['required', 'integer'],
             'confirmation_message' => ['required', 'string'],
+            'received_on' => ['sometimes', 'nullable', 'date', 'before_or_equal:today'],
             'narration' => ['required', 'string'],
             'financial_account_ulid' => ['sometimes', 'nullable', 'string', 'exists:financial_accounts,ulid'],
         ];

@@ -70,7 +70,7 @@ class AllocationEntryController extends Controller
     {
         $validated = $request->validated();
 
-        $allocationEntry = AddTokenJob::dispatchSync($validated);
+        $allocationEntry = AddTokenJob::dispatchSync([...$validated, 'recorded_by' => $request->user()?->id]);
 
         $allocationEntry = QueryBuilder::for(AllocationEntry::class)
             ->allowedIncludes(...AllocationEntry::INCLUDES)

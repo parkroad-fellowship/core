@@ -294,6 +294,12 @@ class AccountingEventResource extends Resource
                     ->preload()
                     ->visible(fn(Get $get): bool => (bool) $get('handed_to_treasurer'))
                     ->required(fn(Get $get): bool => (bool) $get('handed_to_treasurer')),
+
+                DatePicker::make('received_on')
+                    ->label('Received on')
+                    ->default(fn(): string => now()->toDateString())
+                    ->maxDate(now())
+                    ->visible(fn(Get $get): bool => (bool) $get('handed_to_treasurer')),
             ])
             ->action(function (array $data, AccountingEvent $record): void {
                 AddTokenJob::dispatchSync([
@@ -306,6 +312,8 @@ class AccountingEventResource extends Resource
                     'financial_account_ulid' => !empty($data['handed_to_treasurer'])
                         ? $data['financial_account_ulid'] ?? null
                         : null,
+                    'received_on' => $data['received_on'] ?? null,
+                    'recorded_by' => auth()->id(),
                 ]);
             })
             ->successNotificationTitle('Money received recorded')

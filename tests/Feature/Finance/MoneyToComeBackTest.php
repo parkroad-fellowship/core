@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\PRFEntryType;
 use App\Enums\PRFFinancialAccountType;
 use App\Enums\PRFLedgerCategoryKind;
 use App\Enums\PRFReconciliationStatus;
@@ -8,9 +9,11 @@ use App\Models\AccountingEvent;
 use App\Models\AllocationEntry;
 use App\Models\FinancialAccount;
 use App\Models\LedgerEntry;
+use App\Models\Member;
 use App\Models\Refund;
 use App\Services\Finance\AccountabilityRow;
 use App\Services\Finance\AccountabilityService;
+use App\Services\Finance\ChartOfAccounts;
 use Illuminate\Support\Carbon;
 
 function refundFor(AccountingEvent $event, int $amount): Refund
@@ -44,6 +47,62 @@ it('a mission refunded as the app instructs reaches zero', function () {
         ->toBe(0)
         ->and($row->status())
         ->toBe(PRFReconciliationStatus::FULLY_ACCOUNTED);
+});
+
+it('settles a refund that carried no charge of its own', function () {
+    $event = AccountingEvent::factory()->create();
+    AllocationEntry::factory()->for($event)->credit(105)->create();
+
+    $refund = refundFor($event, 100);
+    $row = accountabilityOf($event);
+
+    expect($refund->charge)
+        ->toBe(0)
+        ->and($refund->deficit_amount)
+        ->toBe(0)
+        ->and($row->refundCharges)
+        ->toBe(5)
+        ->and($row->balance())
+        ->toBe(0);
+});
+
+it('asks for the extra charges of split refunds, as the deficit does', function () {
+    $event = AccountingEvent::factory()->create();
+    AllocationEntry::factory()->for($event)->credit(800)->create();
+
+    foreach (range(1, 5) as $ignored) {
+        $last = refundFor($event, 150);
+    }
+
+    $row = accountabilityOf($event);
+
+    expect($last->deficit_amount)->toBe(55)->and($row->balance())->toBe(55)->and($row->refundCharges)->toBe(-5);
+});
+
+it('dates cash from a patron on the day it came in and records who entered it', function () {
+    $event = AccountingEvent::factory()->create();
+    $tenant = createOrGetTenant();
+    $user = tenantUser($tenant);
+    $receivedOn = Carbon::today()->subDays(3)->toDateString();
+
+    test()
+        ->actingAs($user)
+        ->withHeaders(tenantHeaders($tenant))
+        ->postJson(route('api.allocation-entries.add-token'), [
+            'accounting_event_ulid' => $event->ulid,
+            'member_ulid' => Member::factory()->create()->ulid,
+            'entry_type' => PRFEntryType::CREDIT->value,
+            'unit_cost' => 2_000,
+            'confirmation_message' => 'Cash',
+            'narration' => 'Appreciation',
+            'financial_account_ulid' => app(ChartOfAccounts::class)->account(PRFFinancialAccountType::CASH)->ulid,
+            'received_on' => $receivedOn,
+        ])
+        ->assertSuccessful();
+
+    $line = LedgerEntry::query()->where('accounting_event_id', $event->id)->sole();
+
+    expect($line->transacted_on->toDateString())->toBe($receivedOn)->and($line->recorded_by)->toBe($user->id);
 });
 
 it('counts cash from patrons towards what must come back', function () {
@@ -137,7 +196,7 @@ it('records who entered it', function () {
 
 it('says so when there is no account to receive the refund', function () {
     $event = AccountingEvent::factory()->create();
-    app(\App\Services\Finance\ChartOfAccounts::class)->account(PRFFinancialAccountType::PAYBILL);
+    app(ChartOfAccounts::class)->account(PRFFinancialAccountType::PAYBILL);
     FinancialAccount::query()
         ->where('type', PRFFinancialAccountType::PAYBILL)
         ->get()

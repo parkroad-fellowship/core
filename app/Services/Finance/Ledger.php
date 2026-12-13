@@ -227,8 +227,12 @@ class Ledger
     /**
      * Money received and handed straight to the treasurer: income, linked to its event.
      */
-    public function postToken(AllocationEntry $token, FinancialAccount $account, ?int $recordedBy = null): LedgerEntry
-    {
+    public function postToken(
+        AllocationEntry $token,
+        FinancialAccount $account,
+        ?int $recordedBy = null,
+        ?Carbon $receivedOn = null,
+    ): LedgerEntry {
         $token->loadMissing('accountingEvent');
 
         return $this->post([
@@ -236,7 +240,7 @@ class Ledger
             'ledger_category_id' => $this->chart->category('income.appreciation_from_schools')->id,
             'flow' => PRFLedgerFlow::RECEIPT,
             'amount' => (int) $token->amount,
-            'transacted_on' => Carbon::parse($token->created_at ?? now()),
+            'transacted_on' => $receivedOn ?? Carbon::parse($token->created_at ?? now()),
             'counterparty' => $token->accountingEvent?->name,
             'description' => $token->narration ?: 'Money received',
             'accounting_event_id' => $token->accounting_event_id,

@@ -99,22 +99,21 @@ class AccountabilityService
 
     /**
      * The M-PESA charge on refunds that the fellowship absorbs, by the same rule as the deficit in
-     * Refund\CreateJob: the charge on the surplus, less whatever was charged beyond it. It only
-     * forgives what is still owed, so someone who sent the whole surplus is not "over-refunded".
+     * Refund\CreateJob: the charge on the surplus, less whatever was charged beyond it (negative
+     * when split refunds cost more than twice that). It never forgives more than is still owed, so
+     * someone who sent the whole surplus is not "over-refunded".
      */
     private function absorbedCharges(AccountingEvent $event, int $surplus): int
     {
-        $charged = (int) $event->refunds->sum('charge');
-
-        if ($charged === 0) {
+        if ($event->refunds->isEmpty()) {
             return 0;
         }
 
         $allowance = Utils::getCharge(PRFTransactionType::MPESA_PAYBILL_BUSINESS_TARRIFF, $surplus);
-        $absorbed = $allowance - max(0, $charged - $allowance);
+        $absorbed = $allowance - max(0, (int) $event->refunds->sum('charge') - $allowance);
         $owed = $surplus - (int) $event->refunds->sum('amount');
 
-        return max(0, min($absorbed, $owed));
+        return min($absorbed, max(0, $owed));
     }
 
     /**
