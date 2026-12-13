@@ -35,7 +35,7 @@ use Throwable;
  * calculated values (the cached value when a formula points at another sheet). Every posted line
  * remembers its sheet, row and content, so re-importing the same workbook only adds new rows and
  * a corrected row replaces the line it was first booked as. Imported income gets receipt numbers
- * but never sends receipts.
+ * but never sends receipts. An account's opening balance is booked once, by its earliest year.
  *
  * @phpstan-type ParsedRow array{sheet: string, row: int, date: Carbon, counterparty: string|null, description: string|null, reference: string|null, amount: int, flow: PRFLedgerFlow, label: string|null, normalised: string, kind: string, category_code: string|null, date_inherited: bool, occurrence: int, slot: string, needs_choice?: bool, index: int}
  */
@@ -71,6 +71,9 @@ class WorkbookImporter
 
         $preview = new WorkbookPreview();
         $accountNames = $this->defaultAccountNames();
+
+        $openings = $this->planOpenings($year, $parsed['rows'], $this->existingAccounts($parsed['sheets']));
+        $preview->openingNotes = $openings['notes'];
 
         foreach ($parsed['sheets'] as $sheetName => $sheet) {
             /** @var PRFFinancialAccountType $type */
@@ -127,6 +130,7 @@ class WorkbookImporter
                         'date' => $row['date']->toDateString(),
                         'amount' => $row['amount'],
                         'flow' => $row['flow']->getLabel(),
+                        'posted' => !isset($openings['held'][$row['index']]),
                     ];
                 }
             }
@@ -179,7 +183,7 @@ class WorkbookImporter
      * Post every mapped row of the import, all or nothing. A row already on the books (even from an
      * earlier import of the same workbook) is skipped; a row corrected since then replaces its line.
      *
-     * @return array{sheets: array<string, array{rows: int, posted: int, skipped: int, receipts: int, payments: int}>, posted: int, skipped: int, replaced: int, unmapped: int, unaccounted: list<array<string, mixed>>, voided: int, unmapped_rows: list<array<string, mixed>>, skipped_rows: list<array{sheet: string, row: int, reason: string}>, transfers_paired: int, transfers_unpaired: int, accounts_created: list<string>, categories_created: list<string>, marked_paid: list<string>}
+     * @return array{opening_notes: list<string>, sheets: array<string, array{rows: int, posted: int, skipped: int, receipts: int, payments: int}>, posted: int, skipped: int, replaced: int, unmapped: int, unaccounted: list<array<string, mixed>>, voided: int, unmapped_rows: list<array<string, mixed>>, skipped_rows: list<array{sheet: string, row: int, reason: string}>, transfers_paired: int, transfers_unpaired: int, accounts_created: list<string>, categories_created: list<string>, marked_paid: list<string>}
      */
     public function import(LedgerImport $import): array
     {
@@ -195,14 +199,7 @@ class WorkbookImporter
      */
     private function previewUnaccountedLines(int $year, array $parsed, array $mapping): array
     {
-        $accounts = [];
-        foreach ($parsed['sheets'] as $sheetName => $sheet) {
-            $account = FinancialAccount::query()->active()->where('type', $sheet['type'])->orderBy('id')->first();
-
-            if ($account !== null) {
-                $accounts[$sheetName] = $account;
-            }
-        }
+        $accounts = $this->existingAccounts($parsed['sheets']);
 
         // Rows the import would leave out for want of a category count as unmapped here too. A new
         // category the treasurer described is only created by the import, so it stands in as 0.
@@ -244,7 +241,7 @@ class WorkbookImporter
     }
 
     /**
-     * @return array{sheets: array<string, array{rows: int, posted: int, skipped: int, receipts: int, payments: int}>, posted: int, skipped: int, replaced: int, unmapped: int, unaccounted: list<array<string, mixed>>, voided: int, unmapped_rows: list<array<string, mixed>>, skipped_rows: list<array{sheet: string, row: int, reason: string}>, transfers_paired: int, transfers_unpaired: int, accounts_created: list<string>, categories_created: list<string>, marked_paid: list<string>}
+     * @return array{opening_notes: list<string>, sheets: array<string, array{rows: int, posted: int, skipped: int, receipts: int, payments: int}>, posted: int, skipped: int, replaced: int, unmapped: int, unaccounted: list<array<string, mixed>>, voided: int, unmapped_rows: list<array<string, mixed>>, skipped_rows: list<array{sheet: string, row: int, reason: string}>, transfers_paired: int, transfers_unpaired: int, accounts_created: list<string>, categories_created: list<string>, marked_paid: list<string>}
      */
     private function post(LedgerImport $import): array
     {
@@ -272,6 +269,14 @@ class WorkbookImporter
         ['posted' => $posted, 'corrected' => $corrected] = $this->matchPostedLines($import->year, $rows);
         $claims = $this->claimExistingTransfers($accounts, $pairs['paired'], $posted + $corrected);
         $unaccounted = $this->unaccountedLines($import->year, $parsed, $accounts, $posted + $corrected, $claims);
+
+        $openings = $this->planOpenings($import->year, $rows, $accounts);
+        // A held opening row posts nothing, so a line already standing for it is left as it is.
+        $corrected = array_diff_key($corrected, $openings['held']);
+
+        foreach ($openings['superseded'] as $line) {
+            $this->retireLine($line);
+        }
 
         $void = [];
         if ($import->void_unaccounted) {
@@ -359,6 +364,7 @@ class WorkbookImporter
         }
 
         $summary = [
+            'opening_notes' => $openings['notes'],
             'sheets' => [],
             'posted' => 0,
             'skipped' => 0,
@@ -405,6 +411,10 @@ class WorkbookImporter
                 $summary['sheets'][$sheet]['skipped']++;
                 $summary['skipped']++;
 
+                continue;
+            }
+
+            if (isset($openings['held'][$index])) {
                 continue;
             }
 
@@ -477,6 +487,115 @@ class WorkbookImporter
         $summary['marked_paid'] = $this->markImportedHistoryAsPaid($import);
 
         return $summary;
+    }
+
+    /**
+     * The accounts already on the books for the loaded sheets.
+     *
+     * @param  array<string, array{type: PRFFinancialAccountType}>  $sheets
+     * @return array<string, FinancialAccount> keyed by sheet name
+     */
+    private function existingAccounts(array $sheets): array
+    {
+        $accounts = [];
+
+        foreach ($sheets as $sheetName => $sheet) {
+            $account = FinancialAccount::query()->active()->where('type', $sheet['type'])->orderBy('id')->first();
+
+            if ($account !== null) {
+                $accounts[$sheetName] = $account;
+            }
+        }
+
+        return $accounts;
+    }
+
+    /**
+     * What to do with the workbook's opening balances, worked out without writing anything.
+     * An account with earlier entries already carries its balance, so nothing is posted and a
+     * different figure is only reported. An older year's opening supersedes the imported ones of
+     * later years. A line set by hand is never removed.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     * @param  array<string, FinancialAccount>  $accounts
+     * @return array{held: array<int, true>, superseded: list<LedgerEntry>, notes: list<string>}
+     */
+    private function planOpenings(int $year, array $rows, array $accounts): array
+    {
+        $plan = ['held' => [], 'superseded' => [], 'notes' => []];
+        $category = LedgerCategory::query()->where('code', 'opening_balance')->first();
+        $openings = [];
+
+        foreach ($rows as $row) {
+            $account = $accounts[$row['sheet']] ?? null;
+
+            if ($row['kind'] !== 'opening' || $account === null) {
+                continue;
+            }
+
+            $openings[$account->id] ??= ['account' => $account, 'amount' => 0, 'indexes' => []];
+            $openings[$account->id]['amount'] += $row['amount'] * $row['flow']->sign();
+            $openings[$account->id]['indexes'][] = $row['index'];
+        }
+
+        $start = Carbon::create($year, 1, 1)->startOfDay();
+
+        foreach ($openings as ['account' => $account, 'amount' => $amount, 'indexes' => $indexes]) {
+            $hold = $account->ledgerEntries()->whereDate('transacted_on', '<', $start->toDateString())->exists();
+
+            if ($hold) {
+                $books = (int) FinancialAccount::query()
+                    ->withBalance($start->copy()->subDay())
+                    ->whereKey($account->id)
+                    ->firstOrFail()
+                    ->balance;
+
+                if ($books !== $amount) {
+                    $plan['notes'][] = sprintf(
+                        '%s: Workbook opens at %s; the books close at %s; %s unexplained.',
+                        $account->name,
+                        number_format($amount),
+                        number_format($books),
+                        number_format(abs($amount - $books)),
+                    );
+                }
+            }
+
+            $lines = $category === null
+                ? []
+                : $account
+                    ->ledgerEntries()
+                    ->where('ledger_category_id', $category->id)
+                    ->whereDate('transacted_on', '>=', $start->toDateString())
+                    ->orderBy('transacted_on')
+                    ->get();
+
+            foreach ($lines as $line) {
+                $date = $line->transacted_on->format('j F Y');
+                $figure = number_format($line->amount * $line->flow->sign());
+
+                if (str_starts_with((string) $line->source_key, 'import:')) {
+                    if ($line->transacted_on->year > $year) {
+                        $plan['superseded'][] = $line;
+                        $plan['notes'][] = "{$account->name}: the imported opening balance of {$figure} on {$date} is removed, as the {$year} workbook is older.";
+                    }
+                } elseif ($line->transacted_on->year === $year) {
+                    $hold = true;
+                    $plan['notes'][] =
+                        "{$account->name}: an opening balance of {$figure} was set by hand on {$date}, so the workbook's "
+                        . number_format($amount)
+                        . ' is not posted.';
+                } else {
+                    $plan['notes'][] = "{$account->name}: an opening balance of {$figure} was set by hand on {$date}. It is kept; check that the account is not counted twice.";
+                }
+            }
+
+            if ($hold) {
+                $plan['held'] += array_fill_keys($indexes, true);
+            }
+        }
+
+        return $plan;
     }
 
     /**

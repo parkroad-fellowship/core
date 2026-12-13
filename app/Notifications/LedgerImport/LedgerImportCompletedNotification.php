@@ -45,6 +45,10 @@ class LedgerImportCompletedNotification extends BaseNotification
                 );
             }
 
+            foreach ($summary['opening_notes'] ?? [] as $note) {
+                $mail->line($note);
+            }
+
             $mail
                 ->line(
                     "Your {$import->year} workbook import finished: {$posted} lines posted, {$skipped} skipped as duplicates, {$unmapped} left unmapped.",
@@ -84,13 +88,15 @@ class LedgerImportCompletedNotification extends BaseNotification
         $summary = $import->summary ?? [];
         $count = fn(string $key): int => is_numeric($summary[$key] ?? null) ? (int) $summary[$key] : 0;
 
-        return sprintf(
+        $text = sprintf(
             '%d lines posted, %d skipped as duplicates, %d left unmapped, %d requisitions marked as paid before the cashbook.',
             $count('posted'),
             $count('skipped'),
             $count('unmapped'),
             count($summary['marked_paid'] ?? []),
         );
+
+        return implode(' ', [$text, ...($summary['opening_notes'] ?? [])]);
     }
 
     /**

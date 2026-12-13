@@ -137,6 +137,18 @@
             </x-filament::section>
         @endif
 
+        @if (($preview['opening_notes'] ?? []) !== [])
+            <x-filament::section icon="heroicon-o-exclamation-triangle" icon-color="warning">
+                <x-slot name="heading">Check the opening balances</x-slot>
+
+                <ul class="divide-y divide-gray-200 text-sm dark:divide-white/10">
+                    @foreach ($preview['opening_notes'] as $note)
+                        <li class="py-1.5">{{ $note }}</li>
+                    @endforeach
+                </ul>
+            </x-filament::section>
+        @endif
+
         @if (($preview['unaccounted_lines'] ?? []) !== [])
             <x-filament::section icon="heroicon-o-exclamation-triangle" icon-color="warning">
                 <x-slot name="heading">Lines no row accounts for ({{ count($preview['unaccounted_lines']) }})</x-slot>
@@ -212,13 +224,13 @@
             @if ($preview['opening_balances'] !== [])
                 <x-filament::section collapsible collapsed>
                     <x-slot name="heading">Opening balances</x-slot>
-                    <x-slot name="description">Booked on 1 January {{ $import->year }}.</x-slot>
+                    <x-slot name="description">Booked on 1 January {{ $import->year }}, unless the books already carry the balance.</x-slot>
 
                     <ul class="divide-y divide-gray-200 text-sm dark:divide-white/10">
                         @foreach ($preview['opening_balances'] as $opening)
                             <li class="flex justify-between gap-4 py-1.5">
                                 <span>{{ $opening['sheet'] }}</span>
-                                <span class="tabular-nums">KES {{ number_format($opening['amount']) }}</span>
+                                <span class="tabular-nums">KES {{ number_format($opening['amount']) }}@unless ($opening['posted'] ?? true) (not posted)@endunless</span>
                             </li>
                         @endforeach
                     </ul>
@@ -320,6 +332,9 @@
                                     <td class="px-3 py-3 text-gray-600 dark:text-gray-300">
                                         @if (is_array($past->summary))
                                             {{ number_format($past->summary['posted'] ?? 0) }} posted · {{ number_format($past->summary['skipped'] ?? 0) }} already on the books · {{ number_format($past->summary['replaced'] ?? 0) }} corrected · {{ number_format($past->summary['unmapped'] ?? 0) }} unmapped
+                                            @foreach ($past->summary['opening_notes'] ?? [] as $note)
+                                                <p class="mt-1 text-xs text-warning-700 dark:text-warning-400">{{ $note }}</p>
+                                            @endforeach
                                             @if (($past->summary['unaccounted'] ?? []) !== [])
                                                 <details class="mt-1 text-xs">
                                                     <summary class="cursor-pointer">Lines no row accounts for ({{ count($past->summary['unaccounted']) }})</summary>

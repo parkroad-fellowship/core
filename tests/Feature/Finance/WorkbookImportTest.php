@@ -3,6 +3,7 @@
 use App\Enums\PRFFinancialAccountType;
 use App\Enums\PRFLedgerFlow;
 use App\Enums\PRFProcessingStatus;
+use App\Jobs\FinancialAccount\SetOpeningBalanceJob;
 use App\Models\AccountTransfer;
 use App\Models\FinancialAccount;
 use App\Models\LedgerEntry;
@@ -69,12 +70,12 @@ function cashbook(array $sheets, array $unloaded = []): string
  * @param  array<string, mixed>  $mapping
  * @return array<string, mixed>
  */
-function importCashbook(string $path, array $mapping = [], bool $void = false): array
+function importCashbook(string $path, array $mapping = [], bool $void = false, int $year = 2026): array
 {
     $import = LedgerImport::create([
         'file_path' => $path,
         'original_name' => 'cashbook.xlsx',
-        'year' => 2026,
+        'year' => $year,
         'status' => PRFProcessingStatus::PROCESSING,
         'mapping' => $mapping,
         'void_unaccounted' => $void,
@@ -465,4 +466,131 @@ it('still voids on a sheet with an undated totals row', function () {
     $summary = importCashbook($totalled, void: true);
 
     expect(array_column($preview->unaccountedLines, 'voidable'))->toBe([true])->and($summary['voided'])->toBe(1);
+});
+
+/**
+ * A year's bank sheet: its opening balance and one gift of 100.
+ */
+function yearBook(int $year, ?int $opening): string
+{
+    $gift = giftRow('Jane Giver', 100, "05/03/{$year}");
+
+    return cashbook([
+        "bank {$year}" => $opening === null
+            ? [$gift]
+            : [["01/01/{$year}", 'Opening Balance', null, $opening, null, null], $gift],
+    ]);
+}
+
+function bankAccount(): FinancialAccount
+{
+    return FinancialAccount::query()->where('type', PRFFinancialAccountType::BANK)->sole();
+}
+
+function openingAmounts(): array
+{
+    return LedgerEntry::query()
+        ->where('ledger_category_id', app(ChartOfAccounts::class)->openingBalance()->id)
+        ->orderBy('transacted_on')
+        ->pluck('amount')
+        ->all();
+}
+
+function setOpeningByHand(int $amount, string $date): void
+{
+    SetOpeningBalanceJob::dispatchSync([
+        'financial_account_ulid' => bankAccount()->ulid,
+        'amount' => $amount,
+        'transacted_on' => $date,
+    ]);
+}
+
+it('books a later year\'s opening balance only once', function () {
+    importCashbook(yearBook(2025, 1_000), year: 2025);
+
+    $summary = importCashbook(yearBook(2026, 1_100));
+
+    expect(openingAmounts())
+        ->toBe([1_000])
+        ->and($summary['opening_notes'])
+        ->toBe([])
+        ->and((int) bankAccount()->balance)
+        ->toBe(1_200);
+});
+
+it('reports a later opening that disagrees with the books, without balancing it', function () {
+    importCashbook(yearBook(2025, 51_700), year: 2025);
+    $path = yearBook(2026, 52_300);
+
+    $preview = app(WorkbookImporter::class)->preview($path, 2026);
+    $before = LedgerEntry::query()->count();
+    $summary = importCashbook($path);
+
+    expect($before)
+        ->toBe(2)
+        ->and($preview->openingNotes[0])
+        ->toContain('Workbook opens at 52,300; the books close at 51,800; 500 unexplained')
+        ->and($preview->openingBalances[0]['posted'])
+        ->toBeFalse()
+        ->and($summary['opening_notes'])
+        ->toBe($preview->openingNotes)
+        ->and($summary['posted'])
+        ->toBe(1)
+        ->and(openingAmounts())
+        ->toBe([51_700]);
+});
+
+it('replaces a newer year\'s imported opening when an older year is imported', function () {
+    importCashbook(yearBook(2026, 1_100));
+    $older = yearBook(2025, 1_000);
+
+    $preview = app(WorkbookImporter::class)->preview($older, 2025);
+    $untouched = openingAmounts();
+    $summary = importCashbook($older, year: 2025);
+    importCashbook(yearBook(2026, 1_100));
+
+    expect($untouched)
+        ->toBe([1_100])
+        ->and($preview->openingNotes[0])
+        ->toContain('is removed')
+        ->and($summary['opening_notes'])
+        ->toBe($preview->openingNotes)
+        ->and(openingAmounts())
+        ->toBe([1_000])
+        ->and((int) bankAccount()->balance)
+        ->toBe(1_200);
+});
+
+it('removes no opening when the older year has none', function () {
+    importCashbook(yearBook(2026, 1_100));
+
+    $summary = importCashbook(yearBook(2025, null), year: 2025);
+
+    expect(openingAmounts())->toBe([1_100])->and($summary['opening_notes'])->toBe([]);
+});
+
+it('warns about a newer opening set by hand instead of removing it', function () {
+    importCashbook(yearBook(2026, null));
+    setOpeningByHand(700, '2026-01-01');
+
+    $summary = importCashbook(yearBook(2025, 1_000), year: 2025);
+
+    expect(openingAmounts())->toBe([1_000, 700])->and($summary['opening_notes'][0])->toContain('set by hand');
+});
+
+it('does not post over an opening set by hand for the same year', function () {
+    importCashbook(yearBook(2026, 1_100));
+    setOpeningByHand(700, '2026-01-01');
+
+    $summary = importCashbook(yearBook(2026, 1_200), void: true);
+
+    expect(openingAmounts())->toBe([700])->and($summary['opening_notes'][0])->toContain('set by hand');
+});
+
+it('amends the first year\'s opening on a re-upload', function () {
+    importCashbook(yearBook(2026, 1_000));
+    importCashbook(yearBook(2026, 1_000));
+    importCashbook(yearBook(2026, 1_500));
+
+    expect(openingAmounts())->toBe([1_500]);
 });

@@ -19,6 +19,7 @@ class WorkbookPreview
      * @param  list<array<string, mixed>>  $unpairedTransfers
      * @param  list<array<string, mixed>>  $skippedSamples
      * @param  list<array<string, mixed>>  $unaccountedLines  imported earlier, in no row now
+     * @param  list<string>  $openingNotes  opening balances that disagree with the books or replace others
      */
     public function __construct(
         public array $sheets = [],
@@ -35,6 +36,7 @@ class WorkbookPreview
         /** Rows with a blank date that took the date of the row above. */
         public int $inheritedDateRows = 0,
         public array $unaccountedLines = [],
+        public array $openingNotes = [],
     ) {}
 
     public function unmappedRows(): int
@@ -62,6 +64,7 @@ class WorkbookPreview
             'skipped_samples' => $this->skippedSamples,
             'inherited_date_rows' => $this->inheritedDateRows,
             'unaccounted_lines' => $this->unaccountedLines,
+            'opening_notes' => $this->openingNotes,
         ];
     }
 }
