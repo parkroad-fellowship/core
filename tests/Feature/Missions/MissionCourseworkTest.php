@@ -18,6 +18,8 @@ use App\Models\MissionSubscription;
 use App\Models\MissionType;
 use App\Models\School;
 use App\Models\SchoolTerm;
+use App\Notifications\MissionSubscription\MissionSubscriptionStatusChangedNotification;
+use App\Notifications\MissionSubscription\SubscriptionExemptedNotification;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
@@ -182,7 +184,7 @@ it('approves as today when the switch is off', function () {
     expect($subscription->fresh()->status)->toBe(PRFMissionSubscriptionStatus::APPROVED);
 });
 
-it('approves an exempted member', function () {
+it('approves a pending application on exempting', function () {
     Notification::fake();
     Event::fake([MissionSubscriptionExempted::class]);
     $request = actingAsTenantUser(['missions secretary']);
@@ -202,15 +204,27 @@ it('approves an exempted member', function () {
 
     Event::assertDispatched(MissionSubscriptionExempted::class);
 
-    approveSubscription($request, $subscription)->assertOk();
-
     expect($subscription->fresh()->status)->toBe(PRFMissionSubscriptionStatus::APPROVED);
 });
 
-it('undoing an exemption holds the application again', function () {
+it('tells the member of the approval once when exempting', function () {
     Notification::fake();
     $request = actingAsTenantUser(['missions secretary']);
     [$subscription] = heldApplication();
+    $route = ['ulid' => $subscription->ulid];
+
+    $request->postJson(route('api.mission-subscriptions.exempt', $route))->assertOk();
+    $request->postJson(route('api.mission-subscriptions.exempt', $route))->assertOk();
+
+    Notification::assertSentToTimes($subscription->member, MissionSubscriptionStatusChangedNotification::class, 1);
+    Notification::assertSentToTimes($subscription->member, SubscriptionExemptedNotification::class, 1);
+});
+
+it('undoing an exemption holds an unapproved application again', function () {
+    Notification::fake();
+    $request = actingAsTenantUser(['missions secretary']);
+    [$subscription] = heldApplication();
+    $subscription->update(['status' => PRFMissionSubscriptionStatus::CONFLICT]);
     $route = ['ulid' => $subscription->ulid];
 
     $request->postJson(route('api.mission-subscriptions.exempt', $route))->assertOk();
@@ -222,6 +236,32 @@ it('undoing an exemption holds the application again', function () {
 
     approveSubscription($request, $subscription)->assertUnprocessable();
 });
+
+it('starts again without the exemption after being withdrawn or removed', function (bool $softDeleted) {
+    Notification::fake();
+    $request = actingAsTenantUser(['missions secretary']);
+    [$subscription] = heldApplication();
+    $subscription->mission->update(['start_date' => now()->addWeek(), 'end_date' => now()->addWeek()]);
+    $route = ['ulid' => $subscription->ulid];
+
+    $request->postJson(route('api.mission-subscriptions.exempt', $route))->assertOk();
+
+    if ($softDeleted) {
+        $subscription->fresh()->delete();
+    } else {
+        $request->patchJson(route('api.mission-subscriptions.update', $route), [
+            'status' => PRFMissionSubscriptionStatus::WITHDRAWN->value,
+        ])->assertOk()->assertJsonPath('data.is_exempt', false);
+    }
+
+    $request->postJson(route('api.mission-subscriptions.store'), [
+        'mission_ulid' => $subscription->mission->ulid,
+        'member_ulid' => $subscription->member->ulid,
+    ])->assertSuccessful()->assertJsonPath('data.is_exempt', false)->assertJsonPath('data.is_held', true);
+
+    expect($subscription->fresh()->status)->toBe(PRFMissionSubscriptionStatus::PENDING);
+    approveSubscription($request, $subscription)->assertUnprocessable();
+})->with(['withdrawn' => false, 'soft deleted' => true]);
 
 it('only the mission desk can exempt', function () {
     Notification::fake();

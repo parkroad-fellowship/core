@@ -2,6 +2,7 @@
 
 namespace App\Jobs\MissionSubscription;
 
+use App\Enums\PRFMissionSubscriptionStatus;
 use App\Events\MissionSubscription\MissionSubscriptionExempted;
 use App\Models\MissionSubscription;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -32,6 +33,11 @@ class ExemptJob
         ])->save();
 
         MissionSubscriptionExempted::dispatch($missionSubscription);
+
+        // Exempting also approves a pending application, the same way any approval is made.
+        if ($missionSubscription->status === PRFMissionSubscriptionStatus::PENDING) {
+            return UpdateJob::dispatchSync(['status' => PRFMissionSubscriptionStatus::APPROVED], $this->ulid);
+        }
 
         return $missionSubscription;
     }

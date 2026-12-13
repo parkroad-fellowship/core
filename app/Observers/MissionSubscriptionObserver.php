@@ -18,12 +18,39 @@ class MissionSubscriptionObserver
      */
     public function saving(MissionSubscription $missionSubscription): void
     {
+        // An exemption ends with the application it was given to: withdrawing clears it, and a
+        // withdrawn application coming back does not bring one with it.
+        if (
+            $missionSubscription->isDirty('status')
+            && in_array(
+                PRFMissionSubscriptionStatus::WITHDRAWN,
+                [$missionSubscription->status, $missionSubscription->getOriginal('status')],
+                true,
+            )
+        ) {
+            $this->clearExemption($missionSubscription);
+        }
+
         if (
             $missionSubscription->status === PRFMissionSubscriptionStatus::APPROVED
             && $missionSubscription->isDirty(['status', 'mission_id', 'member_id'])
         ) {
             app(CourseworkCheck::class)->ensureCanApprove($missionSubscription);
         }
+    }
+
+    /**
+     * A removed application comes back as a new one: pending, with no exemption.
+     */
+    public function restoring(MissionSubscription $missionSubscription): void
+    {
+        // restore() fires this for a row that was never removed, too.
+        if (!$missionSubscription->trashed()) {
+            return;
+        }
+
+        $this->clearExemption($missionSubscription);
+        $missionSubscription->status = PRFMissionSubscriptionStatus::PENDING;
     }
 
     public function created(MissionSubscription $missionSubscription): void
@@ -36,5 +63,14 @@ class MissionSubscriptionObserver
         if ($missionSubscription->wasChanged('status')) {
             MissionSubscriptionStatusChanged::dispatch($missionSubscription);
         }
+    }
+
+    private function clearExemption(MissionSubscription $missionSubscription): void
+    {
+        $missionSubscription->forceFill([
+            'exempted_by' => null,
+            'exempted_at' => null,
+            'exemption_reason' => null,
+        ]);
     }
 }

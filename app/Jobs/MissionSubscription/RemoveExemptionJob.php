@@ -7,7 +7,8 @@ use Illuminate\Foundation\Bus\Dispatchable;
 
 /**
  * Undoes an exemption. An application not yet approved is held again if coursework is missing;
- * an approval already given stands.
+ * an approval already given stands (exempting approves a pending one). To start over, the member
+ * is withdrawn and applies again.
  */
 class RemoveExemptionJob
 {
