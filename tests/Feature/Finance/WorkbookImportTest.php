@@ -667,6 +667,28 @@ it('refuses an older year while a newer opening set by hand stands', function ()
         ->toBe(800);
 });
 
+it('refuses rows dated before an opening set by hand, mid-year or after earlier entries', function (
+    ?int $imported,
+    string $setOn,
+    int $year,
+) {
+    $imported === null
+        ? FinancialAccount::factory()->create()
+        : importCashbook(yearBook($imported, null), year: $imported);
+    setOpeningByHand(700, $setOn);
+    $path = yearBook($year, 1_000);
+    $before = LedgerEntry::query()->count();
+
+    $preview = app(WorkbookImporter::class)->preview($path, $year);
+
+    expect(implode(' ', $preview->openingNotes))->toContain('would count the money twice');
+    expect(fn() => importCashbook($path, year: $year))->toThrow(RuntimeException::class, 'would count the money twice');
+    expect(LedgerEntry::query()->count())->toBe($before)->and(openingAmounts())->toHaveCount(1);
+})->with([
+    'mid-year, no history' => [null, '2025-06-30', 2025],
+    'older year, after earlier entries' => [2026, '2026-04-01', 2025],
+]);
+
 it('re-imports an older year under a later opening set by hand against it', function () {
     importCashbook(yearBook(2025, 1_000), year: 2025);
     setOpeningByHand(1_500, '2026-01-01');

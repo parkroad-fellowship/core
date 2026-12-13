@@ -245,6 +245,16 @@ class WorkbookImporter
         $claims = $this->claimExistingTransfers($accounts, $pairs['paired'], $posted + $corrected);
 
         $openings = $this->planOpenings($year, $rows, $accounts);
+        $openings = $this->blockRowsBeforeHandSetOpenings(
+            $openings,
+            $year,
+            $rows,
+            $accounts,
+            $posted,
+            $corrected,
+            $pairs['paired'],
+            $claims,
+        );
         $unaccounted = $this->unaccountedLines(
             $year,
             $parsed,
@@ -253,11 +263,7 @@ class WorkbookImporter
             $claims,
         );
 
-        // Rows already on the books, or never going onto them, add nothing to a closing balance.
-        $adds = array_diff_key($rows, $openings['held'], $this->withoutSuperseded($posted, $openings['superseded']));
-        foreach (array_keys($claims) as $pair) {
-            unset($adds[$pairs['paired'][$pair]['out']['index']], $adds[$pairs['paired'][$pair]['in']['index']]);
-        }
+        $adds = $this->addedRows($rows, $openings, $posted, $pairs['paired'], $claims);
 
         $replaced = [...array_values(array_diff_key($corrected, $openings['held'])), ...$openings['superseded']];
 
@@ -315,6 +321,16 @@ class WorkbookImporter
         ['posted' => $posted, 'corrected' => $corrected] = $this->matchPostedLines($import->year, $rows);
         $claims = $this->claimExistingTransfers($accounts, $pairs['paired'], $posted + $corrected);
         $openings = $this->planOpenings($import->year, $rows, $accounts);
+        $openings = $this->blockRowsBeforeHandSetOpenings(
+            $openings,
+            $import->year,
+            $rows,
+            $accounts,
+            $posted,
+            $corrected,
+            $pairs['paired'],
+            $claims,
+        );
 
         if ($openings['blocked'] !== []) {
             throw new RuntimeException(implode(' ', $openings['blocked']));
@@ -578,8 +594,7 @@ class WorkbookImporter
      * anything. An account with earlier entries already carries its balance, so nothing is posted, an
      * opening imported for this year goes, and a different figure is reported. An opening set by hand
      * for this year stands over the workbook's. An older year supersedes the imported openings of
-     * later years; one set by hand for a later year as the account's first line blocks the import,
-     * as both would count.
+     * later years.
      *
      * @param  list<array<string, mixed>>  $rows
      * @param  array<string, FinancialAccount>  $accounts
@@ -678,22 +693,14 @@ class WorkbookImporter
                         };
                         $plan['notes'][] = "{$account->name}: the imported opening balance of {$figure} on {$date} is removed, {$reason}";
                     }
-                } elseif (
-                    !$sameYear
-                    && $account->ledgerEntries()->whereDate(
+                } elseif (!$sameYear) {
+                    if ($account->ledgerEntries()->whereDate(
                         'transacted_on',
                         '<',
                         $line->transacted_on->toDateString(),
-                    )->exists()
-                ) {
-                    $plan['notes'][] = "{$account->name}: an opening balance of {$figure} was set by hand on {$date}, against the books as they stood then. Set it again if this import changes the {$year} figures.";
-                } elseif (!$sameYear) {
-                    $blocker =
-                        "{$account->name}: an opening balance of {$figure} was set by hand on {$date}, after the {$year} "
-                        . "workbook, so importing {$year} would count the money twice. Delete that opening balance in the "
-                        . "cashbook, import {$year}, then set it again if it is still needed.";
-                    $plan['blocked'][] = $blocker;
-                    $plan['notes'][] = $blocker;
+                    )->exists()) {
+                        $plan['notes'][] = "{$account->name}: an opening balance of {$figure} was set by hand on {$date}, against the books as they stood then. Set it again if this import changes the {$year} figures.";
+                    }
                 } elseif ($amount !== null) {
                     $hold = true;
                     $plan['notes'][] =
@@ -708,6 +715,124 @@ class WorkbookImporter
                 $held = $indexes[$account->id];
                 $plan['held'] += array_fill_keys($held, true);
             }
+        }
+
+        return $plan;
+    }
+
+    /**
+     * The rows that would go onto the books: not held back, and not already there.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     * @param  array{held: array<int, true>, superseded: list<LedgerEntry>}  $openings
+     * @param  array<int, LedgerEntry>  $posted
+     * @param  list<array<string, mixed>>  $pairs
+     * @param  array<int, int>  $claims
+     * @return array<int, array<string, mixed>> keyed by row index
+     */
+    private function addedRows(array $rows, array $openings, array $posted, array $pairs, array $claims): array
+    {
+        $adds = array_diff_key($rows, $openings['held'], $this->withoutSuperseded($posted, $openings['superseded']));
+
+        foreach (array_keys($claims) as $pair) {
+            unset($adds[$pairs[$pair]['out']['index']], $adds[$pairs[$pair]['in']['index']]);
+        }
+
+        return $adds;
+    }
+
+    /**
+     * An opening set by hand is worked out from the books as they stood (see SetOpeningBalanceJob),
+     * so money added or changed before its date would be counted twice. Such an import is refused.
+     *
+     * @param  array{held: array<int, true>, superseded: list<LedgerEntry>, notes: list<string>, blocked: list<string>}  $plan
+     * @param  list<array<string, mixed>>  $rows
+     * @param  array<string, FinancialAccount>  $accounts
+     * @param  array<int, LedgerEntry>  $posted
+     * @param  array<int, LedgerEntry>  $corrected
+     * @param  list<array<string, mixed>>  $pairs
+     * @param  array<int, int>  $claims
+     * @return array{held: array<int, true>, superseded: list<LedgerEntry>, notes: list<string>, blocked: list<string>}
+     */
+    private function blockRowsBeforeHandSetOpenings(
+        array $plan,
+        int $year,
+        array $rows,
+        array $accounts,
+        array $posted,
+        array $corrected,
+        array $pairs,
+        array $claims,
+    ): array {
+        $category = LedgerCategory::query()->where('code', 'opening_balance')->first();
+        $adds = $this->addedRows($rows, $plan, $posted, $pairs, $claims);
+
+        foreach (collect($accounts)->unique('id') as $account) {
+            $line = $category === null
+                ? null
+                : $account
+                    ->ledgerEntries()
+                    ->where('ledger_category_id', $category->id)
+                    ->where(
+                        fn($lines) => $lines->whereNull('source_key')->orWhere('source_key', 'not like', 'import:%'),
+                    )
+                    ->orderByDesc('transacted_on')
+                    ->first();
+
+            // A figure that needed no line is remembered on the account instead.
+            $setOn = collect([$line?->transacted_on, $account->opening_set_on])->filter()->max();
+
+            if ($setOn === null) {
+                continue;
+            }
+
+            $limit = $setOn->toDateString();
+            $countedTwice = collect($adds)->contains(function (array $row, int $index) use (
+                $account,
+                $accounts,
+                $corrected,
+                $limit,
+            ): bool {
+                if ($row['kind'] === 'unmapped' || ($accounts[$row['sheet']] ?? null)?->id !== $account->id) {
+                    return false;
+                }
+
+                $before = $corrected[$index] ?? null;
+
+                // A correction of the wording alone leaves the money as it was.
+                if (
+                    $before !== null
+                    && (int) $before->financial_account_id === $account->id
+                    && $before->transacted_on->toDateString() === $row['date']->toDateString()
+                    && $before->flow === $row['flow']
+                    && (int) $before->amount === $row['amount']
+                ) {
+                    return false;
+                }
+
+                return (
+                    $row['date']->toDateString() < $limit
+                    || $before !== null
+                    && $before->transacted_on->toDateString() < $limit
+                );
+            });
+
+            if (!$countedTwice) {
+                continue;
+            }
+
+            $remedy =
+                $line !== null && $line->transacted_on->toDateString() === $limit
+                    ? "Delete that opening balance in the cashbook, import {$year}, then set it again if it is still needed."
+                    : "Set it again for that date with a different figure, delete the line this posts, import {$year}, then set it again.";
+
+            $blocker =
+                "{$account->name}: an opening balance was set by hand on {$setOn->format(
+                    'j F Y',
+                )}, and the {$year} workbook "
+                . "has rows dated before it, so importing {$year} would count the money twice. {$remedy}";
+            $plan['blocked'][] = $blocker;
+            $plan['notes'][] = $blocker;
         }
 
         return $plan;
