@@ -479,6 +479,13 @@ class Export extends DefaultValueBinder implements
             return true;
         }
 
+        // Nothing here is a formula, so text a person typed is never read as one.
+        if (is_string($value) && str_starts_with($value, '=')) {
+            $cell->setValueExplicit($value, DataType::TYPE_STRING);
+
+            return true;
+        }
+
         return parent::bindValue($cell, $value);
     }
 
