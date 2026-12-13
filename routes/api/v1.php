@@ -179,6 +179,7 @@ Route::middleware([
         Route::get('/{ulid}', [MissionController::class, 'show'])->name('show');
         Route::match(['put', 'patch'], '/{ulid}', [MissionController::class, 'update'])->name('update');
         Route::delete('/{ulid}', [MissionController::class, 'destroy'])->name('destroy');
+        Route::put('/{ulid}/courses', [MissionController::class, 'updateCourses'])->name('update-courses');
         Route::post('/{ulid}/media', [MissionController::class, 'attachMedia'])->name('attach-media');
         Route::get('/{ulid}/media', [MissionController::class, 'getMedia'])->name('get-media');
 

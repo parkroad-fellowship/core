@@ -48,6 +48,10 @@ class CreateJob
             $data['capacity'] = $defaults['default_capacity'];
         }
 
-        return Mission::create($data);
+        $mission = Mission::create($data);
+
+        AttachDefaultCoursesJob::dispatchSync($mission);
+
+        return $mission;
     }
 }

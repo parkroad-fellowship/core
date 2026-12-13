@@ -57,6 +57,7 @@ class Resource extends JsonResource
             'weather_forecasts' => \App\Http\Resources\WeatherForecast\Resource::collection($this->whenLoaded(
                 'weatherForecasts',
             )),
+            'courses' => \App\Http\Resources\Course\Resource::collection($this->whenLoaded('courses')),
             'media' => \App\Http\Resources\Media\Resource::collection($this->whenLoaded('media')),
             'accounting_event' => new \App\Http\Resources\AccountingEvent\Resource($this->whenLoaded(
                 'accountingEvent',
