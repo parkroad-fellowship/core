@@ -85,6 +85,7 @@ class IncomeStatementSheet implements Export, WithEvents, WithTitle
                 null,
                 "A{$row}",
             );
+            $this->text($sheet, "A{$row}", (string) $line);
         }
 
         $total = $row + 1;

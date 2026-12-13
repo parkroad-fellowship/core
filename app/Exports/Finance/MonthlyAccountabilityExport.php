@@ -7,11 +7,12 @@ use App\Services\Finance\AccountabilityService;
 use Illuminate\Support\Carbon;
 use Maatwebsite\Excel\Concerns\Export;
 use Maatwebsite\Excel\Concerns\WithMultipleSheets;
+use Maatwebsite\Excel\Concerns\WithPreCalculateFormulas;
 
 /**
  * "Monthly Missions Financials" for every desk: one sheet per month of the period.
  */
-class MonthlyAccountabilityExport implements Export, WithMultipleSheets
+class MonthlyAccountabilityExport implements Export, WithMultipleSheets, WithPreCalculateFormulas
 {
     public function __construct(
         private readonly Carbon $from,

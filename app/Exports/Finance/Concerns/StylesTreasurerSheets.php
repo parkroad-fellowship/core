@@ -23,7 +23,7 @@ trait StylesTreasurerSheets
     protected function heading(Worksheet $sheet, string $range, string $text, int $size = 13): void
     {
         [$first] = explode(':', $range);
-        $sheet->setCellValue($first, $text);
+        $this->text($sheet, $first, $text);
         $sheet->mergeCells($range);
         $sheet->getStyle($range)->getFont()->setBold(true)->setSize($size);
         $sheet->getStyle($range)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
@@ -59,7 +59,8 @@ trait StylesTreasurerSheets
     }
 
     /**
-     * Typed by a person, so never read as a formula: a malformed one would fail the whole export.
+     * For names and anything else typed by a person: never read as a formula, as a malformed one
+     * would fail the whole export.
      */
     protected function text(Worksheet $sheet, string $cell, ?string $value): void
     {

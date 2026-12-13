@@ -60,6 +60,7 @@ class TreasurerReportSheet implements Export, WithEvents, WithTitle
                 null,
                 "A{$row}",
             );
+            $this->text($sheet, "A{$row}", strtoupper($balance['account']->name));
         }
         $balancesTotal = $row + 1;
         $sheet->fromArray(
@@ -76,6 +77,7 @@ class TreasurerReportSheet implements Export, WithEvents, WithTitle
         foreach ($this->statement['receipts'] as $line => $amount) {
             $row++;
             $sheet->fromArray([[$line, $amount]], null, "E{$row}");
+            $this->text($sheet, "E{$row}", (string) $line);
         }
         $receiptsTotal = $row + 1;
         $sheet->fromArray([['TOTAL RECEIPTS', $this->sum('F', 5, $row)]], null, "E{$receiptsTotal}", true);
@@ -88,6 +90,7 @@ class TreasurerReportSheet implements Export, WithEvents, WithTitle
         foreach ($this->statement['expenditure'] as $line => $amount) {
             $row++;
             $sheet->fromArray([[$line, $amount]], null, "E{$row}");
+            $this->text($sheet, "E{$row}", (string) $line);
         }
         $expenditureTotal = $row + 1;
         $sheet->fromArray(

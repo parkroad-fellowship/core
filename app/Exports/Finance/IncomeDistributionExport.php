@@ -7,8 +7,9 @@ use App\Services\Finance\FinancialStatements;
 use Illuminate\Support\Carbon;
 use Maatwebsite\Excel\Concerns\Export;
 use Maatwebsite\Excel\Concerns\WithMultipleSheets;
+use Maatwebsite\Excel\Concerns\WithPreCalculateFormulas;
 
-class IncomeDistributionExport implements Export, WithMultipleSheets
+class IncomeDistributionExport implements Export, WithMultipleSheets, WithPreCalculateFormulas
 {
     public function __construct(
         private readonly Carbon $from,

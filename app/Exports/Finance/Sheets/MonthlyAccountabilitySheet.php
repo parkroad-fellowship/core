@@ -83,7 +83,7 @@ class MonthlyAccountabilitySheet implements Export, WithEvents, WithTitle
         $sheet->setCellValue($col($firstExpense) . '1', 'Expenses');
         $sheet->mergeCells($col($firstExpense) . '1:' . $col($lastExpense) . '1');
         foreach ($this->categories->values() as $offset => $category) {
-            $sheet->setCellValue($col($firstExpense + $offset) . '2', $category->name);
+            $this->text($sheet, $col($firstExpense + $offset) . '2', $category->name);
         }
         $sheet->setCellValue($col($lastExpense) . '2', 'Transaction costs');
 

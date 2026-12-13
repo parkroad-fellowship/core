@@ -63,6 +63,7 @@ class CashBalancesSheet implements Export, WithEvents, WithTitle
                 null,
                 "A{$row}",
             );
+            $this->text($sheet, "A{$row}", strtoupper($balance['account']->name));
         }
 
         $total = $row + 1;

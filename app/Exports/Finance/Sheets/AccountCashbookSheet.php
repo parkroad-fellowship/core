@@ -119,6 +119,7 @@ class AccountCashbookSheet implements Export, WithEvents, WithTitle
                 $this->text($sheet, "B{$row}", $entry->counterparty);
                 $this->text($sheet, "C{$row}", $entry->description);
                 $this->text($sheet, "D{$row}", $entry->receipt_number ?? $entry->reference);
+                $this->text($sheet, "H{$row}", $entry->ledgerCategory?->name);
             });
 
         $total = $row + 1;

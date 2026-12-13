@@ -72,6 +72,7 @@ class IncomeDistributionSheet implements Export, WithEvents, WithTitle
         foreach ($rows as $label => $amounts) {
             $row++;
             $sheet->fromArray([[$label, ...array_values($amounts)]], null, "A{$row}");
+            $this->text($sheet, "A{$row}", (string) $label);
             $sheet->setCellValue("{$totalColumn}{$row}", "=SUM(B{$row}:{$lastMonthColumn}{$row})");
         }
 

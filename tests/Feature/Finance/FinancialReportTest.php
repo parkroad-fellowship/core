@@ -349,3 +349,15 @@ it('a failed report tells the requester', function () {
     expect($report->fresh()->status)->toBe(PRFProcessingStatus::FAILED);
     Notification::assertSentTo($user, FinancialReportFailedNotification::class);
 });
+
+it('writes a name that looks like a formula as text', function () {
+    $account = app(ChartOfAccounts::class)->account(PRFFinancialAccountType::CASH);
+    $account->update(['name' => '=2 tins']);
+
+    $sheet = workbook(
+        new CashbookExport(Carbon::parse('2026-01-01'), Carbon::parse('2026-12-31'), 'Parkroad Fellowship'),
+    )
+        ->getSheetByName('Cash Balances');
+
+    expect(collect($sheet->toArray(null, false, false))->pluck(0))->toContain('=2 TINS');
+});
