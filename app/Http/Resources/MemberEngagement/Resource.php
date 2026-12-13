@@ -18,7 +18,7 @@ class Resource extends JsonResource
             'entity' => 'member-engagement',
 
             // Member Info
-            'member_ulid' => $this['member_ulid'],
+            'member' => new \App\Http\Resources\Member\Resource($this['member']),
             'member_name' => $this['member_name'],
 
             // Mission Participation Stats

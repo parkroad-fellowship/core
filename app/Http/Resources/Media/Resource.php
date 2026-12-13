@@ -31,7 +31,12 @@ class Resource extends JsonResource
             'name' => $this->name,
             'file_name' => $this->file_name,
             'collection_name' => $this->collection_name,
-            'uploaded_by_user_ulid' => $this->getCustomProperty(\App\Models\Media::UPLOADED_BY_PROPERTY),
+            // Not the whole user resource: anyone who can see the file would get their email.
+            'uploaded_by_user' => $this->whenLoaded('uploadedByUser', fn(): array => [
+                'entity' => 'user',
+                'ulid' => $this->uploadedByUser->ulid,
+                'name' => $this->uploadedByUser->name,
+            ]),
 
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,

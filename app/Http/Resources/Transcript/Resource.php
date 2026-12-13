@@ -5,6 +5,7 @@ namespace App\Http\Resources\Transcript;
 use App\Enums\PRFMorphType;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Http\Resources\MissingValue;
 use Spatie\QueryBuilder\QueryBuilderRequest;
 
 /**
@@ -25,15 +26,19 @@ class Resource extends JsonResource
             'ulid' => $this->ulid,
 
             'transcriptable_type' => $this->transcriptable_type,
-            // The transcript endpoints always load the owner for `mission_ulid`, so there it is only emitted on request.
+            // The transcript endpoints always load the owner for `mission`, so there it is only emitted on request.
             'transcriptable' => $this->when(
                 !$request->routeIs('api.transcripts.*')
                 || QueryBuilderRequest::fromRequest($request)->includes()->contains('transcriptable'),
                 fn() => $this->whenLoaded('transcriptable', fn(): ?array => $this->transcriptableSummary()),
             ),
 
-            'mission_ulid' => $this->missionULID(),
-            'mission_session_ulid' => $this->mission_session_id === null ? null : $this->missionSession?->ulid,
+            // Both are left out where the recording is nested under its mission or session.
+            'mission' => $this->mission(),
+            'mission_session' => $this->whenLoaded(
+                'missionSession',
+                fn() => new \App\Http\Resources\MissionSession\Resource($this->missionSession->withoutRelations()),
+            ),
             'recorded_at' => $this->recorded_at,
             'linked_by_ai' =>
                 $this->linked_by_ai_at !== null
@@ -77,12 +82,24 @@ class Resource extends JsonResource
         ];
     }
 
-    private function missionULID(): ?string
+    /**
+     * A recording still on the mission owns it; one on a session reaches it through the session.
+     */
+    private function mission(): mixed
     {
         if ($this->transcriptable_type === PRFMorphType::MISSION) {
-            return $this->transcriptable?->getAttribute('ulid');
+            return $this->whenLoaded(
+                'transcriptable',
+                fn() => new \App\Http\Resources\Mission\Resource($this->transcriptable->withoutRelations()),
+            );
         }
 
-        return $this->mission_session_id === null ? null : $this->missionSession?->mission?->ulid;
+        return $this->whenLoaded('missionSession', function () {
+            $mission = $this->missionSession->relationLoaded('mission') ? $this->missionSession->mission : null;
+
+            return $mission === null
+                ? new MissingValue()
+                : new \App\Http\Resources\Mission\Resource($mission->withoutRelations());
+        });
     }
 }

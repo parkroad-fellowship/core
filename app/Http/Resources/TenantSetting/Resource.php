@@ -5,15 +5,16 @@ namespace App\Http\Resources\TenantSetting;
 use App\Settings\TenantSettings;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Collection;
 
 class Resource extends JsonResource
 {
     /**
-     * @param  list<string>  $defaultMissionCourseULIDs
+     * @param  Collection<int, \App\Models\Course>  $defaultMissionCourses
      */
     public function __construct(
         private readonly TenantSettings $settings,
-        private readonly array $defaultMissionCourseULIDs,
+        private readonly Collection $defaultMissionCourses,
     ) {
         parent::__construct($settings);
     }
@@ -32,7 +33,7 @@ class Resource extends JsonResource
             'features' => $this->settings->features,
             'paybill_number' => $this->settings->paybillNumber,
             'mpesa_line_number' => $this->settings->mpesaLineNumber,
-            'default_mission_course_ulids' => $this->defaultMissionCourseULIDs,
+            'default_mission_courses' => \App\Http\Resources\Course\Resource::collection($this->defaultMissionCourses),
         ];
     }
 }

@@ -95,7 +95,8 @@ trait HandlesMedia
         return $owner
             ->addMedia($file)
             ->withCustomProperties($this->withUploader($customProperties))
-            ->toMediaCollection($collection);
+            ->toMediaCollection($collection)
+            ->load('uploadedByUser');
     }
 
     /**
@@ -194,7 +195,7 @@ trait HandlesMedia
 
             DeleteTemporaryFileJob::dispatch(['azure_tmp', 'azure'], $storagePath);
 
-            return $media;
+            return $media->load('uploadedByUser');
         } finally {
             if ($localCopy !== false && is_file($localCopy)) {
                 unlink($localCopy);

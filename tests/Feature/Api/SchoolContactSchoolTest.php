@@ -13,8 +13,8 @@ it('says which school each listed contact belongs to', function () {
     $this
         ->getJson(route('api.school-contacts.index'))
         ->assertOk()
-        ->assertJsonPath('data.0.school_ulid', $contacts->first()->school->ulid)
-        ->assertJsonPath('data.1.school_ulid', $contacts->first()->school->ulid);
+        ->assertJsonPath('data.0.school.ulid', $contacts->first()->school->ulid)
+        ->assertJsonPath('data.1.school.ulid', $contacts->first()->school->ulid);
 });
 
 it('says which school a contact belongs to inside the school', function () {
@@ -25,5 +25,5 @@ it('says which school a contact belongs to inside the school', function () {
     $this
         ->getJson(route('api.schools.show', ['ulid' => $school->ulid, 'include' => 'schoolContacts']))
         ->assertOk()
-        ->assertJsonPath('data.school_contacts.0.school_ulid', $school->ulid);
+        ->assertJsonPath('data.school_contacts.0.school.ulid', $school->ulid);
 });

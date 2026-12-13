@@ -5,6 +5,7 @@ namespace App\Settings;
 use App\Enums\PRFFeature;
 use App\Models\AppSetting;
 use App\Models\Course;
+use Illuminate\Support\Collection;
 
 readonly class TenantSettings
 {
@@ -72,6 +73,25 @@ readonly class TenantSettings
             $this->defaultMissionCourseULIDs,
             static fn(string $ulid): bool => $existing->contains($ulid),
         ));
+    }
+
+    /**
+     * The same courses, in the configured order.
+     *
+     * @return Collection<int, Course>
+     */
+    public function existingDefaultMissionCourses(): Collection
+    {
+        if ($this->defaultMissionCourseULIDs === []) {
+            return collect();
+        }
+
+        $courses = Course::query()->whereIn('ulid', $this->defaultMissionCourseULIDs)->get()->keyBy('ulid');
+
+        return collect($this->defaultMissionCourseULIDs)
+            ->map(static fn(string $ulid): ?Course => $courses->get($ulid))
+            ->filter()
+            ->values();
     }
 
     /**

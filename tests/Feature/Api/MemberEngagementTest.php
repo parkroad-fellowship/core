@@ -77,7 +77,7 @@ it('returns member engagement statistics', function () {
         ]);
 
     expect($response->json('data.entity'))->toBe('member-engagement');
-    expect($response->json('data.member_ulid'))->toBe($member->ulid);
+    expect($response->json('data.member.ulid'))->toBe($member->ulid);
 });
 
 it('includes badges when requested', function () {

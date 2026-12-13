@@ -135,7 +135,7 @@ it('names the owner of a recording only when asked to', function () {
     actingAsTenantUser()
         ->getJson(route('api.transcripts.show', $transcript->ulid))
         ->assertOk()
-        ->assertJsonPath('data.mission_ulid', $mission->ulid)
+        ->assertJsonPath('data.mission.ulid', $mission->ulid)
         ->assertJsonMissingPath('data.transcriptable');
 
     $this

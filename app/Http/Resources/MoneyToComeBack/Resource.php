@@ -4,6 +4,7 @@ namespace App\Http\Resources\MoneyToComeBack;
 
 use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFEntryType;
+use App\Models\AccountingEvent;
 use App\Models\AllocationEntry;
 use App\Models\Member;
 use App\Models\Requisition;
@@ -30,7 +31,7 @@ class Resource extends JsonResource
         return [
             'entity' => 'money-to-come-back',
 
-            'accounting_event_ulid' => $row->event->ulid,
+            'accounting_event' => new \App\Http\Resources\AccountingEvent\Resource($this->accountingEvent()),
             'name' => $row->event->name,
             'date' => $row->event->due_date?->toDateString(),
             'members' => $this
@@ -44,6 +45,17 @@ class Resource extends JsonResource
             'refund_charges' => $row->refundCharges,
             'still_to_come' => $row->balance(),
         ];
+    }
+
+    /**
+     * The event without the loaded entries and refunds, which would add its own accountability and
+     * refund blocks. The money entries stay, so its totals need no query per row.
+     */
+    private function accountingEvent(): AccountingEvent
+    {
+        $event = $this->resource->event;
+
+        return $event->withoutRelations()->setRelation('moneyEntries', $event->moneyEntries);
     }
 
     /**

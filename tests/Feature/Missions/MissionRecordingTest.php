@@ -144,7 +144,7 @@ it('links it to a session of the same mission', function () {
 
     actingAsTenantUser(['missions secretary'])->postJson(route('api.transcripts.link', $transcript->ulid), [
         'mission_session_ulid' => $session->ulid,
-    ])->assertOk()->assertJsonPath('data.mission_session_ulid', $session->ulid)->assertJsonPath('data.mission_ulid', $mission->ulid);
+    ])->assertOk()->assertJsonPath('data.mission_session.ulid', $session->ulid)->assertJsonPath('data.mission.ulid', $mission->ulid);
 
     expect($transcript->refresh()->transcriptable_type)
         ->toBe(PRFMorphType::MISSION_SESSION)
@@ -197,8 +197,8 @@ it('unlinks it', function () {
     actingAsTenantUser(['missions secretary'])
         ->deleteJson(route('api.transcripts.unlink', $transcript->ulid))
         ->assertOk()
-        ->assertJsonPath('data.mission_session_ulid', null)
-        ->assertJsonPath('data.mission_ulid', $mission->ulid);
+        ->assertJsonPath('data.mission_session', null)
+        ->assertJsonPath('data.mission.ulid', $mission->ulid);
 
     expect($transcript->refresh()->transcriptable_type)
         ->toBe(PRFMorphType::MISSION)
@@ -218,7 +218,7 @@ it("lists a mission's unlinked recordings", function () {
         ->assertOk()
         ->assertJsonCount(1, 'data.unlinked_recordings')
         ->assertJsonPath('data.unlinked_recordings.0.ulid', $unlinked->ulid)
-        ->assertJsonPath('data.unlinked_recordings.0.mission_ulid', $mission->ulid);
+        ->assertJsonMissingPath('data.unlinked_recordings.0.mission');
 });
 
 it('leaves a recording moved elsewhere alone when its old session is removed', function () {

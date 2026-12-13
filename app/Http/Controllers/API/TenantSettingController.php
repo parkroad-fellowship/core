@@ -17,7 +17,7 @@ class TenantSettingController extends Controller
     {
         $settings = TenantSettings::fromCurrentTenant();
 
-        return new Resource($settings, $settings->existingDefaultMissionCourseULIDs());
+        return new Resource($settings, $settings->existingDefaultMissionCourses());
     }
 
     public function updateCoursework(UpdateCourseworkRequest $request): Resource

@@ -114,7 +114,7 @@ it('counts cash from patrons towards what must come back', function () {
     actingAsTenantUser()
         ->getJson(route('api.finance.to-come-back'))
         ->assertOk()
-        ->assertJsonPath('data.0.accounting_event_ulid', $event->ulid)
+        ->assertJsonPath('data.0.accounting_event.ulid', $event->ulid)
         ->assertJsonPath('data.0.name', 'Ruthimitu Girls')
         ->assertJsonPath('data.0.date', '2026-03-08')
         ->assertJsonPath('data.0.paid_out', 20_000)

@@ -20,7 +20,7 @@ describe('show', function () {
             ->assertOk()
             ->assertJsonPath('data.paybill_number', '400200')
             ->assertJsonPath('data.mpesa_line_number', '0700000000')
-            ->assertJsonStructure(['data' => ['organization_name', 'features', 'default_mission_course_ulids']]);
+            ->assertJsonStructure(['data' => ['organization_name', 'features', 'default_mission_courses']]);
     });
 
     it('returns null when not set', function () {
@@ -32,7 +32,7 @@ describe('show', function () {
             ->assertOk()
             ->assertJsonPath('data.paybill_number', null)
             ->assertJsonPath('data.mpesa_line_number', null)
-            ->assertJsonPath('data.default_mission_course_ulids', []);
+            ->assertJsonPath('data.default_mission_courses', []);
     });
 
     it('lists every feature switch with its state', function () {
@@ -75,7 +75,7 @@ describe('coursework', function () {
             )
             ->assertOk()
             ->assertJsonPath('data.features.hold_applications_for_coursework', true)
-            ->assertJsonPath('data.default_mission_course_ulids', [$course->ulid]);
+            ->assertJsonPath('data.default_mission_courses.0.ulid', $course->ulid);
 
         expect(AppSetting::isFeatureEnabled(PRFFeature::HOLD_APPLICATIONS_FOR_COURSEWORK))->toBeTrue();
     })->with(['PUT', 'PATCH']);

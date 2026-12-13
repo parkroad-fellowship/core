@@ -24,12 +24,12 @@ it('says who uploaded a mission photo', function () {
             ['Accept' => 'application/json'],
         )
         ->assertSuccessful()
-        ->assertJsonPath('data.uploaded_by_user_ulid', $user->ulid);
+        ->assertJsonPath('data.uploaded_by_user.ulid', $user->ulid);
 
     $request
         ->getJson(route('api.missions.get-media', [$mission->ulid, 'collections' => Mission::MISSION_PHOTOS]))
         ->assertOk()
-        ->assertJsonPath('data.0.uploaded_by_user_ulid', $user->ulid);
+        ->assertJsonPath('data.0.uploaded_by_user.ulid', $user->ulid);
 });
 
 it('gives null for media without an uploader', function () {
@@ -40,5 +40,5 @@ it('gives null for media without an uploader', function () {
         ->getJson(route('api.missions.get-media', [$mission->ulid, 'collections' => Mission::MISSION_PHOTOS]))
         ->assertOk()
         ->assertJsonCount(1, 'data')
-        ->assertJsonPath('data.0.uploaded_by_user_ulid', null);
+        ->assertJsonPath('data.0.uploaded_by_user', null);
 });
