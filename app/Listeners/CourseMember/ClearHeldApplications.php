@@ -2,7 +2,6 @@
 
 namespace App\Listeners\CourseMember;
 
-use App\Enums\PRFMissionSubscriptionStatus;
 use App\Events\CourseMember\CourseCompleted;
 use App\Events\MissionSubscription\HeldApplicationCleared;
 use App\Models\CourseMission;
@@ -27,7 +26,7 @@ class ClearHeldApplications
         MissionSubscription::query()
             ->upcoming()
             ->where('member_id', $event->courseMember->member_id)
-            ->where('status', '!=', PRFMissionSubscriptionStatus::APPROVED)
+            ->whereNotIn('status', CourseworkCheck::NOT_HELD)
             ->whereNull('exempted_at')
             ->whereIn(
                 'mission_id',

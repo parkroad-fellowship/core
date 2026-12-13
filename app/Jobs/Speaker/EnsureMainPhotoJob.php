@@ -4,6 +4,7 @@ namespace App\Jobs\Speaker;
 
 use App\Models\Speaker;
 use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Marks the first photo as main when the speaker has photos and none is marked.
@@ -18,12 +19,17 @@ class EnsureMainPhotoJob
 
     public function handle(): void
     {
-        $photos = $this->speaker->photos()->get();
+        // Locked like SetMainPhotoJob, so the photos read here are not stale when one is marked.
+        DB::transaction(function (): void {
+            Speaker::query()->whereKey($this->speaker->id)->lockForUpdate()->firstOrFail();
 
-        if ($photos->contains(fn($photo) => $photo->getCustomProperty(Speaker::MAIN_PHOTO_PROPERTY) === true)) {
-            return;
-        }
+            $photos = $this->speaker->photos()->get();
 
-        $photos->first()?->setCustomProperty(Speaker::MAIN_PHOTO_PROPERTY, true)->save();
+            if ($photos->contains(fn($photo) => $photo->getCustomProperty(Speaker::MAIN_PHOTO_PROPERTY) === true)) {
+                return;
+            }
+
+            $photos->first()?->setCustomProperty(Speaker::MAIN_PHOTO_PROPERTY, true)->save();
+        });
     }
 }

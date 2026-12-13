@@ -1,13 +1,16 @@
 <?php
 
+use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFFinancialAccountType;
 use App\Enums\PRFLedgerFlow;
 use App\Enums\PRFProcessingStatus;
+use App\Jobs\AccountTransfer\CreateJob as CreateTransferJob;
 use App\Jobs\FinancialAccount\SetOpeningBalanceJob;
 use App\Models\AccountTransfer;
 use App\Models\FinancialAccount;
 use App\Models\LedgerEntry;
 use App\Models\LedgerImport;
+use App\Models\Requisition;
 use App\Services\Finance\ChartOfAccounts;
 use App\Services\Finance\Ledger;
 use App\Services\Finance\WorkbookImporter;
@@ -226,6 +229,20 @@ it('keeps lines as they are when a row is inserted above them', function () {
         ->toBe(2);
 });
 
+it('recognises a moved line posted before wording was escaped', function () {
+    $row = ['05/03/2026', 'Jane Giver', 'Gift | March', 100, null, 'Member Contribution'];
+    importCashbook(cashbook(['bank 2026' => [$row]]));
+    $jane = LedgerEntry::query()->sole();
+    [$date, $flow, $amount] = explode('|', (string) $jane->import_fingerprint);
+    $jane->updateQuietly([
+        'import_fingerprint' => implode('|', [$date, $flow, $amount, sha1('jane giver|gift | march|')]),
+    ]);
+
+    $summary = importCashbook(cashbook(['bank 2026' => [giftRow('John Giver', 200), $row]]));
+
+    expect([$summary['posted'], $summary['replaced']])->toBe([1, 0])->and(LedgerEntry::query()->count())->toBe(2);
+});
+
 it('reposts both sides of a transfer when its rows are corrected', function () {
     $book = fn(int $amount): string => cashbook([
         'Paybill 2026' => [transferRow(payments: $amount)],
@@ -239,6 +256,34 @@ it('reposts both sides of a transfer when its rows are corrected', function () {
         ->toBe(1_200)
         ->and(LedgerEntry::query()->pluck('amount')->all())
         ->toBe([1_200, 1_200]);
+});
+
+it('takes over a transfer an earlier import posted before rows were remembered', function () {
+    $chart = app(ChartOfAccounts::class);
+    $earlier = LedgerImport::create([
+        'file_path' => 'old.xlsx',
+        'original_name' => 'old.xlsx',
+        'year' => 2026,
+        'status' => PRFProcessingStatus::COMPLETED,
+    ]);
+    CreateTransferJob::dispatchSync([
+        'from_financial_account_ulid' => $chart->account(PRFFinancialAccountType::PAYBILL)->ulid,
+        'to_financial_account_ulid' => $chart->account(PRFFinancialAccountType::BANK)->ulid,
+        'amount' => 1_000,
+        'transferred_on' => '2026-03-05',
+    ])
+        ->ledgerEntries()
+        ->get()
+        ->each(fn(LedgerEntry $line) => $line->updateQuietly(['ledger_import_id' => $earlier->id]));
+    $book = fn(int $amount): string => cashbook([
+        'Paybill 2026' => [transferRow(payments: $amount)],
+        'bank 2026' => [transferRow(receipts: $amount)],
+    ]);
+
+    importCashbook($book(1_000));
+    importCashbook($book(1_200));
+
+    expect(AccountTransfer::query()->sole()->amount)->toBe(1_200);
 });
 
 it('stores which rows were left unmapped', function () {
@@ -606,13 +651,52 @@ it('removes a later imported opening when one is set by hand before it', functio
     expect(openingAmounts())->toBe([700]);
 });
 
-it('warns about a newer opening set by hand instead of removing it', function () {
+it('refuses an older year while a newer opening set by hand stands', function () {
     importCashbook(yearBook(2026, null));
     setOpeningByHand(700, '2026-01-01');
+    $older = yearBook(2025, 1_000);
+
+    $preview = app(WorkbookImporter::class)->preview($older, 2025);
+
+    expect(fn() => importCashbook($older, year: 2025))->toThrow(RuntimeException::class, 'would count the money twice');
+    expect($preview->openingNotes[0])
+        ->toContain('would count the money twice')
+        ->and(openingAmounts())
+        ->toBe([700])
+        ->and((int) bankAccount()->balance)
+        ->toBe(800);
+});
+
+it('re-imports an older year under a later opening set by hand against it', function () {
+    importCashbook(yearBook(2025, 1_000), year: 2025);
+    setOpeningByHand(1_500, '2026-01-01');
 
     $summary = importCashbook(yearBook(2025, 1_000), year: 2025);
 
-    expect(openingAmounts())->toBe([1_000, 700])->and($summary['opening_notes'][0])->toContain('set by hand');
+    expect(openingAmounts())
+        ->toBe([1_000, 400])
+        ->and((int) bankAccount()->balance)
+        ->toBe(1_500)
+        ->and($summary['opening_notes'][0])
+        ->toContain('Set it again');
+});
+
+it('removes this year\'s imported opening when one is keyed in by hand for the year', function () {
+    importCashbook(yearBook(2026, 1_100));
+    app(Ledger::class)->post([
+        'financial_account_id' => bankAccount()->id,
+        'ledger_category_id' => app(ChartOfAccounts::class)->openingBalance()->id,
+        'flow' => PRFLedgerFlow::RECEIPT,
+        'amount' => 700,
+        'transacted_on' => '2026-01-01',
+    ]);
+
+    importCashbook(yearBook(2026, 1_100));
+
+    expect(openingAmounts())
+        ->toBe([700])
+        ->and((int) bankAccount()->balance)
+        ->toBe(800);
 });
 
 it('does not post over an opening set by hand for the same year', function () {
@@ -620,8 +704,88 @@ it('does not post over an opening set by hand for the same year', function () {
     setOpeningByHand(700, '2026-01-01');
 
     $summary = importCashbook(yearBook(2026, 1_200), void: true);
+    importCashbook(yearBook(2026, 1_100));
 
-    expect(openingAmounts())->toBe([700])->and($summary['opening_notes'][0])->toContain('set by hand');
+    expect(openingAmounts())
+        ->toBe([700])
+        ->and($summary['opening_notes'][0])
+        ->toContain('set by hand')
+        ->and((int) bankAccount()->balance)
+        ->toBe(800);
+});
+
+it('sets a later opening by hand as only what the books do not already carry', function () {
+    importCashbook(yearBook(2025, 1_000), year: 2025);
+
+    setOpeningByHand(1_500, '2026-01-01');
+
+    expect(openingAmounts())
+        ->toBe([1_000, 400])
+        ->and((int) bankAccount()->balance)
+        ->toBe(1_500);
+});
+
+it('keeps an unbookable leg of a transfer whose other leg is corrected', function () {
+    importCashbook(cashbook([
+        'Paybill 2026' => [transferRow(payments: 1_000)],
+        'bank 2026' => [transferRow(receipts: 1_000)],
+    ]));
+
+    $summary = importCashbook(cashbook([
+        'Paybill 2026' => [['05/03/2026', null, 'Move', null, 1_000, 'Mystery']],
+        'bank 2026' => [transferRow(receipts: 1_200)],
+    ]));
+    $paybill = FinancialAccount::query()->where('type', PRFFinancialAccountType::PAYBILL)->sole();
+
+    expect($summary['unmapped'])
+        ->toBe(1)
+        ->and(LedgerEntry::query()->where('financial_account_id', $paybill->id)->sole()->amount)
+        ->toBe(1_000)
+        ->and((int) bankAccount()->balance)
+        ->toBe(1_200);
+});
+
+it('previews a row whose category is gone as unmapped, as the import books it', function () {
+    $preview = app(WorkbookImporter::class)->preview(
+        cashbook(['bank 2026' => [['05/03/2026', 'Vendor', 'Chairs', null, 900, 'Furniture']]]),
+        2026,
+        ['furniture' => 'expense.gone'],
+    );
+
+    expect($preview->mappedRows)->toBe(0)->and($preview->sheets[0]['unmapped'])->toBe(1);
+});
+
+it('does not mark as paid a requisition approved after the workbook\'s last row', function () {
+    importCashbook(cashbook(['bank 2026' => [giftRow('Jane Giver', 100, '05/09/2026')]]));
+    $requisition = Requisition::factory()->create([
+        'approval_status' => PRFApprovalStatus::APPROVED,
+        'approved_at' => '2026-04-01',
+        'total_amount' => 6_000,
+    ]);
+
+    $summary = importCashbook(cashbook(['bank 2026' => [giftRow('John Giver', 100)]]));
+
+    expect($summary['marked_paid'])->toBe([])->and($requisition->fresh()->paid_outside_ledger_at)->toBeNull();
+});
+
+it('lists a date that does not exist instead of rolling it over', function () {
+    $preview = app(WorkbookImporter::class)->preview(cashbook([
+        'bank 2026' => [['2026/04/31', 'Jane Giver', 'Gift', 100, null, 'Member Contribution']],
+    ]), 2026);
+
+    expect($preview->skippedSamples)->toBe([
+        ['sheet' => 'bank 2026', 'row' => 4, 'reason' => 'Could not read the date'],
+    ]);
+});
+
+it('tells apart wording that differs only in where a bar falls', function () {
+    importCashbook(cashbook(['bank 2026' => [['05/03/2026', 'Jane|Giver', 'Gift', 100, null, 'Member Contribution']]]));
+
+    $summary = importCashbook(cashbook([
+        'bank 2026' => [['05/03/2026', 'Jane', 'Giver|Gift', 100, null, 'Member Contribution']],
+    ]));
+
+    expect($summary['skipped'])->toBe(0)->and(LedgerEntry::query()->sole()->counterparty)->toBe('Jane');
 });
 
 it('amends the first year\'s opening on a re-upload', function () {

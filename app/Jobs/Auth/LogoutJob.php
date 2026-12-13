@@ -35,25 +35,33 @@ class LogoutJob
             return;
         }
 
-        $owners = [
-            $this->user,
-            Member::query()->where('user_id', $this->user->id)->first(),
-            Student::query()->where('user_id', $this->user->id)->first(),
-        ];
+        // Registration merges tokens under the same lock, so neither can write back a stale list.
+        $this->user
+            ->getConnection()
+            ->transaction(function (): void {
+                $user = User::query()->lockForUpdate()->findOrFail($this->user->id);
 
-        foreach (array_filter($owners) as $owner) {
-            $current = (array) $owner->fcm_tokens;
-            $remaining = $this->without($current);
+                $owners = [
+                    $user,
+                    Member::query()->where('user_id', $user->id)->first(),
+                    Student::query()->where('user_id', $user->id)->first(),
+                ];
 
-            if (count($remaining) !== count($current)) {
-                $owner->update(['fcm_tokens' => $remaining]);
-            }
-        }
+                foreach (array_filter($owners) as $owner) {
+                    $current = (array) $owner->fcm_tokens;
+                    $remaining = $this->without($current);
+
+                    if (count($remaining) !== count($current)) {
+                        $owner->update(['fcm_tokens' => $remaining]);
+                    }
+                }
+            });
     }
 
     /**
      * The same push token may be registered for another app on this phone, so an entry
-     * that names a different app is kept.
+     * that names a different app is kept. Without a known app, only entries saved without
+     * one are removed.
      *
      * @param  array<int, mixed>  $tokens
      * @return list<mixed>
@@ -62,8 +70,8 @@ class LogoutJob
     {
         return collect($tokens)
             ->reject(fn($entry) => is_array($entry)
-                ? $entry['token'] === $this->fcmToken
-                    && (!$this->app || !$entry['app'] || $entry['app'] === $this->app->value)
+                ? ($entry['token'] ?? null) === $this->fcmToken
+                    && (($entry['app'] ?? null) === null || $entry['app'] === $this->app?->value)
                 : $entry === $this->fcmToken)
             ->values()
             ->all();

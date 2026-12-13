@@ -9,6 +9,7 @@ use App\Models\Requisition;
 use App\Notifications\Requisition\RequisitionApprovedNotification;
 use App\Notifications\Requisition\RequisitionPaidOutNotification;
 use Closure;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -21,12 +22,13 @@ class PayoutNotices
 {
     /**
      * Sent once per approval, so a retried job does not repeat a message about money. It can run
-     * late, so the payee is only promised a payout that is still to come.
+     * late, so the payee is only promised a payout that is still to come. `$approvedAt` ties it to
+     * the approval that queued it: a recalled or later approval is not announced by this one.
      */
-    public function approved(Requisition $requisition, string $fileName): void
+    public function approved(Requisition $requisition, string $fileName, ?string $approvedAt = null): void
     {
-        DB::transaction(function () use ($requisition, $fileName): void {
-            if (!$this->claim($requisition, 'approval_notified_at')) {
+        DB::transaction(function () use ($requisition, $fileName, $approvedAt): void {
+            if (!$this->claim($requisition, 'approval_notified_at', $approvedAt)) {
                 return;
             }
 
@@ -35,12 +37,8 @@ class PayoutNotices
 
             Notification::send($recipients, new RequisitionApprovedNotification($requisition, $fileName));
 
-            // Recalled, or paid out already (in the cashbook or before it): "you will be told when it is paid" would be wrong.
-            if (
-                $requisition->approval_status !== PRFApprovalStatus::APPROVED
-                || $requisition->paid_out_notified_at !== null
-                || $requisition->isPaidOut()
-            ) {
+            // Paid out already (in the cashbook or before it): "you will be told when it is paid" would be wrong.
+            if ($requisition->paid_out_notified_at !== null || $requisition->isPaidOut()) {
                 return;
             }
 
@@ -54,24 +52,40 @@ class PayoutNotices
     }
 
     /**
-     * Sent once per approval, however often the payout is recorded. `$atApproval` words it as
-     * approved and paid in one message.
+     * Sent once per approval, however often the payout is recorded, with the details of the
+     * payout that is live when it is claimed. `$atApproval` words it as approved and paid in one
+     * message, which claims the approval notice too. False when nothing was claimed: there is no
+     * live payout, its notice has gone out already, or the requisition is not approved as given.
      */
-    public function paidOut(Requisition $requisition, bool $atApproval = false, ?string $fileName = null): void
-    {
-        $line = $requisition
-            ->ledgerEntries()
-            ->where('source_key', "requisition:{$requisition->id}:disbursement")
-            ->first();
+    public function paidOut(
+        Requisition $requisition,
+        bool $atApproval = false,
+        ?string $fileName = null,
+        ?string $approvedAt = null,
+    ): bool {
+        return DB::transaction(function () use ($requisition, $atApproval, $fileName, $approvedAt): bool {
+            // Locked in the order the payout jobs use: the requisition, then its lines.
+            Requisition::query()->whereKey($requisition->id)->lockForUpdate()->first();
 
-        // Recalled or removed from the cashbook before this ran.
-        if ($line === null) {
-            return;
-        }
+            $line = $requisition
+                ->ledgerEntries()
+                ->where('source_key', "requisition:{$requisition->id}:disbursement")
+                ->lockForUpdate()
+                ->first();
 
-        DB::transaction(function () use ($requisition, $line, $atApproval, $fileName): void {
-            if (!$this->claim($requisition, 'paid_out_notified_at')) {
-                return;
+            // Removed from the cashbook before this ran: left unclaimed for the next payout.
+            if ($line === null) {
+                return false;
+            }
+
+            if (!$this->claim($requisition, 'paid_out_notified_at', $approvedAt)) {
+                // Gone out already: the caller may still have the approval to announce, under its own claim.
+                return false;
+            }
+
+            // The combined notice stands for the approval's too, so a retry cannot announce it again.
+            if ($atApproval) {
+                $this->claim($requisition, 'approval_notified_at', $approvedAt);
             }
 
             $notification = new RequisitionPaidOutNotification(
@@ -80,12 +94,15 @@ class PayoutNotices
                 reference: $line->reference,
                 atApproval: $atApproval,
                 fileName: $fileName,
+                amount: $line->amount,
             );
             $recipients = $this->recipients($requisition);
 
             Notification::send($recipients, $notification);
 
             $this->tellPayee($requisition, $recipients, fn() => $notification->forPayee(), $notification->sentence());
+
+            return true;
         });
     }
 
@@ -99,31 +116,41 @@ class PayoutNotices
         return self::subject($requisition) . ' has been approved. You will get another message when it is paid out.';
     }
 
+    /**
+     * `$amount` is the payout's, read with its date and reference; null falls back to the total.
+     */
     public static function paidSentence(
         Requisition $requisition,
         string $paidOn,
         ?string $reference,
         bool $atApproval,
+        ?int $amount = null,
     ): string {
         $verb = $atApproval ? 'has been approved and paid out' : 'was paid out';
         $code = filled($reference) ? " Code: {$reference}." : '';
 
-        return self::subject($requisition) . " {$verb} on {$paidOn}.{$code}";
+        return self::subject($requisition, $amount) . " {$verb} on {$paidOn}.{$code}";
     }
 
-    private static function subject(Requisition $requisition): string
+    private static function subject(Requisition $requisition, ?int $amount = null): string
     {
-        $amount = number_format($requisition->total_amount);
+        $amount = number_format($amount ?? $requisition->total_amount);
 
         return "KES {$amount} for \"" . self::title($requisition) . '"';
     }
 
     /**
-     * True for the one caller that gets to send; a rolled back transaction gives the claim back.
+     * True for the one caller that gets to send, and only while the requisition is still approved
+     * (by the approval given, when there is one). A rolled back transaction gives the claim back.
      */
-    private function claim(Requisition $requisition, string $column): bool
+    private function claim(Requisition $requisition, string $column, ?string $approvedAt = null): bool
     {
-        return Requisition::query()->whereKey($requisition->id)->whereNull($column)->update([$column => now()]) === 1;
+        return Requisition::query()
+            ->whereKey($requisition->id)
+            ->whereNull($column)
+            ->where('approval_status', PRFApprovalStatus::APPROVED)
+            ->when($approvedAt !== null, fn(Builder $query) => $query->where('approved_at', $approvedAt))
+            ->update([$column => now()]) === 1;
     }
 
     /**

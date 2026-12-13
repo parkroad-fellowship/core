@@ -43,6 +43,11 @@ class CourseworkDone implements ValidationRule
             return;
         }
 
+        // An exemption stays with the member and mission it was given for, as the observer has it.
+        if ($this->record !== null && $subscription->isDirty(['mission_id', 'member_id'])) {
+            $subscription->forceFill(['exempted_by' => null, 'exempted_at' => null, 'exemption_reason' => null]);
+        }
+
         try {
             app(CourseworkCheck::class)->ensureCanApprove($subscription);
         } catch (CourseworkMissing $exception) {

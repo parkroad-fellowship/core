@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 use Spatie\Activitylog\Models\Concerns\LogsActivity;
 use Spatie\Activitylog\Support\LogOptions;
 use Spatie\QueryBuilder\AllowedFilter;
@@ -90,6 +91,14 @@ class PledgeInstallment extends Model implements HasQueryBuilderCapabilities
     public function recordedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'recorded_by');
+    }
+
+    /**
+     * In one transaction with the cashbook line the observer removes with it.
+     */
+    public function delete(): ?bool
+    {
+        return DB::transaction(fn(): ?bool => parent::delete());
     }
 
     public function getActivitylogOptions(): LogOptions

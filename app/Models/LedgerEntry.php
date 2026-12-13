@@ -9,6 +9,7 @@ use App\Enums\PRFLedgerCategoryKind;
 use App\Enums\PRFLedgerChannel;
 use App\Enums\PRFLedgerFlow;
 use App\Exceptions\LedgerLineOwnerDeleted;
+use App\Exceptions\OpeningBalanceReplaced;
 use App\Exceptions\RequisitionPayoutNotRestorable;
 use App\Models\Concerns\HasModelPermissions;
 use App\Models\Concerns\HasULID;
@@ -223,11 +224,26 @@ class LedgerEntry extends Model implements HasQueryBuilderCapabilities
      */
     public function restoreRefusal(): ?RuntimeException
     {
+        if ($this->isReplacedOpening()) {
+            return new OpeningBalanceReplaced();
+        }
+
         if ($this->hasDeletedOwner()) {
             return new LedgerLineOwnerDeleted();
         }
 
         return $this->isAwaitedByRequisition() ? null : new RequisitionPayoutNotRestorable();
+    }
+
+    /**
+     * An opening line set again by hand, or superseded by an import, has a replacement on the books.
+     */
+    private function isReplacedOpening(): bool
+    {
+        return (
+            str_starts_with((string) $this->source_key, 'replaced:')
+            && $this->ledgerCategory()->value('kind') === PRFLedgerCategoryKind::OPENING_BALANCE
+        );
     }
 
     /**

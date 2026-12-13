@@ -377,7 +377,6 @@ class FinancialAccountResource extends Resource
                     ->label('Balance on that date')
                     ->integer()
                     ->required()
-                    ->notIn(['0'])
                     ->prefix('KES')
                     ->helperText('What the account held on that date. Use a minus sign only if it was overdrawn.'),
 
@@ -392,7 +391,7 @@ class FinancialAccountResource extends Resource
                         'description' => $data['description'] ?? null,
                         'recorded_by' => Auth::id(),
                     ]);
-                    dispatch_sync($job);
+                    $line = dispatch_sync($job);
                 } catch (Throwable $exception) {
                     Notification::make()
                         ->danger()
@@ -408,6 +407,14 @@ class FinancialAccountResource extends Resource
                     ->title('Opening balance recorded')
                     ->body(
                         'The account balance has been updated.'
+                        . (
+                            $job->carried !== 0
+                                ? ' The books already carried '
+                                . number_format($job->carried)
+                                . ' before that date, so '
+                                . ($line === null ? 'nothing more was posted.' : 'only the difference was posted.')
+                                : ''
+                        )
                         . (
                             $job->importedRemoved > 0
                                 ? " Imported opening balances removed: {$job->importedRemoved}."

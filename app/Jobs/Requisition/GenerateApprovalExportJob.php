@@ -23,13 +23,18 @@ class GenerateApprovalExportJob implements ShouldQueue
 
     public bool $paidAtApproval = false;
 
+    /** The approval this job announces; null on jobs queued before it was recorded. */
+    public ?string $approvedAt = null;
+
     public function __construct(
         public int $requisitionId,
         bool $notify = true,
         bool $paidAtApproval = false,
+        ?string $approvedAt = null,
     ) {
         $this->notify = $notify;
         $this->paidAtApproval = $paidAtApproval;
+        $this->approvedAt = $approvedAt;
     }
 
     public function handle(PayoutNotices $notices): void
@@ -44,12 +49,14 @@ class GenerateApprovalExportJob implements ShouldQueue
             return;
         }
 
-        if ($this->paidAtApproval) {
-            $notices->paidOut($requisition, atApproval: true, fileName: $fileName);
-
+        // The payout may have been removed since: then the approval is announced on its own.
+        if (
+            $this->paidAtApproval
+            && $notices->paidOut($requisition, atApproval: true, fileName: $fileName, approvedAt: $this->approvedAt)
+        ) {
             return;
         }
 
-        $notices->approved($requisition, $fileName);
+        $notices->approved($requisition, $fileName, $this->approvedAt);
     }
 }

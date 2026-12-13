@@ -2,6 +2,7 @@
 
 namespace App\Observers;
 
+use App\Enums\PRFRequisitionItemKind;
 use App\Models\Requisition;
 use App\Models\RequisitionItem;
 
@@ -39,6 +40,14 @@ class RequisitionItemObserver
     public function deleted(RequisitionItem $requisitionItem): void
     {
         $this->recalculateTotalAmount($requisitionItem->requisition_id);
+
+        // Removing the suggested charge, from any screen, says no to it, so it is not offered again.
+        if ($requisitionItem->kind === PRFRequisitionItemKind::TRANSACTION_CHARGE) {
+            Requisition::query()
+                ->withTrashed()
+                ->find($requisitionItem->requisition_id)
+                ?->update(['charge_suggestion_discarded_at' => now()]);
+        }
     }
 
     /**

@@ -22,15 +22,6 @@ use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Spatie\Activitylog\Models\Activity;
 
-function approvedRequisition(int $total = 6_000): Requisition
-{
-    return Requisition::factory()->create([
-        'approval_status' => PRFApprovalStatus::APPROVED,
-        'approved_at' => now(),
-        'total_amount' => $total,
-    ]);
-}
-
 /**
  * Imports a one-line cashbook dated today.
  */
@@ -103,7 +94,111 @@ it('uses the account entered when an old deleted line was on another account', f
     expect(LedgerEntry::withTrashed()->where('requisition_id', $this->requisition->id)->sole())
         ->financial_account_id->toBe($this->bank->id)
         ->deleted_at->toBeNull();
-    Event::assertDispatchedTimes(RequisitionPaidOut::class, 1);
+    // No notice was claimed (events are faked), so the new payout may still announce itself.
+    Event::assertDispatchedTimes(RequisitionPaidOut::class, 2);
+});
+
+/**
+ * Paid yesterday with a charge of 78 and reference QX1, then removed from the cashbook.
+ */
+function removedPayout(): void
+{
+    actingAsTenantUser()->postJson(test()->url, [
+        'financial_account_ulid' => test()->bank->ulid,
+        'charge' => 78,
+        'reference' => 'QX1',
+        'paid_on' => today()->subDay()->toDateString(),
+    ])->assertOk();
+    LedgerEntry::query()
+        ->where('source_key', 'requisition:' . test()->requisition->id . ':disbursement')
+        ->sole()
+        ->delete();
+}
+
+it('restores a payout removed during this approval with its date and charge', function () {
+    removedPayout();
+
+    actingAsTenantUser()->postJson($this->url, ['financial_account_ulid' => $this->bank->ulid])->assertOk();
+
+    $payout = LedgerEntry::query()->where('source_key', "requisition:{$this->requisition->id}:disbursement")->sole();
+
+    expect($payout->transacted_on->toDateString())
+        ->toBe(today()->subDay()->toDateString())
+        ->and($payout->reference)
+        ->toBe('QX1')
+        ->and($this->bank->fresh()->balance)
+        ->toBe(-6_078);
+});
+
+it('prefills the panel form from the removed payout', function () {
+    removedPayout();
+    Filament::setCurrentPanel('admin');
+
+    Livewire::test(RequisitionsAwaitingDisbursementWidget::class)->callAction(TestAction::make(
+        'record_disbursement',
+    )->table($this->requisition));
+
+    $payout = LedgerEntry::query()->where('source_key', "requisition:{$this->requisition->id}:disbursement")->sole();
+
+    expect($payout->transacted_on->toDateString())
+        ->toBe(today()->subDay()->toDateString())
+        ->and($payout->reference)
+        ->toBe('QX1')
+        ->and($this->bank->fresh()->balance)
+        ->toBe(-6_078);
+});
+
+it('replaces a removed payout with the corrected values given', function () {
+    removedPayout();
+
+    actingAsTenantUser()->postJson($this->url, [
+        'financial_account_ulid' => $this->bank->ulid,
+        'charge' => 50,
+        'reference' => 'QX2',
+        'paid_on' => today()->toDateString(),
+    ])->assertOk();
+
+    $payout = LedgerEntry::withTrashed()
+        ->where('source_key', "requisition:{$this->requisition->id}:disbursement")
+        ->sole();
+
+    expect($payout->transacted_on->toDateString())
+        ->toBe(today()->toDateString())
+        ->and($payout->reference)
+        ->toBe('QX2')
+        ->and($this->bank->fresh()->balance)
+        ->toBe(-6_050);
+});
+
+it('keeps the date and charge of a removed payout when only the reference is corrected', function () {
+    removedPayout();
+
+    actingAsTenantUser()->postJson($this->url, [
+        'financial_account_ulid' => $this->bank->ulid,
+        'reference' => 'QX2',
+    ])->assertOk();
+
+    $payout = LedgerEntry::query()->where('source_key', "requisition:{$this->requisition->id}:disbursement")->sole();
+
+    expect($payout->transacted_on->toDateString())
+        ->toBe(today()->subDay()->toDateString())
+        ->and($payout->reference)
+        ->toBe('QX2')
+        ->and($this->bank->fresh()->balance)
+        ->toBe(-6_078);
+});
+
+it('announces a payout recorded again while its notice is unclaimed', function () {
+    $client = actingAsTenantUser();
+    $client->postJson($this->url, ['financial_account_ulid' => $this->bank->ulid])->assertOk();
+    LedgerEntry::query()->where('requisition_id', $this->requisition->id)->sole()->delete();
+    $client->postJson($this->url, ['financial_account_ulid' => $this->bank->ulid])->assertOk();
+
+    $this->requisition->update(['paid_out_notified_at' => now()]);
+    LedgerEntry::query()->where('requisition_id', $this->requisition->id)->sole()->delete();
+    $client->postJson($this->url, ['financial_account_ulid' => $this->bank->ulid])->assertOk();
+
+    Event::assertDispatchedTimes(RequisitionPaidOut::class, 2);
 });
 
 it('refuses to recall once paid, even with cashbook rights, and leaves the lines', function () {

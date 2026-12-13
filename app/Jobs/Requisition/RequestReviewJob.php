@@ -53,6 +53,21 @@ class RequestReviewJob
                 ]);
             }
 
+            // Rechecked on the locked row: a reminder sent to a stale approver must not undo the
+            // requester's newer choice. The admin panel only ever sends reminders.
+            $changesApprover =
+                $requisition->appointed_approver_id !== null
+                && $requisition->appointed_approver_id !== $appointedApprover->id;
+
+            if (
+                $changesApprover
+                && ($this->requestedByUserId === null || $requisition->member?->user_id !== $this->requestedByUserId)
+            ) {
+                throw ValidationException::withMessages([
+                    'appointed_approver_ulid' => 'Only the requester can change the appointed approver.',
+                ]);
+            }
+
             $requisition->update([
                 'approval_status' => PRFApprovalStatus::UNDER_REVIEW,
                 'review_requested_at' => now(),

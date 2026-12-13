@@ -61,12 +61,13 @@ describe('show', function () {
 });
 
 describe('coursework', function () {
-    it('lets the mission desk set the hold switch and default coursework', function () {
+    it('lets the mission desk set the hold switch and default coursework', function (string $method) {
         $request = actingAsTenantUser(['missions secretary']);
         $course = Course::factory()->create();
 
         $request
-            ->putJson(
+            ->json(
+                $method,
                 route('api.tenant-settings.update-coursework'),
                 courseworkPayload([
                     'default_mission_course_ulids' => [$course->ulid],
@@ -77,7 +78,7 @@ describe('coursework', function () {
             ->assertJsonPath('data.default_mission_course_ulids', [$course->ulid]);
 
         expect(AppSetting::isFeatureEnabled(PRFFeature::HOLD_APPLICATIONS_FOR_COURSEWORK))->toBeTrue();
-    });
+    })->with(['PUT', 'PATCH']);
 
     it('does not let a member change them', function () {
         actingAsTenantUser(['member'])->putJson(

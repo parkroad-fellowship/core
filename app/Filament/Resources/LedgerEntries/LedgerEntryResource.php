@@ -8,6 +8,9 @@ use App\Enums\PRFLedgerFlow;
 use App\Enums\PRFReceiptChannel;
 use App\Enums\PRFResponsibleDesk;
 use App\Exceptions\LedgerLineHasOwner;
+use App\Exceptions\LedgerLineOwnerDeleted;
+use App\Exceptions\OpeningBalanceReplaced;
+use App\Exceptions\RequisitionPayoutNotRestorable;
 use App\Filament\Resources\AccountTransfers\AccountTransferResource;
 use App\Filament\Resources\LedgerEntries\Pages\ListLedgerEntries;
 use App\Filament\Resources\LedgerEntries\Pages\ReceiptIncome;
@@ -187,7 +190,8 @@ class LedgerEntryResource extends Resource
     }
 
     /**
-     * Restores the selected lines that may come back, and says how many were left deleted.
+     * Restores the selected lines that may come back, and says how many were left deleted. A line
+     * refused only at restore, say by a requisition settled since the check, is counted as skipped.
      *
      * @param  Collection<int, LedgerEntry>  $records
      */
@@ -209,11 +213,17 @@ class LedgerEntryResource extends Resource
             $refusal = $line->restoreRefusal();
 
             if ($refusal === null) {
-                $line->restore();
-            } else {
-                $refused++;
-                $reasons[$refusal->getMessage()] = true;
+                try {
+                    $line->restore();
+
+                    continue;
+                } catch (LedgerLineOwnerDeleted|OpeningBalanceReplaced|RequisitionPayoutNotRestorable $exception) {
+                    $refusal = $exception;
+                }
             }
+
+            $refused++;
+            $reasons[$refusal->getMessage()] = true;
         }
 
         Notification::make()

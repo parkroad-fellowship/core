@@ -183,15 +183,75 @@ it('does not promise a payout that was recorded before the approval notice went 
     Bus::assertDispatched(SendSMSJob::class, fn(SendSMSJob $job) => str_contains($job->message, 'was paid out on'));
 });
 
-it('does not tell the payee about an approval recalled before the notice went out', function () {
+it('does not announce an approval recalled before the notice went out', function () {
     paysTo($this->requisition, 722000111);
     approvedWithoutNotice();
     $this->requisition->update(['approval_status' => PRFApprovalStatus::PENDING]);
 
     GenerateApprovalExportJob::dispatchSync($this->requisition->id);
 
-    Notification::assertSentToTimes($this->raiser, RequisitionApprovedNotification::class, 1);
+    Notification::assertNotSentTo($this->raiser, RequisitionApprovedNotification::class);
     Bus::assertNotDispatched(SendSMSJob::class);
+    expect($this->requisition->fresh()->approval_notified_at)->toBeNull();
+});
+
+it('does not let an earlier approval claim a later approval\'s notice', function () {
+    approvedWithoutNotice();
+
+    GenerateApprovalExportJob::dispatchSync($this->requisition->id, approvedAt: now()->subDay()->toDateTimeString());
+
+    Notification::assertNotSentTo($this->raiser, RequisitionApprovedNotification::class);
+    expect($this->requisition->fresh()->approval_notified_at)->toBeNull();
+});
+
+it('announces the approval when the payout made with it was removed before the notice', function () {
+    paysTo($this->requisition, 722000111);
+    approvedWithoutNotice();
+    payOut();
+    LedgerEntry::query()->where('requisition_id', $this->requisition->id)->sole()->delete();
+    $this->requisition->update(['paid_out_notified_at' => null]);
+    Notification::fake();
+    Bus::fake([SendSMSJob::class]);
+
+    GenerateApprovalExportJob::dispatchSync($this->requisition->id, paidAtApproval: true);
+
+    Notification::assertSentToTimes($this->raiser, RequisitionApprovedNotification::class, 1);
+    Notification::assertNotSentTo($this->raiser, RequisitionPaidOutNotification::class);
+    Bus::assertDispatched(SendSMSJob::class, fn(SendSMSJob $job) => str_contains($job->message, 'has been approved.'));
+    expect($this->requisition->fresh()->paid_out_notified_at)->toBeNull();
+});
+
+it('names the amount that was paid out, not a later total', function () {
+    approve();
+    payOut();
+
+    Notification::assertSentTo(
+        $this->raiser,
+        RequisitionPaidOutNotification::class,
+        function (RequisitionPaidOutNotification $notification) {
+            $this->requisition->total_amount = 7_000;
+            $notification->requisition = $this->requisition;
+
+            return (
+                str_starts_with($notification->sentence(), 'KES 6,000')
+                && str_starts_with($notification->forPayee()->sentence(), 'KES 6,000')
+            );
+        },
+    );
+});
+
+it('drops the payee\'s approval notice once the requisition is paid out', function () {
+    $payee = Member::factory()->create(['phone_number' => '0712 345 678']);
+    paysTo($this->requisition, 712345678);
+    approve();
+    payOut();
+
+    $notification = new RequisitionApprovedNotification($this->requisition, forPayee: true);
+
+    expect($notification->shouldSend($payee, 'mail'))
+        ->toBeFalse()
+        ->and(new RequisitionApprovedNotification($this->requisition, 'approval.xlsx')->shouldSend($payee, 'mail'))
+        ->toBeTrue();
 });
 
 it('does not repeat the approval notice when the job is retried', function () {
@@ -202,4 +262,25 @@ it('does not repeat the approval notice when the job is retried', function () {
 
     Notification::assertSentToTimes($this->raiser, RequisitionApprovedNotification::class, 1);
     Bus::assertDispatchedTimes(SendSMSJob::class, 1);
+});
+
+it('does not follow the combined notice with an approval notice when the job is retried', function () {
+    paysTo($this->requisition, 722000111);
+    approve(['financial_account_ulid' => $this->bank->ulid]);
+
+    GenerateApprovalExportJob::dispatchSync($this->requisition->id, paidAtApproval: true);
+
+    Notification::assertSentToTimes($this->raiser, RequisitionPaidOutNotification::class, 1);
+    Notification::assertNotSentTo($this->raiser, RequisitionApprovedNotification::class);
+    Bus::assertDispatchedTimes(SendSMSJob::class, 1);
+});
+
+it('still announces the approval when the payout notice went out first', function () {
+    approvedWithoutNotice();
+    payOut();
+
+    GenerateApprovalExportJob::dispatchSync($this->requisition->id, paidAtApproval: true);
+
+    Notification::assertSentToTimes($this->raiser, RequisitionPaidOutNotification::class, 1);
+    Notification::assertSentToTimes($this->raiser, RequisitionApprovedNotification::class, 1);
 });

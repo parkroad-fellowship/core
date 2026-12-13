@@ -20,6 +20,7 @@ class Resource extends JsonResource
         $thumb = $this->resource->hasGeneratedConversion(Speaker::THUMB_CONVERSION) ? Speaker::THUMB_CONVERSION : '';
 
         return [
+            'entity' => 'speaker-photo',
             'id' => $this->uuid,
             'thumb_url' => $this->url($thumb),
             'original_url' => $this->url(''),

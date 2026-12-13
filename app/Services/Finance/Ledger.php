@@ -220,7 +220,8 @@ class Ledger
 
         // Quietly: the caller has checked the requisition and posts the charge itself.
         $deleted->restoreQuietly();
-        $deleted->update(Arr::whereNotNull($attributes));
+        // The reference is the one given now, even none: the old payment code is not carried over.
+        $deleted->update([...Arr::whereNotNull($attributes), 'reference' => $attributes['reference'] ?? null]);
 
         return $deleted;
     }

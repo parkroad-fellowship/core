@@ -211,6 +211,20 @@ it('says so when there is no account to receive the refund', function () {
     expect(Refund::query()->count())->toBe(0);
 });
 
+it('names who was given money without a requisition', function () {
+    $event = AccountingEvent::factory()->create();
+    $credit = AllocationEntry::factory()->for($event)->credit(1_000)->create(['requisition_id' => null]);
+
+    actingAsTenantUser()
+        ->getJson(route('api.finance.to-come-back'))
+        ->assertOk()
+        ->assertJsonPath('data.0.still_to_come', 1_000)
+        ->assertJsonPath('data.0.members', [[
+            'ulid' => $credit->member->ulid,
+            'full_name' => $credit->member->full_name,
+        ]]);
+});
+
 it('leaves out missions with nothing to come back', function () {
     $spent = AccountingEvent::factory()->create();
     AllocationEntry::factory()->for($spent)->credit(1_000)->create();

@@ -48,7 +48,8 @@ class Resource extends JsonResource
 
     /**
      * Who the money went to, who was handed cash and who recorded spending. The credit entry of a
-     * requisition names its approver, so the requester is read from the requisition.
+     * requisition names its approver, so the requester is read from the requisition; a credit
+     * without one names whoever was given the money.
      *
      * @return Collection<int, Member>
      */
@@ -66,6 +67,8 @@ class Resource extends JsonResource
             ->filter(
                 fn(AllocationEntry $entry) => (
                     $entry->is_token_of_appreciation
+                    || $entry->entry_type === PRFEntryType::CREDIT
+                    && $entry->requisition_id === null
                     || $entry->entry_type === PRFEntryType::DEBIT
                     && $entry->expense_category_id !== null
                 ),

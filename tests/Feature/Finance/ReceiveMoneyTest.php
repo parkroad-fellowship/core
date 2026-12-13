@@ -62,7 +62,7 @@ it('finds a member by any stored phone format', function (string $stored) {
         ->assertOk()
         ->assertJsonPath('data.member.ulid', $member->ulid)
         ->assertJsonPath('data.member.full_name', $member->fresh()->full_name);
-})->with(['+254712345678', '254712345678', '0712 345 678', '0712-345-678', '712345678']);
+})->with(['+254712345678', '254712345678', '0712 345 678', '0712-345-678', '712345678', '0712 345 678 ext. 123']);
 
 it('falls back to the name on the last receipt from that number', function () {
     phoneGift(['counterparty' => 'Old Name', 'giver_phone' => '0712345678', 'transacted_on' => '2026-01-05']);
@@ -72,6 +72,20 @@ it('falls back to the name on the last receipt from that number', function () {
         ->getJson(route('api.givers.lookup', ['phone' => '+254712345678']))
         ->assertOk()
         ->assertJsonPath('data.member', null)
+        ->assertJsonPath('data.last_name_used', 'New Name');
+});
+
+it('finds the name on a receipt whose phone has an extension', function () {
+    phoneGift(['counterparty' => 'Old Name', 'giver_phone' => '0712345678', 'transacted_on' => '2026-01-05']);
+    phoneGift([
+        'counterparty' => 'New Name',
+        'giver_phone' => '0712 345 678 ext. 123',
+        'transacted_on' => '2026-02-05',
+    ]);
+
+    actingAsTenantUser()
+        ->getJson(route('api.givers.lookup', ['phone' => '0712345678']))
+        ->assertOk()
         ->assertJsonPath('data.last_name_used', 'New Name');
 });
 
@@ -125,6 +139,15 @@ it('prepares the thank-you when asked for', function () {
         ->getJson(route('api.ledger-entries.show', ['ulid' => $entry->ulid]))
         ->assertOk()
         ->assertJsonMissingPath('data.thank_you');
+});
+
+it('prepares the thank-you when the include comes as a list', function () {
+    $entry = phoneGift(['giver_phone' => '0712345678']);
+
+    actingAsTenantUser()
+        ->getJson(route('api.ledger-entries.show', ['ulid' => $entry->ulid, 'include' => ['thankYou']]))
+        ->assertOk()
+        ->assertJsonPath('data.thank_you.text', fn(string $text): bool => str_contains($text, $entry->receipt_number));
 });
 
 it('lists the givers still to thank with their count', function () {

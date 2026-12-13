@@ -5,6 +5,8 @@ namespace App\Http\Resources\LedgerEntry;
 use App\Services\Finance\ReceiptDocument;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 
 class Resource extends JsonResource
 {
@@ -46,14 +48,26 @@ class Resource extends JsonResource
             )),
 
             'thank_you' => $this->when(
-                $this->receipt_number !== null
-                && in_array('thankYou', explode(',', (string) $request->query('include')), true),
+                $this->receipt_number !== null && $this->includes($request)->containsStrict('thankYou'),
                 fn() => $this->thankYou(),
             ),
 
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
         ];
+    }
+
+    /**
+     * `include` as a comma list or as `include[]=`.
+     *
+     * @return Collection<int, string>
+     */
+    private function includes(Request $request): Collection
+    {
+        return collect(Arr::wrap($request->query('include')))
+            ->filter(fn(mixed $value): bool => is_string($value))
+            ->flatMap(fn(string $value): array => explode(',', $value))
+            ->values();
     }
 
     /**

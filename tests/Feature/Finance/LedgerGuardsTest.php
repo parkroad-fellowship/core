@@ -17,6 +17,7 @@ use App\Services\Finance\ChartOfAccounts;
 use App\Services\Finance\Ledger;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Filament\Notifications\Notification;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
@@ -181,6 +182,24 @@ it('refuses to restore a payout line', function (array $change) {
     'recalled' => [['approval_status' => PRFApprovalStatus::RECALLED]],
     'marked as paid before the cashbook' => [['paid_outside_ledger_at' => '2026-01-01 00:00:00']],
 ]);
+
+it('counts a line refused during a bulk restore as skipped and goes on', function () {
+    $refused = LedgerEntry::factory()->create(['transacted_on' => today()]);
+    $restored = LedgerEntry::factory()->create(['transacted_on' => today()]);
+    $refused->delete();
+    $restored->delete();
+    LedgerEntry::restoring(function (LedgerEntry $entry) use ($refused): void {
+        if ($entry->is($refused)) {
+            throw new RequisitionPayoutNotRestorable();
+        }
+    });
+
+    LedgerEntryResource::restoreAllowed(LedgerEntry::onlyTrashed()->whereKey([$refused->id, $restored->id])->get());
+
+    Notification::assertNotified('Skipped 1');
+    $this->assertSoftDeleted($refused);
+    $this->assertNotSoftDeleted($restored);
+});
 
 it('refuses to restore a payout line when another payout is live', function () {
     $requisition = paidOutRequisition();

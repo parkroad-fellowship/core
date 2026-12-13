@@ -541,7 +541,7 @@ class MonthlyAccountability extends Page implements HasTable
 
         return (
             $mission instanceof Mission
-                ? MissionResource::getUrl('view', ['record' => $mission, 'relation' => 1])
+                ? MissionResource::getUrl('view', ['record' => $mission, 'relation' => 'finance::tab'])
                 : null
         );
     }

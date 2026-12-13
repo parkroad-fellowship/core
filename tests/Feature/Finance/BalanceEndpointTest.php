@@ -1,6 +1,5 @@
 <?php
 
-use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFFinancialAccountType;
 use App\Models\FinancialAccount;
 use App\Models\LedgerEntry;
@@ -32,15 +31,6 @@ function shownBalances(): array
         ->json('data');
 }
 
-// function approvedRequisition(int $total): Requisition
-// {
-//     return Requisition::factory()->create([
-//         'approval_status' => PRFApprovalStatus::APPROVED,
-//         'approved_at' => now(),
-//         'total_amount' => $total,
-//     ]);
-// }
-
 it('lists active accounts with ledger balances and the total', function () {
     LedgerEntry::factory()->create(['financial_account_id' => $this->paybill->id, 'amount' => 5_000]);
     LedgerEntry::factory()->payment()->create(['financial_account_id' => $this->paybill->id, 'amount' => 1_200]);
@@ -65,6 +55,14 @@ it('sums approved requisitions with no payout', function () {
     Requisition::factory()->create(['total_amount' => 400]);
 
     expect(shownBalances()['approved_not_paid_out'])->toBe(2_300);
+});
+
+it('counts an approval from before the cashbook once the treasurer says it is not paid yet', function () {
+    $before = ['approved_at' => now()->subYear()];
+    approvedRequisition(700)->update($before);
+    approvedRequisition(500)->update([...$before, 'payout_confirmed_due_at' => now()]);
+
+    expect(shownBalances()['approved_not_paid_out'])->toBe(500);
 });
 
 it('leaves out an inactive account', function () {

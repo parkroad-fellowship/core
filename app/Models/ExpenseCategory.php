@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Spatie\Activitylog\Models\Concerns\LogsActivity;
 use Spatie\Activitylog\Support\LogOptions;
 use Spatie\QueryBuilder\AllowedFilter;
@@ -34,7 +35,9 @@ class ExpenseCategory extends Model implements HasQueryBuilderCapabilities
     use HasModelPermissions;
     use HasULID;
     use LogsActivity;
-    use SoftDeletes;
+    use SoftDeletes {
+        forceDelete as private softDeletesForceDelete;
+    }
 
     protected function casts(): array
     {
@@ -57,6 +60,14 @@ class ExpenseCategory extends Model implements HasQueryBuilderCapabilities
                 ->get()
                 ->each->forceDelete();
         });
+    }
+
+    /**
+     * In one transaction, so a category still referenced by spending keeps its requisition items.
+     */
+    public function forceDelete(): ?bool
+    {
+        return DB::transaction(fn(): ?bool => $this->softDeletesForceDelete());
     }
 
     public const INCLUDES = [

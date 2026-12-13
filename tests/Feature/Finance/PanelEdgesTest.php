@@ -4,6 +4,7 @@ use App\Enums\PRFFinancialAccountType;
 use App\Enums\PRFLedgerFlow;
 use App\Enums\PRFMembershipType;
 use App\Exceptions\LedgerLineOwnerDeleted;
+use App\Exceptions\OpeningBalanceReplaced;
 use App\Filament\Resources\AccountingEvents\Pages\ViewAccountingEvent;
 use App\Filament\Resources\AccountingEvents\RelationManagers\RefundsRelationManager;
 use App\Filament\Resources\AccountTransfers\Pages\ListAccountTransfers;
@@ -32,12 +33,14 @@ use App\Models\PledgeInstallment;
 use App\Models\ReceiptDelivery;
 use App\Models\Refund;
 use App\Models\Requisition;
+use App\Models\Role;
 use App\Models\User;
 use App\Services\Finance\ChartOfAccounts;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -96,6 +99,17 @@ it('removes and restores an instalment\'s line with it', function () {
     $this->assertNotSoftDeleted($line);
 });
 
+it('keeps an instalment\'s line when removing the instalment fails', function () {
+    $installment = receiptedInstallment();
+    $line = $installment->ledgerEntry()->sole();
+    PledgeInstallment::deleted(fn() => throw new RuntimeException('Delete failed'));
+
+    expect(fn() => $installment->delete())->toThrow(RuntimeException::class, 'Delete failed');
+
+    $this->assertNotSoftDeleted($installment);
+    $this->assertNotSoftDeleted($line);
+});
+
 it('keeps the line of a force-deleted instalment deleted', function () {
     $installment = receiptedInstallment();
     $line = $installment->ledgerEntry()->sole();
@@ -128,10 +142,20 @@ it('refuses restoring the line of a deleted transfer', function () {
     expect(fn() => LedgerEntry::withTrashed()->find($line->id)->restore())->toThrow(LedgerLineOwnerDeleted::class);
 });
 
-function actingAsInstallmentKeeper(): void
+/**
+ * A user whose one role holds only the given permissions.
+ */
+function actingWithOnly(string ...$permissions): void
 {
     actingAsTenantUser([]);
-    auth()->user()->givePermissionTo(PledgeInstallment::permission('viewAny'), PledgeInstallment::permission('delete'));
+    $role = Role::create(['name' => 'panel edges ' . Str::random(8), 'guard_name' => 'web']);
+    $role->givePermissionTo($permissions);
+    auth()->user()->assignRole($role);
+}
+
+function actingAsInstallmentKeeper(): void
+{
+    actingWithOnly(PledgeInstallment::permission('viewAny'), PledgeInstallment::permission('delete'));
 }
 
 function bulkDeleteInstallments(Pledge $pledge, array $installments)
@@ -199,6 +223,29 @@ it('offers to receipt the fee while a membership has no fee line', function () {
     memberships($membership)->assertActionHidden(TestAction::make('receipt_fee')->table($membership));
 });
 
+it('offers to receipt the rest of a fee paid in part', function () {
+    $membership = yearlyMembership();
+    actingAsTenantUser(['super admin']);
+
+    receiptedIncome(['membership_ulid' => $membership->ulid, 'amount' => 200]);
+
+    memberships($membership)->assertActionVisible(TestAction::make('receipt_fee')->table($membership));
+
+    receiptedIncome(['membership_ulid' => $membership->ulid, 'amount' => 300]);
+
+    memberships($membership)->assertActionHidden(TestAction::make('receipt_fee')->table($membership));
+});
+
+it('settles a membership from the stored row, not a stale copy', function () {
+    $membership = yearlyMembership();
+    $stale = Membership::query()->findOrFail($membership->id);
+    $membership->update(['approved' => true]);
+
+    $stale->settleFee(keepApproval: true);
+
+    expect($membership->fresh()->approved)->toBeTrue();
+});
+
 it('takes whole shillings for a membership fee', function () {
     $membership = yearlyMembership();
     actingAsTenantUser(['super admin']);
@@ -225,8 +272,7 @@ it('replaces the opening balance instead of adding to it', function () {
 });
 
 it('keeps the header opening balance behind the cashbook permission', function () {
-    actingAsTenantUser([]);
-    auth()->user()->givePermissionTo(FinancialAccount::permission('viewAny'), FinancialAccount::permission('create'));
+    actingWithOnly(FinancialAccount::permission('viewAny'), FinancialAccount::permission('create'));
 
     Livewire::test(ListFinancialAccounts::class)->assertActionHidden('set_opening_balance');
 });
@@ -338,16 +384,20 @@ it('counts only money received towards a membership fee', function () {
     expect($membership->fresh())->approved->toBeFalse()->amount->toBe(200);
 });
 
-it('keeps imported opening balances of earlier years', function () {
+it('keeps imported opening balances of earlier years without counting them twice', function () {
     $lastYear = LedgerEntry::factory()->create([
         'financial_account_id' => $this->paybill->id,
         'ledger_category_id' => $this->chart->openingBalance()->id,
+        'flow' => PRFLedgerFlow::RECEIPT,
+        'amount' => 500,
         'transacted_on' => today()->subYear()->startOfYear(),
         'source_key' => 'import:last-year',
     ]);
     $thisYear = LedgerEntry::factory()->create([
         'financial_account_id' => $this->paybill->id,
         'ledger_category_id' => $this->chart->openingBalance()->id,
+        'flow' => PRFLedgerFlow::RECEIPT,
+        'amount' => 300,
         'transacted_on' => today()->startOfYear(),
         'source_key' => 'import:this-year',
     ]);
@@ -360,4 +410,64 @@ it('keeps imported opening balances of earlier years', function () {
 
     $this->assertNotSoftDeleted($lastYear);
     $this->assertSoftDeleted($thisYear);
+    expect($this->paybill->fresh()->balance)->toBe(1_000);
+});
+
+it('posts nothing when the books already carry the opening balance', function () {
+    LedgerEntry::factory()->create([
+        'financial_account_id' => $this->paybill->id,
+        'ledger_category_id' => $this->chart->openingBalance()->id,
+        'flow' => PRFLedgerFlow::RECEIPT,
+        'amount' => 1_000,
+        'transacted_on' => today()->subYear()->startOfYear(),
+        'source_key' => 'import:last-year',
+    ]);
+
+    $line = SetOpeningBalanceJob::dispatchSync([
+        'financial_account_ulid' => $this->paybill->ulid,
+        'amount' => 1_000,
+        'transacted_on' => today()->startOfYear()->toDateString(),
+    ]);
+
+    expect($line)->toBeNull()->and($this->paybill->fresh()->balance)->toBe(1_000);
+});
+
+it('refuses restoring an opening balance that was set again', function () {
+    $setOpening = fn(int $amount): ?LedgerEntry => SetOpeningBalanceJob::dispatchSync([
+        'financial_account_ulid' => $this->paybill->ulid,
+        'amount' => $amount,
+        'transacted_on' => today()->startOfYear()->toDateString(),
+    ]);
+    $first = $setOpening(100);
+    $setOpening(200);
+
+    expect(fn() => LedgerEntry::withTrashed()->find($first->id)->restore())->toThrow(OpeningBalanceReplaced::class);
+    expect($this->paybill->fresh()->balance)->toBe(200);
+});
+
+it('refuses restoring a deleted opening balance once it was set again', function () {
+    $setOpening = fn(int $amount): ?LedgerEntry => SetOpeningBalanceJob::dispatchSync([
+        'financial_account_ulid' => $this->paybill->ulid,
+        'amount' => $amount,
+        'transacted_on' => today()->startOfYear()->toDateString(),
+    ]);
+    $first = $setOpening(100);
+    $first->delete();
+    $setOpening(200);
+
+    expect(fn() => LedgerEntry::withTrashed()->find($first->id)->restore())->toThrow(OpeningBalanceReplaced::class);
+    expect($this->paybill->fresh()->balance)->toBe(200);
+});
+
+it('restores an opening balance that was only deleted', function () {
+    $line = SetOpeningBalanceJob::dispatchSync([
+        'financial_account_ulid' => $this->paybill->ulid,
+        'amount' => 100,
+        'transacted_on' => today()->startOfYear()->toDateString(),
+    ]);
+    $line->delete();
+
+    LedgerEntry::withTrashed()->find($line->id)->restore();
+
+    expect($this->paybill->fresh()->balance)->toBe(100);
 });

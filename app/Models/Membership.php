@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 use Spatie\Activitylog\Models\Concerns\LogsActivity;
 use Spatie\Activitylog\Support\LogOptions;
 use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
@@ -69,19 +70,43 @@ class Membership extends Model implements HasQueryBuilderCapabilities
     /**
      * Brings the membership in line with the fee lines in the cashbook: approved once they cover
      * the price. `keepApproval` leaves an approval given by hand in place when money comes in.
+     * The row is locked so concurrent fee edits settle one after the other.
      */
     public function settleFee(bool $keepApproval = false): void
     {
-        $paid = (int) LedgerEntry::query()
+        DB::transaction(function () use ($keepApproval): void {
+            static::withTrashed()->whereKey($this->id)->lockForUpdate()->first();
+            $this->refresh();
+
+            $paid = $this->feePaid();
+            $price = $this->type?->getPrice() ?? 0;
+
+            $this->update([
+                'amount' => $paid > 0 ? $paid : $price,
+                'approved' => $paid > 0 && $paid >= $price || $keepApproval && $this->approved,
+            ]);
+        });
+    }
+
+    /**
+     * What the fee lines in the cashbook add up to.
+     */
+    public function feePaid(): int
+    {
+        return (int) LedgerEntry::query()
             ->where('membership_id', $this->id)
             ->where('flow', PRFLedgerFlow::RECEIPT)
             ->sum('amount');
-        $price = $this->type?->getPrice() ?? 0;
+    }
 
-        $this->update([
-            'amount' => $paid > 0 ? $paid : $price,
-            'approved' => $paid > 0 && $paid >= $price || $keepApproval && $this->approved,
-        ]);
+    /**
+     * Whether the fee is still (partly) unpaid.
+     */
+    public function owesFee(): bool
+    {
+        $paid = $this->feePaid();
+
+        return $paid === 0 || $paid < ($this->type?->getPrice() ?? 0);
     }
 
     public static function filters(): array

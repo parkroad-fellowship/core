@@ -93,6 +93,27 @@ it('assigns to every member of a group', function () {
         ->toBe(1);
 });
 
+it('leaves out a group member whose place has not started', function () {
+    $request = actingAsTenantUser(['missions secretary']);
+    $course = Course::factory()->create();
+    $group = Group::factory()->create();
+    [$current, $joining] = Member::factory()->count(2)->create()->all();
+    GroupMember::factory()->create(['group_id' => $group->id, 'member_id' => $current->id]);
+    GroupMember::factory()->create([
+        'group_id' => $group->id,
+        'member_id' => $joining->id,
+        'start_date' => now()->addMonth()->toDateString(),
+        'end_date' => null,
+    ]);
+
+    $request
+        ->postJson(route('api.courses.assign', ['ulid' => $course->ulid]), ['group_ulid' => $group->ulid])
+        ->assertOk()
+        ->assertJsonPath('data.enrolled', 1);
+
+    expect(enrolledMemberIds($course))->toBe([$current->id]);
+});
+
 it('refuses a member assigning', function () {
     $request = actingAsTenantUser(['member']);
     $course = Course::factory()->create();

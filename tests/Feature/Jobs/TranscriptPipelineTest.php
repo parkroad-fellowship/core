@@ -130,6 +130,39 @@ describe('converting', function () {
             ->toBe([]);
     });
 
+    it('reuses the audio and transcript of an earlier attempt at the same upload', function () {
+        Queue::fake([SubmitTranscriptionJob::class]);
+        $session = MissionSession::factory()->create();
+        $upload = uploadedRecording($session);
+
+        runProcessing($upload, $session);
+        runProcessing($upload, $session);
+
+        expect(Transcript::query()->count())->toBe(1)->and($session->media()->count())->toBe(2);
+    });
+
+    it('does not submit a transcript again once it has been submitted', function () {
+        Queue::fake([SubmitTranscriptionJob::class]);
+        $session = MissionSession::factory()->create();
+        $upload = uploadedRecording($session);
+
+        runProcessing($upload, $session);
+        Transcript::query()->sole()->update(['submitted_at' => now()]);
+        runProcessing($upload, $session);
+
+        Queue::assertPushedTimes(SubmitTranscriptionJob::class, 1);
+    });
+
+    it('lets an upload be sent for transcription again after conversion gives up', function () {
+        $session = MissionSession::factory()->create();
+        $upload = uploadedRecording($session);
+        $upload->setCustomProperty('transcription_dispatched', true)->save();
+
+        new ProcessAudioTranscriptJob($upload, $session)->failed(new RuntimeException('Conversion failed.'));
+
+        expect($upload->fresh()?->hasCustomProperty('transcription_dispatched'))->toBeFalse();
+    });
+
     it('removes its temp files when conversion fails', function () {
         app()->instance(AudioConverterInterface::class, new FakeAudioConverter(failing: true));
         $session = MissionSession::factory()->create();

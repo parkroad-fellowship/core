@@ -11,8 +11,9 @@ use Illuminate\Database\Eloquent\Builder;
 trait MatchesPhoneNumbers
 {
     /**
-     * A prefilter on the last nine digits, ignoring separators. Several numbers can share them, so
-     * confirm each result with `Utils::toE164`.
+     * A prefilter on the last nine digits, ignoring separators. They are matched anywhere in the value,
+     * not only at its end, because a stored extension (`0712 345 678 ext. 123`) follows them. Several
+     * numbers can share them, so confirm each result with `Utils::toE164`.
      *
      * @param  Builder<static>  $query
      */
@@ -24,6 +25,6 @@ trait MatchesPhoneNumbers
             $digits = "REPLACE({$digits}, '{$separator}', '')";
         }
 
-        $query->whereRaw("{$digits} LIKE ?", ['%' . substr($e164, -9)]);
+        $query->whereRaw("{$digits} LIKE ?", ['%' . substr($e164, -9) . '%']);
     }
 }

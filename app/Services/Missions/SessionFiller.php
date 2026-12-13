@@ -269,11 +269,12 @@ class SessionFiller
                     }
                 }
 
-                $understood = true;
-
+                // A proposal with nowhere to go is no reason to replace the last answer.
                 if ($target === null) {
                     continue;
                 }
+
+                $understood = true;
 
                 foreach ($wanted as $recording) {
                     $assigned[] = $recording->id;

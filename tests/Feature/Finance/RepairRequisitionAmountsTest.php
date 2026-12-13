@@ -57,11 +57,15 @@ function storedAmounts(Requisition $requisition): array
     return [$requisition->total_amount, $requisition->paymentInstruction?->amount];
 }
 
-function repairAmounts(bool $dryRun = false): string
+function repairAmounts(bool $dryRun = false, bool $rebuildSheets = false): string
 {
     $tenant = tenant();
 
-    expect(Artisan::call('prf:requisitions:repair-amounts', ['--dry-run' => $dryRun]))->toBe(0);
+    expect(Artisan::call('prf:requisitions:repair-amounts', [
+        '--dry-run' => $dryRun,
+        '--rebuild-sheets' => $rebuildSheets,
+    ]))
+        ->toBe(0);
 
     // The command ends tenancy after each tenant.
     initTenancy($tenant);
@@ -155,6 +159,20 @@ it('rebuilds the sheet for approved requisitions without notifying', function ()
 
     repairAmounts();
 
+    Excel::assertStored(approvalSheetName($requisition));
+    Notification::assertNothingSent();
+});
+
+it('leaves the sheet of a correct approved requisition alone unless asked to rebuild it', function () {
+    $requisition = staleRequisition(4_050, 4_050, 4_050, ['approval_status' => PRFApprovalStatus::APPROVED]);
+    Notification::fake();
+
+    expect(repairAmounts())->not->toContain($requisition->ulid);
+    expect(fn() => Excel::assertStored(approvalSheetName($requisition)))
+        ->toThrow(PHPUnit\Framework\AssertionFailedError::class);
+
+    // Retries a rebuild that failed after an earlier run corrected the amounts.
+    expect(repairAmounts(rebuildSheets: true))->toContain("{$requisition->ulid}: rebuilding the approval sheet");
     Excel::assertStored(approvalSheetName($requisition));
     Notification::assertNothingSent();
 });

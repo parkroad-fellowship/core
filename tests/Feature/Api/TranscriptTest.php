@@ -123,6 +123,22 @@ it('says when a recording was linked by AI', function (bool $recorded, bool $byP
     'uploaded straight onto the session' => [false, false, false],
 ]);
 
+it('names the owner of a recording only when asked to', function () {
+    $mission = Mission::factory()->create();
+    $transcript = Transcript::factory()->forMission($mission)->create();
+
+    actingAsTenantUser()
+        ->getJson(route('api.transcripts.show', $transcript->ulid))
+        ->assertOk()
+        ->assertJsonPath('data.mission_ulid', $mission->ulid)
+        ->assertJsonMissingPath('data.transcriptable');
+
+    $this
+        ->getJson(route('api.transcripts.show', [$transcript->ulid, 'include' => 'transcriptable']))
+        ->assertOk()
+        ->assertJsonPath('data.transcriptable.ulid', $mission->ulid);
+});
+
 it('does not call a recording still on the mission linked', function () {
     $transcript = Transcript::factory()->forMission()->create(['recorded_at' => now()]);
 

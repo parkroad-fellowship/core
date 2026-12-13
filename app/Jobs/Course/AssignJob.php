@@ -78,7 +78,7 @@ class AssignJob
     }
 
     /**
-     * Members whose place in the group has not ended.
+     * Members whose place in the group has started and not ended.
      *
      * @return \Illuminate\Support\Collection<int, int>
      */
@@ -89,6 +89,7 @@ class AssignJob
                 'id',
                 GroupMember::query()
                     ->where('group_id', $group->id)
+                    ->whereDate('start_date', '<=', now()->toDateString())
                     ->where(fn($query) => $query->whereNull('end_date')->orWhereDate(
                         'end_date',
                         '>=',

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\API;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\SchoolContact\CreateRequest;
+use App\Http\Requests\SchoolContact\UpdateRequest;
 use App\Http\Resources\SchoolContact\Resource;
 use App\Jobs\SchoolContact\CreateJob;
 use App\Jobs\SchoolContact\UpdateJob;
@@ -32,7 +33,7 @@ class SchoolContactController extends Controller
         return new Resource($schoolContact);
     }
 
-    public function update(CreateRequest $request, string $ulid): Resource
+    public function update(UpdateRequest $request, string $ulid): Resource
     {
         $validated = $request->validated();
 

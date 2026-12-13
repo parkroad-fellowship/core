@@ -17,6 +17,7 @@ use App\Models\Speaker;
 use App\Models\Transcript;
 use App\Services\Missions\SessionFiller;
 use Database\Seeders\RolesAndPermissionsSeeder;
+use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -242,13 +243,41 @@ it('keeps an AI session a person linked a recording to', function () {
         ->toBe($session->id);
 });
 
-it('writes nothing when the AI call fails', function () {
+it('writes nothing when the AI call fails, and lets the queue see the failure', function () {
     $old = sessionOf($this->mission);
     $this->mock(AIServiceInterface::class)->shouldReceive('structured')->andThrow(new RuntimeException('Timed out'));
 
-    fillSessions($this->mission);
+    expect(fn() => fillSessions($this->mission))->toThrow(RuntimeException::class, 'Timed out');
 
     expect(MissionSession::query()->sole()->id)->toBe($old->id)->and(Speaker::query()->count())->toBe(0);
+});
+
+it('keeps the last AI sessions when no proposal can be placed', function () {
+    sessionOf($this->mission, ['source' => PRFSessionSource::PERSON]);
+    $previous = sessionOf($this->mission, [
+        'starts_at' => '2026-12-15 11:00:00',
+        'ends_at' => '2026-12-15 12:00:00',
+    ]);
+    // Clashes with the person's session and names no class, so it has nowhere to go.
+    aiAnswers([proposedSession()]);
+
+    fillSessions($this->mission);
+
+    expect(MissionSession::query()->whereKey($previous->id)->exists())->toBeTrue();
+});
+
+it('runs one fill at a time per mission', function () {
+    $overlap = collect(new FillFromNotesJob($this->mission)->middleware())
+        ->first(fn(object $middleware): bool => $middleware instanceof WithoutOverlapping);
+
+    expect($overlap)
+        ->toBeInstanceOf(WithoutOverlapping::class)
+        ->and($overlap->key)
+        ->toBe((string) $this->mission->id)
+        ->and($overlap->expiresAfter)
+        ->toBeGreaterThan(540)
+        ->and($overlap->releaseAfter)
+        ->not->toBeNull();
 });
 
 it('raises SessionsFilledByAI only when something changed', function () {

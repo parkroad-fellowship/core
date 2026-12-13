@@ -13,6 +13,7 @@ use App\Models\Member;
 use App\Models\PaymentInstruction;
 use App\Models\Requisition;
 use App\Models\RequisitionItem;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Validation\ValidationException;
 
@@ -112,6 +113,17 @@ it('re-sums when an expense category is force deleted', function () {
     $item->expenseCategory->forceDelete();
 
     expectAmounts($this->requisition, 1_000);
+});
+
+it('keeps the items of an expense category that spending still uses', function () {
+    addItem($this->requisition, 1_000);
+    $item = addItem($this->requisition, 700);
+    AllocationEntry::factory()->debit(700, $item->expenseCategory)->create();
+
+    expect(fn() => $item->expenseCategory->forceDelete())->toThrow(QueryException::class);
+
+    expect(RequisitionItem::query()->whereKey($item->id)->exists())->toBeTrue();
+    expect($this->requisition->fresh()->total_amount)->toBe(1_700);
 });
 
 it('takes the item total from unit price and quantity', function () {

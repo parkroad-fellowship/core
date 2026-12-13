@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Members\RelationManagers;
 use App\Enums\PRFMissionRole;
 use App\Enums\PRFMissionSubscriptionStatus;
 use App\Exceptions\CourseworkMissing;
+use App\Models\Mission;
 use App\Models\MissionSubscription;
 use App\Rules\MissionSubscription\CourseworkDone;
 use Carbon\Carbon;
@@ -23,6 +24,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Colors\Color;
 use Filament\Tables\Columns\TextColumn;
@@ -58,8 +60,26 @@ class MissionSubscriptionsRelationManager extends RelationManager
                                 ->label('🎯 Mission/School')
                                 ->helperText('Select the mission or school to subscribe to')
                                 ->required()
-                                ->relationship('mission.school', 'name')
+                                ->relationship('mission', 'id', fn(Builder $query) => $query->with('school'))
+                                ->getOptionLabelFromRecordUsing(
+                                    fn(Mission $record): string => self::missionLabel($record),
+                                )
                                 ->searchable()
+                                ->getSearchResultsUsing(
+                                    fn(string $search): array => Mission::query()
+                                        ->with('school')
+                                        ->whereHas('school', fn(Builder $query) => $query->whereLike(
+                                            'name',
+                                            "%{$search}%",
+                                        ))
+                                        ->latest('start_date')
+                                        ->limit(50)
+                                        ->get()
+                                        ->mapWithKeys(fn(Mission $mission): array => [
+                                            $mission->id => self::missionLabel($mission),
+                                        ])
+                                        ->all(),
+                                )
                                 ->preload()
                                 ->native(false),
 
@@ -82,8 +102,8 @@ class MissionSubscriptionsRelationManager extends RelationManager
                                 ->options(PRFMissionSubscriptionStatus::getFilterOptions())
                                 ->default(PRFMissionSubscriptionStatus::PENDING->value)
                                 ->rule(
-                                    fn(?MissionSubscription $record): CourseworkDone => new CourseworkDone(
-                                        $record?->mission_id,
+                                    fn(Get $get, ?MissionSubscription $record): CourseworkDone => new CourseworkDone(
+                                        $get('mission_id') ?? $record?->mission_id,
                                         $this->getOwnerRecord()->getKey(),
                                         $record,
                                     ),
@@ -354,6 +374,11 @@ class MissionSubscriptionsRelationManager extends RelationManager
             ->modifyQueryUsing(fn(Builder $query) => $query->withoutGlobalScopes([
                 SoftDeletingScope::class,
             ]));
+    }
+
+    private static function missionLabel(Mission $mission): string
+    {
+        return ($mission->school->name ?? 'Unknown School') . ' - ' . $mission->start_date->format('M j, Y');
     }
 
     protected function canCreate(): bool

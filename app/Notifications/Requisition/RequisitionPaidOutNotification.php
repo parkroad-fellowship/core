@@ -19,25 +19,43 @@ class RequisitionPaidOutNotification extends BaseNotification implements HasTarg
     use BuildsFinanceTargets;
     use ChoosesAppByToken;
 
+    // Not promoted: notifications queued before this property existed must still unserialise with it set.
+    public ?int $amount = null;
+
     public function __construct(
         public Requisition $requisition,
         public string $paidOn,
         public ?string $reference = null,
         public bool $atApproval = false,
         public ?string $fileName = null,
-    ) {}
+        ?int $amount = null,
+    ) {
+        $this->amount = $amount;
+    }
 
     /**
      * The same news without the approval spreadsheet, which is for the desks and the requester.
      */
     public function forPayee(): self
     {
-        return new self($this->requisition, $this->paidOn, $this->reference, $this->atApproval);
+        return new self(
+            requisition: $this->requisition,
+            paidOn: $this->paidOn,
+            reference: $this->reference,
+            atApproval: $this->atApproval,
+            amount: $this->amount,
+        );
     }
 
     public function sentence(): string
     {
-        return PayoutNotices::paidSentence($this->requisition, $this->paidOn, $this->reference, $this->atApproval);
+        return PayoutNotices::paidSentence(
+            $this->requisition,
+            $this->paidOn,
+            $this->reference,
+            $this->atApproval,
+            $this->amount,
+        );
     }
 
     public function type(): PRFNotificationType

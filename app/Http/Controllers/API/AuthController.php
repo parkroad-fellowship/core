@@ -157,43 +157,36 @@ class AuthController extends Controller
     {
         $validated = $request->validated();
 
-        $user = User::findOrFail(Auth::id());
+        // Push tokens are read, merged and written under the user's row lock, as sign-out removes them.
+        $user = new User()
+            ->getConnection()
+            ->transaction(function () use ($request, $validated): User {
+                $user = User::query()->lockForUpdate()->findOrFail(Auth::id());
 
-        $data = [];
+                $data = [];
 
-        if (Arr::has($validated, 'timezone')) {
-            $data['timezone'] = $validated['timezone'];
-        }
+                if (Arr::has($validated, 'timezone')) {
+                    $data['timezone'] = $validated['timezone'];
+                }
 
-        if (Arr::has($validated, 'fcm_tokens')) {
-            $appTopic = PRFAppTopics::fromAppHeader($request->header('X-PRF-App', ''));
+                if (Arr::has($validated, 'fcm_tokens')) {
+                    $data['fcm_tokens'] = $this->mergePushTokens($user, $request, (array) $validated['fcm_tokens']);
+                }
 
-            $newTokenValues = (array) $validated['fcm_tokens'];
+                $user->update($data);
 
-            // Remove entries matching both the same token AND same app, then add updated entries.
-            // The same token may exist for different apps (same device, shared Firebase project).
-            $data['fcm_tokens'] = collect((array) $user->fcm_tokens)
-                ->reject(fn($t) => is_array($t)
-                    ? in_array($t['token'], $newTokenValues) && $t['app'] === $appTopic?->value
-                    : in_array($t, $newTokenValues))
-                ->merge(collect($newTokenValues)->map(fn($token) => [
-                    'token' => $token,
-                    'app' => $appTopic?->value,
-                ]))
-                ->values()
-                ->all();
-        }
+                // Update the members table with tokens if available
+                $member = Member::where('user_id', $user->id)->first();
+                if ($member && isset($data['fcm_tokens'])) {
+                    $member->update([
+                        'fcm_tokens' => $data['fcm_tokens'],
+                    ]);
+                }
 
-        $user->update($data);
+                return $user;
+            });
+
         $user->refresh();
-
-        // Update the members table with tokens if available
-        $member = Member::where('user_id', $user->id)->first();
-        if ($member) {
-            $member->update([
-                'fcm_tokens' => $data['fcm_tokens'],
-            ]);
-        }
 
         return new Resource($user);
     }
@@ -202,38 +195,55 @@ class AuthController extends Controller
     {
         $validated = $request->validated();
 
-        $user = User::findOrFail(Auth::id());
+        // Push tokens are read, merged and written under the user's row lock, as sign-out removes them.
+        $user = new User()
+            ->getConnection()
+            ->transaction(function () use ($request, $validated): User {
+                $user = User::query()->lockForUpdate()->findOrFail(Auth::id());
 
-        $data = [];
+                $data = [];
 
-        if (Arr::has($validated, 'fcm_tokens')) {
-            $appTopic = PRFAppTopics::fromAppHeader($request->header('X-PRF-App', ''));
+                if (Arr::has($validated, 'fcm_tokens')) {
+                    $data['fcm_tokens'] = $this->mergePushTokens($user, $request, (array) $validated['fcm_tokens']);
+                }
 
-            $newTokenValues = (array) $validated['fcm_tokens'];
+                $user->update($data);
 
-            $data['fcm_tokens'] = collect((array) $user->fcm_tokens)
-                ->reject(fn($t) => is_array($t)
-                    ? in_array($t['token'], $newTokenValues) && $t['app'] === $appTopic?->value
-                    : in_array($t, $newTokenValues))
-                ->merge(collect($newTokenValues)->map(fn($token) => [
-                    'token' => $token,
-                    'app' => $appTopic?->value,
-                ]))
-                ->values()
-                ->all();
-        }
+                // Update the students table with tokens if available
+                Student::where('user_id', $user->id)->update([
+                    'fcm_tokens' => $user->fcm_tokens,
+                ]);
 
-        $user->update($data);
-
-        // Update the students table with tokens if available
-        Student::where('user_id', $user->id)->update([
-            'fcm_tokens' => $user->fcm_tokens,
-        ]);
+                return $user;
+            });
 
         $user->refresh();
         $user->load(['roles.permissions', 'student']);
 
         return new \App\Http\Resources\StudentUser\Resource($user);
+    }
+
+    /**
+     * Replaces entries with the same token AND the same app, then adds the new ones. The same token
+     * may exist for different apps (same device, shared Firebase project).
+     *
+     * @param  array<mixed>  $newTokenValues
+     * @return array<int, mixed>
+     */
+    private function mergePushTokens(User $user, Request $request, array $newTokenValues): array
+    {
+        $appTopic = PRFAppTopics::fromAppHeader($request->header('X-PRF-App', ''));
+
+        return collect((array) $user->fcm_tokens)
+            ->reject(fn($t) => is_array($t)
+                ? in_array($t['token'], $newTokenValues) && $t['app'] === $appTopic?->value
+                : in_array($t, $newTokenValues))
+            ->merge(collect($newTokenValues)->map(fn($token) => [
+                'token' => $token,
+                'app' => $appTopic?->value,
+            ]))
+            ->values()
+            ->all();
     }
 
     public function deleteStudentProfile(): JsonResponse
@@ -282,13 +292,21 @@ class AuthController extends Controller
 
     private function createTokenForClient(User $user, ?APIClient $apiClient, ?string $deviceId = null): NewAccessToken
     {
-        $tokenName = implode(':', array_filter(
-            ['auth_token', $apiClient?->app_id, $deviceId],
-            fn(?string $part) => filled($part),
-        ));
+        // Each part keeps its place and is encoded, so no ':' inside an app or device id can make two
+        // different phones share a name.
+        $tokenName = 'auth_token:' . rawurlencode($apiClient->app_id ?? '') . ':' . rawurlencode($deviceId ?? '');
+
+        $names = [$tokenName];
+        $parts = array_filter([$apiClient->app_id ?? null, $deviceId], fn(?string $part): bool => filled($part));
+
+        // Sessions from before names were encoded joined only the filled parts, unencoded. That name is
+        // replaced too, unless a ':' or '%' in a part means it could belong to another phone.
+        if (filled($deviceId) && array_all($parts, fn(string $part): bool => rawurlencode($part) === $part)) {
+            $names[] = implode(':', ['auth_token', ...$parts]);
+        }
 
         // One session per app per phone: only this phone's earlier token is replaced
-        $user->tokens()->where('name', $tokenName)->delete();
+        $user->tokens()->whereIn('name', $names)->delete();
 
         $token = $user->createToken($tokenName);
 

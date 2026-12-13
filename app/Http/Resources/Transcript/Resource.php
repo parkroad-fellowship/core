@@ -5,6 +5,7 @@ namespace App\Http\Resources\Transcript;
 use App\Enums\PRFMorphType;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Spatie\QueryBuilder\QueryBuilderRequest;
 
 /**
  * @mixin \App\Models\Transcript
@@ -24,16 +25,12 @@ class Resource extends JsonResource
             'ulid' => $this->ulid,
 
             'transcriptable_type' => $this->transcriptable_type,
-            'transcriptable' => $this->whenLoaded('transcriptable', function () {
-                if ($this->transcriptable === null) {
-                    return null;
-                }
-
-                return [
-                    'entity' => str($this->transcriptable->getTable())->singular()->replace('_', '-')->value(),
-                    'ulid' => $this->transcriptable->getAttribute('ulid'),
-                ];
-            }),
+            // The transcript endpoints always load the owner for `mission_ulid`, so there it is only emitted on request.
+            'transcriptable' => $this->when(
+                !$request->routeIs('api.transcripts.*')
+                || QueryBuilderRequest::fromRequest($request)->includes()->contains('transcriptable'),
+                fn() => $this->whenLoaded('transcriptable', fn(): ?array => $this->transcriptableSummary()),
+            ),
 
             'mission_ulid' => $this->missionULID(),
             'mission_session_ulid' => $this->mission_session_id === null ? null : $this->missionSession?->ulid,
@@ -64,6 +61,21 @@ class Resource extends JsonResource
             'updated_at' => $this->updated_at,
 
             'media' => new \App\Http\Resources\Media\Resource($this->whenLoaded('media')),
+        ];
+    }
+
+    /**
+     * @return array{entity: string, ulid: mixed}|null
+     */
+    private function transcriptableSummary(): ?array
+    {
+        if ($this->transcriptable === null) {
+            return null;
+        }
+
+        return [
+            'entity' => str($this->transcriptable->getTable())->singular()->replace('_', '-')->value(),
+            'ulid' => $this->transcriptable->getAttribute('ulid'),
         ];
     }
 

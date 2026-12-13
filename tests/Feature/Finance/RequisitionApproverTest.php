@@ -14,6 +14,7 @@ use App\Filament\Resources\Missions\Pages\EditMission;
 use App\Filament\Resources\Missions\RelationManagers\RequisitionsRelationManager as MissionRequisitions;
 use App\Filament\Resources\Requisitions\RequisitionResource;
 use App\Jobs\PaymentInstruction\CreateJob as CreatePaymentInstructionJob;
+use App\Jobs\Requisition\ApproveJob;
 use App\Jobs\Requisition\RejectJob;
 use App\Jobs\Requisition\RequestReviewJob;
 use App\Jobs\RequisitionItem\CreateJob as CreateItemJob;
@@ -228,6 +229,57 @@ it('refuses self-appointment in the job when the approver changed after validati
         ->toThrow(ValidationException::class, 'You cannot appoint yourself as the approver.');
 
     expect($this->requisition->fresh()->appointed_approver_id)->toBe($this->otherMember->id);
+});
+
+it('keeps the requester\'s newer approver when a stale reminder lands in the job', function () {
+    $this->requisition->update(['appointed_approver_id' => $this->otherMember->id]);
+
+    expect(fn() => RequestReviewJob::dispatchSync(
+        $this->requisition->ulid,
+        ['appointed_approver_ulid' => $this->approverMember->ulid],
+        $this->other->id,
+    ))
+        ->toThrow(ValidationException::class, 'Only the requester can change the appointed approver.');
+
+    expect($this->requisition->fresh()->appointed_approver_id)->toBe($this->otherMember->id);
+    Event::assertNotDispatched(RequisitionReviewRequested::class);
+});
+
+it('refuses an approver change in the job without an actor', function () {
+    $this->requisition->update(['appointed_approver_id' => $this->otherMember->id]);
+
+    expect(fn() => RequestReviewJob::dispatchSync($this->requisition->ulid, [
+        'appointed_approver_ulid' => $this->approverMember->ulid,
+    ]))->toThrow(ValidationException::class, 'Only the requester can change the appointed approver.');
+
+    expect($this->requisition->fresh()->appointed_approver_id)->toBe($this->otherMember->id);
+});
+
+it('lets the job remind the current approver without an actor', function () {
+    $this->requisition->update(['appointed_approver_id' => $this->approverMember->id]);
+
+    RequestReviewJob::dispatchSync($this->requisition->ulid, [
+        'appointed_approver_ulid' => $this->approverMember->ulid,
+    ]);
+
+    expect($this->requisition->fresh())
+        ->approval_status->toBe(PRFApprovalStatus::UNDER_REVIEW)
+        ->appointed_approver_id->toBe($this->approverMember->id);
+    Event::assertDispatchedTimes(RequisitionReviewRequested::class, 1);
+});
+
+it('refuses in the job an approval of a requisition rejected after validation', function () {
+    $this->requisition->update([
+        'appointed_approver_id' => $this->approverMember->id,
+        'approval_status' => PRFApprovalStatus::REJECTED,
+    ]);
+
+    expect(fn() => ApproveJob::dispatchSync($this->requisition->ulid, ['expected_total' => 1_000], $this->approver->id))
+        ->toThrow(ValidationException::class, 'You cannot approve an already rejected requisition.');
+
+    expect($this->requisition->fresh()->approval_status)->toBe(PRFApprovalStatus::REJECTED);
+    expect(AllocationEntry::query()->where('requisition_id', $this->requisition->id)->count())->toBe(0);
+    Event::assertNotDispatched(RequisitionApproved::class);
 });
 
 it('lets the appointed approver reject without the reject permission', function () {

@@ -381,6 +381,23 @@ it('gives a restored subscription the ulid the app sent', function () {
     ])->assertSuccessful()->assertJsonPath('data.ulid', $ulid);
 });
 
+it('restores a deleted subscription sent again with its own ulid', function () {
+    $client = actingAsTenantUser();
+    $data = [
+        'mission_ulid' => Mission::factory()->create()->ulid,
+        'member_ulid' => Member::factory()->create()->ulid,
+    ];
+    $ulid = $client->postJson(route('api.mission-subscriptions.store'), $data)->json('data.ulid');
+    MissionSubscription::query()->where('ulid', $ulid)->sole()->delete();
+
+    $client->postJson(route('api.mission-subscriptions.store'), [
+        'ulid' => $ulid,
+        ...$data,
+    ])->assertSuccessful()->assertJsonPath('data.ulid', $ulid);
+
+    expect(MissionSubscription::query()->withTrashed()->where('ulid', $ulid)->sole()->trashed())->toBeFalse();
+});
+
 it('gives a restored event subscription the ulid the app sent', function () {
     $client = actingAsTenantUser();
     $data = [
@@ -396,6 +413,77 @@ it('gives a restored event subscription the ulid the app sent', function () {
         'ulid' => $ulid,
         ...$data,
     ])->assertSuccessful()->assertJsonPath('data.ulid', $ulid);
+});
+
+it('restores a deleted event subscription sent again with its own ulid', function () {
+    $client = actingAsTenantUser();
+    $data = [
+        'event_ulid' => PRFEvent::factory()->create()->ulid,
+        'member_ulid' => Member::factory()->create()->ulid,
+        'number_of_attendees' => 1,
+    ];
+    $ulid = $client->postJson(route('api.event-subscriptions.store'), $data)->json('data.ulid');
+    EventSubscription::query()->where('ulid', $ulid)->sole()->delete();
+
+    $client->postJson(route('api.event-subscriptions.store'), [
+        'ulid' => $ulid,
+        ...$data,
+    ])->assertSuccessful()->assertJsonPath('data.ulid', $ulid);
+
+    expect(EventSubscription::query()->withTrashed()->where('ulid', $ulid)->sole()->trashed())->toBeFalse();
+});
+
+it("refuses another subscription's ulid when restoring an event subscription", function () {
+    $client = actingAsTenantUser();
+    $taken = EventSubscription::factory()->create()->ulid;
+    $data = [
+        'event_ulid' => PRFEvent::factory()->create()->ulid,
+        'member_ulid' => Member::factory()->create()->ulid,
+        'number_of_attendees' => 1,
+    ];
+    $first = $client->postJson(route('api.event-subscriptions.store'), $data)->json('data.ulid');
+    EventSubscription::query()->where('ulid', $first)->sole()->delete();
+
+    $client->postJson(route('api.event-subscriptions.store'), [
+        'ulid' => $taken,
+        ...$data,
+    ])->assertJsonValidationErrors('ulid');
+});
+
+it('keeps the ulid of a school when an update sends another', function () {
+    $client = actingAsTenantUser();
+    $school = School::factory()->create();
+
+    $client
+        ->putJson(route('api.schools.update', ['ulid' => $school->ulid]), [
+            'ulid' => clientULID(),
+            'name' => 'Chongoria Girls',
+            'address' => 'Chogoria',
+            'latitude' => -0.23,
+            'longitude' => 37.63,
+        ])
+        ->assertOk()
+        ->assertJsonPath('data.ulid', $school->ulid);
+
+    expect($school->fresh()->name)->toBe('Chongoria Girls');
+});
+
+it('keeps the ulid of a school contact when an update sends another', function () {
+    $client = actingAsTenantUser();
+    $contact = SchoolContact::factory()->create();
+
+    $client
+        ->putJson(route('api.school-contacts.update', ['ulid' => $contact->ulid]), [
+            'ulid' => clientULID(),
+            'school_ulid' => School::factory()->create()->ulid,
+            'contact_type_ulid' => ContactType::factory()->create()->ulid,
+            'name' => 'Teacher',
+            'phone' => '0712345678',
+        ])
+        ->assertOk()
+        ->assertJsonPath('data.ulid', $contact->ulid);
+
+    expect($contact->fresh()->name)->toBe('Teacher');
 });
 
 it('keeps the notes sent with a ground suggestion', function () {

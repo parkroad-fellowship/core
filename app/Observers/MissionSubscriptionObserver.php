@@ -31,6 +31,11 @@ class MissionSubscriptionObserver
             $this->clearExemption($missionSubscription);
         }
 
+        // Nor does it pass to another member or mission put on the same row.
+        if ($missionSubscription->exists && $missionSubscription->isDirty(['member_id', 'mission_id'])) {
+            $this->clearExemption($missionSubscription);
+        }
+
         if (
             $missionSubscription->status === PRFMissionSubscriptionStatus::APPROVED
             && $missionSubscription->isDirty(['status', 'mission_id', 'member_id'])

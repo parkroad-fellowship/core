@@ -17,6 +17,7 @@ use App\Models\LedgerEntry;
 use App\Models\LedgerImport;
 use App\Models\Requisition;
 use Closure;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -67,12 +68,13 @@ class WorkbookImporter
     public function preview(string $path, int $year, array $mapping = []): WorkbookPreview
     {
         $parsed = $this->parse($path, $year, $mapping);
+        // Rows the import would demote for want of a category are shown as it would book them.
+        $books = $this->previewBooks($year, $parsed, $mapping);
         $pairs = $this->pairTransfers($parsed['rows']);
 
         $preview = new WorkbookPreview();
         $accountNames = $this->defaultAccountNames();
 
-        $books = $this->previewBooks($year, $parsed, $mapping);
         $openings = $books['openings'];
         $preview->openingNotes = $books['notes'];
 
@@ -188,17 +190,24 @@ class WorkbookImporter
      */
     public function import(LedgerImport $import): array
     {
-        return DB::transaction(fn(): array => $this->post($import));
+        return DB::transaction(function () use ($import): array {
+            // Two imports run one after the other, so the second matches what the first posted. A
+            // no-key lock still lets other lines be posted to the accounts meanwhile.
+            FinancialAccount::query()->orderBy('id')->lock('for no key update')->get();
+
+            return $this->post($import);
+        });
     }
 
     /**
-     * What the import would do to the books (openings, unaccounted lines), worked out without writing anything.
+     * What the import would do to the books (openings, unaccounted lines), worked out without writing
+     * anything. Rows whose category is missing are demoted in `$parsed`, as the import does.
      *
-     * @param  array<string, mixed>  $parsed
+     * @param  array{rows: list<array<string, mixed>>, sheets: array<string, array{type: PRFFinancialAccountType}>, skipped: list<array{sheet: string, row: int, reason: string, dated?: bool}>, unmapped: array<string, array{label: string, count: int, sheets: list<string>, example: string|null}>}  $parsed
      * @param  array<string, string|array<string, mixed>>  $mapping
-     * @return array{openings: array{held: array<int, true>, superseded: list<LedgerEntry>, notes: list<string>}, notes: list<string>, unaccounted: list<array<string, mixed>>}
+     * @return array{openings: array{held: array<int, true>, superseded: list<LedgerEntry>, notes: list<string>, blocked: list<string>}, notes: list<string>, unaccounted: list<array<string, mixed>>}
      */
-    private function previewBooks(int $year, array $parsed, array $mapping): array
+    private function previewBooks(int $year, array &$parsed, array $mapping): array
     {
         $accounts = $this->existingAccounts($parsed['sheets']);
 
@@ -306,6 +315,11 @@ class WorkbookImporter
         ['posted' => $posted, 'corrected' => $corrected] = $this->matchPostedLines($import->year, $rows);
         $claims = $this->claimExistingTransfers($accounts, $pairs['paired'], $posted + $corrected);
         $openings = $this->planOpenings($import->year, $rows, $accounts);
+
+        if ($openings['blocked'] !== []) {
+            throw new RuntimeException(implode(' ', $openings['blocked']));
+        }
+
         // Lines being removed here are neither unaccounted for nor there to be voided or matched.
         $unaccounted = $this->unaccountedLines(
             $import->year,
@@ -368,7 +382,7 @@ class WorkbookImporter
             if ($line->account_transfer_id !== null) {
                 if (!isset($retiredTransfers[$line->account_transfer_id])) {
                     $retiredTransfers[$line->account_transfer_id] = true;
-                    $this->retireTransfer((int) $line->account_transfer_id, $posted, $corrected, $void);
+                    $this->retireTransfer((int) $line->account_transfer_id, $rows, $posted, $corrected, $void);
                 }
 
                 continue;
@@ -403,7 +417,7 @@ class WorkbookImporter
                 $this->retireLine($line);
             } elseif (!isset($retiredTransfers[$line->account_transfer_id])) {
                 $retiredTransfers[$line->account_transfer_id] = true;
-                $this->retireTransfer((int) $line->account_transfer_id, $posted, $corrected, $void);
+                $this->retireTransfer((int) $line->account_transfer_id, $rows, $posted, $corrected, $void);
             }
         }
 
@@ -520,6 +534,8 @@ class WorkbookImporter
             if ($count === 'posted') {
                 $this->postTransferPair($import, $accounts, $pair);
                 $summary['transfers_paired']++;
+            } else {
+                $this->adoptImportedTransfer($import, $claims[$pairNumber], $pair);
             }
 
             $summary['sheets'][$pair['from_sheet']][$count]++;
@@ -527,7 +543,7 @@ class WorkbookImporter
             $summary[$count] += 2;
         }
 
-        $summary['marked_paid'] = $this->markImportedHistoryAsPaid($import);
+        $summary['marked_paid'] = $this->markImportedHistoryAsPaid($import, $rows);
         $summary['opening_notes'] = [
             ...$openings['notes'],
             ...$this->removedOpeningNotes($import->year, $openings['superseded'], $this->closingBefore(...)),
@@ -560,16 +576,18 @@ class WorkbookImporter
     /**
      * What to do with the opening balances of every loaded account, worked out without writing
      * anything. An account with earlier entries already carries its balance, so nothing is posted, an
-     * opening imported for this year goes, and a different figure is reported. An older year
-     * supersedes the imported openings of later years. A line set by hand is never removed.
+     * opening imported for this year goes, and a different figure is reported. An opening set by hand
+     * for this year stands over the workbook's. An older year supersedes the imported openings of
+     * later years; one set by hand for a later year as the account's first line blocks the import,
+     * as both would count.
      *
      * @param  list<array<string, mixed>>  $rows
      * @param  array<string, FinancialAccount>  $accounts
-     * @return array{held: array<int, true>, superseded: list<LedgerEntry>, notes: list<string>}
+     * @return array{held: array<int, true>, superseded: list<LedgerEntry>, notes: list<string>, blocked: list<string>}
      */
     private function planOpenings(int $year, array $rows, array $accounts): array
     {
-        $plan = ['held' => [], 'superseded' => [], 'notes' => []];
+        $plan = ['held' => [], 'superseded' => [], 'notes' => [], 'blocked' => []];
         $category = LedgerCategory::query()->where('code', 'opening_balance')->first();
         $amounts = [];
         $indexes = [];
@@ -586,6 +604,7 @@ class WorkbookImporter
         }
 
         $start = Carbon::create($year, 1, 1)->startOfDay();
+        $isImported = fn(LedgerEntry $line): bool => str_starts_with((string) $line->source_key, 'import:');
 
         // Sheets may share an account.
         foreach (collect($accounts)->unique('id') as $account) {
@@ -609,8 +628,9 @@ class WorkbookImporter
                 }
             }
 
+            /** @var Collection<int, LedgerEntry> $lines */
             $lines = $category === null
-                ? []
+                ? new Collection()
                 : $account
                     ->ledgerEntries()
                     ->where('ledger_category_id', $category->id)
@@ -618,24 +638,41 @@ class WorkbookImporter
                     ->orderBy('transacted_on')
                     ->get();
 
+            $setByHand = $lines->contains(
+                fn(LedgerEntry $line): bool => !$isImported($line) && $line->transacted_on->year === $year,
+            );
+
             foreach ($lines as $line) {
                 $date = $line->transacted_on->format('j F Y');
                 $figure = number_format($line->signed_amount);
                 $sameYear = $line->transacted_on->year === $year;
 
-                if (str_starts_with((string) $line->source_key, 'import:')) {
-                    if (!$sameYear || $carried) {
+                if ($isImported($line)) {
+                    if (!$sameYear || $carried || $setByHand) {
                         $plan['superseded'][] = $line;
-                        $plan['notes'][] =
-                            "{$account->name}: the imported opening balance of {$figure} on {$date} is removed, "
-                            . (
-                                $sameYear
-                                    ? 'as the books already carry the balance.'
-                                    : "as the {$year} workbook is older."
-                            );
+                        $reason = match (true) {
+                            !$sameYear => "as the {$year} workbook is older.",
+                            $carried => 'as the books already carry the balance.',
+                            default => 'as an opening balance set by hand for the year stands.',
+                        };
+                        $plan['notes'][] = "{$account->name}: the imported opening balance of {$figure} on {$date} is removed, {$reason}";
                     }
+                } elseif (
+                    !$sameYear
+                    && $account->ledgerEntries()->whereDate(
+                        'transacted_on',
+                        '<',
+                        $line->transacted_on->toDateString(),
+                    )->exists()
+                ) {
+                    $plan['notes'][] = "{$account->name}: an opening balance of {$figure} was set by hand on {$date}, against the books as they stood then. Set it again if this import changes the {$year} figures.";
                 } elseif (!$sameYear) {
-                    $plan['notes'][] = "{$account->name}: an opening balance of {$figure} was set by hand on {$date}. It is kept; check that the account is not counted twice.";
+                    $blocker =
+                        "{$account->name}: an opening balance of {$figure} was set by hand on {$date}, after the {$year} "
+                        . "workbook, so importing {$year} would count the money twice. Delete that opening balance in the "
+                        . "cashbook, import {$year}, then set it again if it is still needed.";
+                    $plan['blocked'][] = $blocker;
+                    $plan['notes'][] = $blocker;
                 } elseif ($amount !== null) {
                     $hold = true;
                     $plan['notes'][] =
@@ -646,7 +683,9 @@ class WorkbookImporter
             }
 
             if ($hold) {
-                $plan['held'] += array_fill_keys($indexes[$account->id], true);
+                /** @var list<int> $held */
+                $held = $indexes[$account->id];
+                $plan['held'] += array_fill_keys($held, true);
             }
         }
 
@@ -714,14 +753,19 @@ class WorkbookImporter
     }
 
     /**
-     * A requisition approved on or before the latest imported cashbook line was paid out in the
-     * workbook, so it is not awaiting payout. One the treasurer has unmarked is left alone.
+     * A requisition approved on or before this workbook's latest row was paid out in the workbook,
+     * so it is not awaiting payout. Re-uploading an older workbook marks nothing newer than it. One
+     * the treasurer has unmarked is left alone.
      *
+     * @param  list<array<string, mixed>>  $rows
      * @return list<string> ulids of the requisitions marked
      */
-    private function markImportedHistoryAsPaid(LedgerImport $import): array
+    private function markImportedHistoryAsPaid(LedgerImport $import, array $rows): array
     {
-        $latest = LedgerEntry::query()->whereNotNull('ledger_import_id')->max('transacted_on');
+        $latest = collect($rows)
+            ->map(fn(array $row): ?string => $row['date'] instanceof Carbon ? $row['date']->toDateString() : null)
+            ->filter()
+            ->max();
 
         if ($latest === null) {
             return [];
@@ -732,7 +776,9 @@ class WorkbookImporter
             ->whereNull('payout_confirmed_due_at')
             ->whereDate('approved_at', '<=', Carbon::parse($latest)->toDateString())
             ->lockForUpdate()
-            ->get();
+            ->get()
+            // Checked again under the lock: a payout booked while this waited for it is not seen above.
+            ->reject(fn(Requisition $requisition): bool => $requisition->ledgerEntries()->exists());
 
         foreach ($requisitions as $requisition) {
             $requisition->update(['paid_outside_ledger_at' => now()]);
@@ -935,11 +981,11 @@ class WorkbookImporter
 
                 $rowKey = $this->rowReference($year, $row);
                 $onSheet = $year . '|' . self::normaliseLabel($row['sheet']) . '|';
-                $fingerprint = $this->fingerprint($row);
+                $fingerprints = [$this->fingerprint($row), $this->fingerprint($row, escaped: false)];
 
                 $line = $lines->first(
                     fn(LedgerEntry $line): bool => (
-                        $line->import_fingerprint === $fingerprint
+                        in_array($line->import_fingerprint, $fingerprints, true)
                         && $line->trashed() === ($pass === 'deleted')
                         && (
                             $pass === 'moved'
@@ -983,7 +1029,13 @@ class WorkbookImporter
                 fn(LedgerEntry $line): bool => (
                     $line->import_row_key === $rowKey
                     && !$line->trashed()
-                    && $this->isSameRow((string) $line->import_fingerprint, $this->fingerprint($row))
+                    && (
+                        $this->isSameRow((string) $line->import_fingerprint, $this->fingerprint($row))
+                        || $this->isSameRow(
+                            (string) $line->import_fingerprint,
+                            $this->fingerprint($row, escaped: false),
+                        )
+                    )
                 ),
             );
 
@@ -1048,13 +1100,15 @@ class WorkbookImporter
 
     /**
      * A transfer can't be corrected one leg at a time: remove it, so that every row of it still in
-     * the workbook is posted again. Lines no row accounts for are put back on their own.
+     * the workbook is posted again. Lines no row accounts for, and those of rows that can't be booked
+     * as they stand, are put back on their own.
      *
+     * @param  list<array<string, mixed>>  $rows
      * @param  array<int, LedgerEntry>  $posted
      * @param  array<int, LedgerEntry>  $corrected
      * @param  array<int, LedgerEntry>  $void  lines the treasurer chose to remove, keyed by id
      */
-    private function retireTransfer(int $transferId, array &$posted, array $corrected, array $void): void
+    private function retireTransfer(int $transferId, array $rows, array &$posted, array $corrected, array $void): void
     {
         $lines = LedgerEntry::query()->where('account_transfer_id', $transferId)->get();
         $correctedIds = array_map(fn(LedgerEntry $line): int => $line->id, $corrected);
@@ -1070,7 +1124,14 @@ class WorkbookImporter
 
             if ($index !== null) {
                 unset($posted[$index]);
-            } elseif (!isset($void[$line->id]) && !in_array($line->id, $correctedIds, true)) {
+            }
+
+            $unbookable = $index !== null && $rows[$index]['kind'] === 'unmapped';
+
+            if (
+                $unbookable
+                || $index === null && !isset($void[$line->id]) && !in_array($line->id, $correctedIds, true)
+            ) {
                 $keep[] = Arr::except(
                     Arr::only($line->getAttributes(), $line->getFillable()),
                     [
@@ -1088,6 +1149,37 @@ class WorkbookImporter
 
         foreach ($keep as $index => $attributes) {
             $this->ledger->post([...$attributes, 'source_key' => "import:kept:{$transferId}:{$index}"]);
+        }
+    }
+
+    /**
+     * A claimed transfer that an earlier import posted, before rows were remembered, now stands for
+     * the pair's rows, so a later correction replaces it. One entered by hand is only matched.
+     *
+     * @param  array<string, mixed>  $pair
+     */
+    private function adoptImportedTransfer(LedgerImport $import, int $transferId, array $pair): void
+    {
+        $legs = LedgerEntry::query()
+            ->where('account_transfer_id', $transferId)
+            ->where('ledger_category_id', $this->chart->transfer()->id)
+            ->get();
+
+        if (
+            $legs->count() !== 2
+            || $legs->where('flow', PRFLedgerFlow::PAYMENT)->count() !== 1
+            || $legs->contains(fn(LedgerEntry $leg): bool => $leg->ledger_import_id === null)
+        ) {
+            return;
+        }
+
+        foreach ($legs as $leg) {
+            $row = $leg->flow === PRFLedgerFlow::PAYMENT ? $pair['out'] : $pair['in'];
+
+            $leg->updateQuietly([
+                'import_row_key' => $this->rowReference($import->year, $row),
+                'import_fingerprint' => $this->fingerprint($row),
+            ]);
         }
     }
 
@@ -1130,7 +1222,12 @@ class WorkbookImporter
             $copy = (string) tempnam(sys_get_temp_dir(), 'workbook');
 
             try {
-                file_put_contents($copy, $disk->readStream($filePath));
+                $stream = $disk->readStream($filePath);
+                $written = is_resource($stream) ? file_put_contents($copy, $stream) : false;
+
+                if ($written === false || $written !== $disk->size($filePath)) {
+                    throw new RuntimeException("Import file could not be read: {$filePath}");
+                }
 
                 return $callback($copy);
             } finally {
@@ -1958,6 +2055,11 @@ class WorkbookImporter
             }
         }
 
+        // Checked the same way, so "2026/04/31" is unreadable rather than 1 May.
+        if (date_parse($text)['warning_count'] > 0) {
+            return null;
+        }
+
         try {
             return Carbon::parse($text)->startOfDay();
         } catch (Throwable) {
@@ -2137,20 +2239,23 @@ class WorkbookImporter
     }
 
     /**
-     * What a row said when it was posted: date, direction, amount and wording.
+     * What a row said when it was posted: date, direction, amount and wording. A `|` or a backslash
+     * in the wording is escaped, so fields can't run into each other; other wording hashes as before.
+     * `$escaped: false` gives what lines posted before the escaping carry.
      *
      * @param  array<string, mixed>  $row
      */
-    private function fingerprint(array $row): string
+    private function fingerprint(array $row, bool $escaped = true): string
     {
         return implode('|', [
             $row['date']->toDateString(),
             $row['flow']->value,
             $row['amount'],
-            sha1(implode('|', array_map(
-                self::normaliseLabel(...),
-                [$row['counterparty'], $row['description'], $row['reference']],
-            ))),
+            sha1(implode('|', array_map(function (mixed $field) use ($escaped): string {
+                $text = self::normaliseLabel(is_string($field) ? $field : null);
+
+                return $escaped ? str_replace(['\\', '|'], ['\\\\', '\\|'], $text) : $text;
+            }, [$row['counterparty'], $row['description'], $row['reference']]))),
         ]);
     }
 

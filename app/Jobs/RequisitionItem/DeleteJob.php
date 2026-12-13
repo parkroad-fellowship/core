@@ -2,7 +2,6 @@
 
 namespace App\Jobs\RequisitionItem;
 
-use App\Enums\PRFRequisitionItemKind;
 use App\Models\Requisition;
 use App\Models\RequisitionItem;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -29,12 +28,8 @@ class DeleteJob
 
             Requisition::lockForChange($requisitionItem->requisition_id);
 
+            // The observer marks a removed charge as discarded.
             $requisitionItem->delete();
-
-            // Removing the suggested charge says no to it, so it is not offered again.
-            if ($requisitionItem->kind === PRFRequisitionItemKind::TRANSACTION_CHARGE) {
-                $requisitionItem->requisition?->update(['charge_suggestion_discarded_at' => now()]);
-            }
         });
     }
 }

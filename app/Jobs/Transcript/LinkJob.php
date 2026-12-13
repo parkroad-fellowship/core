@@ -23,27 +23,30 @@ class LinkJob
 
     public function handle(): Transcript
     {
-        // The session is locked so the AI session filler cannot remove it under the link.
+        // The session is locked so the AI session filler cannot remove it under the link, and the
+        // transcript is re-read under a lock so a concurrent unlink cannot leave it with mixed owners.
         return DB::transaction(function (): Transcript {
             $session = MissionSession::query()
                 ->where('ulid', $this->missionSessionULID)
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($session->mission_id !== $this->transcript->recordingMissionID()) {
+            $transcript = Transcript::query()->whereKey($this->transcript->id)->lockForUpdate()->firstOrFail();
+
+            if ($session->mission_id !== $transcript->recordingMissionID()) {
                 throw ValidationException::withMessages([
                     'mission_session_ulid' => 'The session is not part of the mission this was recorded on.',
                 ]);
             }
 
-            $this->transcript->update([
+            $transcript->update([
                 'mission_session_id' => $session->id,
                 'transcriptable_id' => $session->id,
                 'transcriptable_type' => PRFMorphType::MISSION_SESSION,
                 'linked_by_person_at' => now(),
             ]);
 
-            return $this->transcript;
+            return $transcript;
         });
     }
 }

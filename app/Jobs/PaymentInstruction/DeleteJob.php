@@ -6,6 +6,7 @@ use App\Models\PaymentInstruction;
 use App\Models\Requisition;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class DeleteJob
 {
@@ -20,15 +21,22 @@ class DeleteJob
         $paymentInstruction = PaymentInstruction::query()->where('ulid', $this->ulid)->firstOrFail();
 
         DB::transaction(function () use ($paymentInstruction): void {
-            // A locking read: the row cannot move to another requisition before this commits.
-            $paymentInstruction = PaymentInstruction::query()
+            // Requisition before instruction, the order item changes take, so the two cannot deadlock.
+            Requisition::lockForChange($paymentInstruction->requisition_id);
+
+            $locked = PaymentInstruction::query()
                 ->whereKey($paymentInstruction->getKey())
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            Requisition::lockForChange($paymentInstruction->requisition_id);
+            // It moved before the lock, so the requisition locked above is no longer its own.
+            if ($locked->requisition_id !== $paymentInstruction->requisition_id) {
+                throw ValidationException::withMessages([
+                    'ulid' => 'These payment details moved to another requisition. Try again.',
+                ]);
+            }
 
-            $paymentInstruction->delete();
+            $locked->delete();
         });
     }
 }

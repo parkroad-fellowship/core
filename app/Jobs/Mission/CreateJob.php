@@ -8,6 +8,7 @@ use App\Models\School;
 use App\Models\SchoolTerm;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 
 class CreateJob
 {
@@ -48,10 +49,13 @@ class CreateJob
             $data['capacity'] = $defaults['default_capacity'];
         }
 
-        $mission = Mission::create($data);
+        // One transaction, so a failed course link leaves no mission behind to block a retry.
+        return DB::transaction(function () use ($data): Mission {
+            $mission = Mission::create($data);
 
-        AttachDefaultCoursesJob::dispatchSync($mission);
+            AttachDefaultCoursesJob::dispatchSync($mission);
 
-        return $mission;
+            return $mission;
+        });
     }
 }

@@ -55,6 +55,13 @@ class ApproveJob
                 ]);
             }
 
+            // A rejection may have landed after the approval was validated.
+            if ($requisition->approval_status === PRFApprovalStatus::REJECTED) {
+                throw ValidationException::withMessages([
+                    'ulid' => 'You cannot approve an already rejected requisition.',
+                ]);
+            }
+
             // Checked again on the locked row, as the approver may have been changed since the request
             // was validated. Only the API sends the expected total.
             if (

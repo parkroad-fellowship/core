@@ -56,16 +56,40 @@ class RecordDisbursementJob
 
             throw_if($requisition->paid_outside_ledger_at !== null, RequisitionPaidOutsideLedger::class);
 
-            $lines = $ledger->postDisbursement(
-                requisition: $requisition,
-                account: FinancialAccount::query()->where('ulid', $this->data['financial_account_ulid'])->firstOrFail(),
-                charge: (int) ($this->data['charge'] ?? 0),
-                reference: $this->data['reference'] ?? null,
-                paidOn: filled($this->data['paid_on'] ?? null) ? Carbon::parse($this->data['paid_on']) : null,
-                recordedBy: $this->recordedBy,
-            );
+            $account = FinancialAccount::query()->where('ulid', $this->data['financial_account_ulid'])->firstOrFail();
 
-            if ($lines['isNewPayout']) {
+            // A payout removed during this approval, of this amount from this account, comes back as it
+            // was. What is not given is taken from it; a different charge, reference or date replaces it.
+            $removed = $requisition->removedPayout($account->id);
+            $was = $removed === null ? [] : $requisition->removedPayoutValues($removed);
+            $charge = (int) (array_key_exists('charge', $this->data) ? $this->data['charge'] : $was['charge'] ?? 0);
+            $reference = array_key_exists('reference', $this->data)
+                ? $this->data['reference']
+                : $was['reference'] ?? null;
+            $date = filled($this->data['paid_on'] ?? null) ? $this->data['paid_on'] : $was['paid_on'] ?? null;
+            $paidOn = $date === null ? null : Carbon::parse($date);
+
+            if (
+                $removed !== null
+                && $charge === ($was['charge'] ?? null)
+                && $reference === $removed->reference
+                && $paidOn !== null
+                && $paidOn->isSameDay($removed->transacted_on)
+            ) {
+                $removed->restore();
+            } else {
+                $ledger->postDisbursement(
+                    requisition: $requisition,
+                    account: $account,
+                    charge: $charge,
+                    reference: $reference,
+                    paidOn: $paidOn,
+                    recordedBy: $this->recordedBy,
+                );
+            }
+
+            // Until this approval's payout notice is claimed; the claim stops a second one.
+            if ($requisition->paid_out_notified_at === null) {
                 RequisitionPaidOut::dispatch($requisition);
             }
 

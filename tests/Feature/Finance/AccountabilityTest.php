@@ -129,7 +129,7 @@ it('links to a screen the treasurer can open', function () {
         ->filterTable('month', '2026-03')
         ->assertActionHasUrl(
             TestAction::make('open_event')->table($event),
-            MissionResource::getUrl('view', ['record' => $mission, 'relation' => 1]),
+            MissionResource::getUrl('view', ['record' => $mission, 'relation' => 'finance::tab']),
         )
         ->assertActionHidden(TestAction::make('open_event')->table($other));
 

@@ -271,18 +271,24 @@ class Requisition extends Model implements HasQueryBuilderCapabilities
     /**
      * Approved with money still to be paid out: no live cashbook line yet. Requisitions approved
      * before the cashbook existed, or marked as paid before it (by an import or by hand), were paid
-     * out in the imported history, so they are left out.
+     * out in the imported history, so they are left out, unless the treasurer said it is not paid yet.
      *
      * @param  Builder<Requisition>  $query
      */
     #[Scope]
     protected function awaitingDisbursement(Builder $query): void
     {
+        $cashbookStarted = FinancialAccount::withTrashed()->min('created_at') ?? now();
+
         $query
             ->where('approval_status', PRFApprovalStatus::APPROVED)
             ->where('total_amount', '>', 0)
             ->whereNull('paid_outside_ledger_at')
-            ->where('approved_at', '>=', FinancialAccount::withTrashed()->min('created_at') ?? now())
+            ->where(
+                fn(Builder $approved) => $approved
+                    ->where('approved_at', '>=', $cashbookStarted)
+                    ->orWhereNotNull('payout_confirmed_due_at'),
+            )
             ->whereNotExists(
                 fn(QueryBuilder $entries) => $entries
                     ->select(DB::raw('1'))
@@ -345,6 +351,46 @@ class Requisition extends Model implements HasQueryBuilderCapabilities
     {
         // Approved, and the money has not gone out yet.
         return $this->approval_status === PRFApprovalStatus::APPROVED && !$this->isPaidOut();
+    }
+
+    /**
+     * The payout of this amount removed from the cashbook during the current approval, if any.
+     */
+    public function removedPayout(?int $financialAccountId = null): ?LedgerEntry
+    {
+        return LedgerEntry::onlyTrashed()
+            ->where('source_key', "requisition:{$this->id}:disbursement")
+            ->where('amount', (int) $this->total_amount)
+            ->where('deleted_at', '>=', $this->approved_at ?? $this->created_at)
+            ->when($financialAccountId !== null, fn(Builder $lines) => $lines->where(
+                'financial_account_id',
+                $financialAccountId,
+            ))
+            ->first();
+    }
+
+    /**
+     * What a removed payout said, for recording it again as it was. Empty when there is none.
+     *
+     * @return array{}|array{financial_account_ulid: string|null, charge: int, reference: string|null, paid_on: string}
+     */
+    public function removedPayoutValues(?LedgerEntry $payout = null): array
+    {
+        $payout ??= $this->removedPayout();
+
+        if ($payout === null) {
+            return [];
+        }
+
+        $charge = LedgerEntry::onlyTrashed()->where('source_key', "requisition:{$this->id}:charge")->first();
+        $account = $payout->financialAccount()->first();
+
+        return [
+            'financial_account_ulid' => $account?->ulid,
+            'charge' => $charge->amount ?? 0,
+            'reference' => $payout->reference,
+            'paid_on' => $payout->transacted_on->toDateString(),
+        ];
     }
 
     /**

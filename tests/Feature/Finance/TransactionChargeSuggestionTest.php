@@ -200,6 +200,20 @@ it('removing the charge item counts as discarding', function () {
     expect($this->requisition->fresh()->charge_suggestion_discarded_at)->not->toBeNull();
 });
 
+it('removing the charge item outside the API also counts as discarding', function () {
+    chargeableItem($this->requisition, 4_500);
+    actingAsTenantUser()->postJson(chargeSuggestionRoute('accept', $this->requisition))->assertOk();
+
+    // As the admin panel's delete actions and repeaters do.
+    $this->requisition
+        ->requisitionItems()
+        ->where('kind', PRFRequisitionItemKind::TRANSACTION_CHARGE)
+        ->firstOrFail()
+        ->delete();
+
+    expect($this->requisition->fresh()->charge_suggestion_discarded_at)->not->toBeNull();
+});
+
 it('reports the new amount when items change after accepting', function () {
     chargeableItem($this->requisition, 4_500);
     chargeableItem($this->requisition, 2_500);

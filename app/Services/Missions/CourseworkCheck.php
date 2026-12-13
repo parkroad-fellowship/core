@@ -16,6 +16,9 @@ use Illuminate\Database\Eloquent\Collection;
  */
 class CourseworkCheck
 {
+    /** Applications no longer waiting on approval, so nothing holds them. */
+    public const NOT_HELD = [PRFMissionSubscriptionStatus::APPROVED, PRFMissionSubscriptionStatus::WITHDRAWN];
+
     /**
      * Read afresh each time; lists go through CourseworkLookup instead.
      *
@@ -37,7 +40,7 @@ class CourseworkCheck
     public function isHeld(MissionSubscription $subscription, ?Collection $missing = null): bool
     {
         return (
-            $subscription->status !== PRFMissionSubscriptionStatus::APPROVED
+            !in_array($subscription->status, self::NOT_HELD, true)
             && $subscription->exempted_at === null
             && $this->holdIsOn()
             && ($missing ?? $this->missingFor($subscription))->isNotEmpty()

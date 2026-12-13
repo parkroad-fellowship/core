@@ -3,6 +3,8 @@
 namespace App\Http\Requests\EventSubscription;
 
 use App\Models\EventSubscription;
+use App\Models\Member;
+use App\Models\PRFEvent;
 use App\Rules\EventSubscription\FutureOnly;
 use App\Rules\EventSubscription\Unique;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -27,7 +29,12 @@ class CreateRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'ulid' => ['sometimes', 'ulid', 'lowercase', Rule::unique('event_subscriptions', 'ulid')],
+            'ulid' => [
+                'sometimes',
+                'ulid',
+                'lowercase',
+                Rule::unique('event_subscriptions', 'ulid')->ignore($this->deletedSubscriptionId()),
+            ],
             'event_ulid' => [
                 'required',
                 'exists:prf_events,ulid',
@@ -40,5 +47,28 @@ class CreateRequest extends FormRequest
             ],
             'number_of_attendees' => ['required', 'integer', 'min:1'],
         ];
+    }
+
+    /**
+     * The deleted subscription of this member to this event, which `CreateJob` restores, so it may
+     * come back with its own ulid.
+     */
+    private function deletedSubscriptionId(): ?int
+    {
+        $id = EventSubscription::query()
+            ->onlyTrashed()
+            ->where([
+                'member_id' => Member::query()
+                    ->where('ulid', $this->string('member_ulid')->toString())
+                    ->limit(1)
+                    ->select('id'),
+                'prf_event_id' => PRFEvent::query()
+                    ->where('ulid', $this->string('event_ulid')->toString())
+                    ->limit(1)
+                    ->select('id'),
+            ])
+            ->value('id');
+
+        return is_numeric($id) ? (int) $id : null;
     }
 }

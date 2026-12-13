@@ -43,6 +43,11 @@ class ProcessAudioTranscriptJob implements ShouldQueue
         getRestoredPropertyValue as restoreProperty;
     }
 
+    /**
+     * Names the upload a converted recording came from, so a retry reuses it.
+     */
+    public const SOURCE_MEDIA_UUID = 'source_media_uuid';
+
     public function __construct(
         public Media $media,
         public MissionSession|MissionQuestion|PRFEvent|Mission $transcriptable,
@@ -65,11 +70,12 @@ class ProcessAudioTranscriptJob implements ShouldQueue
         }
 
         $uploadedTo = $this->transcriptable;
-        $audio = $this->convert($converter);
+        // A retry picks up the audio and transcript an earlier attempt already made for this upload.
+        $audio = $this->convertedAudio() ?? $this->convert($converter);
         // Not the same when the session was removed while the upload waited.
-        $transcriptable = $this->transcriptable;
+        $transcriptable = $this->transcriptable = $this->owner();
 
-        $transcript = Transcript::create([
+        $transcript = Transcript::query()->firstOrCreate(['media_id' => $audio->id], [
             'mission_session_id' => $transcriptable instanceof MissionSession ? $transcriptable->id : null,
             'transcriptable_id' => $transcriptable->id,
             'transcriptable_type' => match (true) {
@@ -78,7 +84,6 @@ class ProcessAudioTranscriptJob implements ShouldQueue
                 $transcriptable instanceof Mission => PRFMorphType::MISSION,
                 default => PRFMorphType::EVENT,
             },
-            'media_id' => $audio->id,
             'status' => PRFTranscriptionStatus::NOT_STARTED,
             'recorded_at' => $this->recordedAt === null
                 ? null
@@ -88,7 +93,9 @@ class ProcessAudioTranscriptJob implements ShouldQueue
             'linked_by_person_at' => $transcriptable === $uploadedTo ? null : now(),
         ]);
 
-        SubmitTranscriptionJob::dispatch($transcript);
+        if ($transcript->submitted_at === null) {
+            SubmitTranscriptionJob::dispatch($transcript);
+        }
     }
 
     public function failed(Throwable $exception): void
@@ -98,6 +105,9 @@ class ProcessAudioTranscriptJob implements ShouldQueue
             'transcriptable' => $this->transcriptable->ulid,
             'error' => $exception->getMessage(),
         ]);
+
+        // Attaching the upload again may then start it over; see HandlesMedia::transcribeOnce().
+        $this->media->newQuery()->find($this->media->id)?->forgetCustomProperty('transcription_dispatched')->save();
     }
 
     /**
@@ -137,6 +147,17 @@ class ProcessAudioTranscriptJob implements ShouldQueue
     }
 
     /**
+     * Looked up by upload, not owner: removing a session moves its files to the mission.
+     */
+    private function convertedAudio(): ?Media
+    {
+        return $this->media
+            ->newQuery()
+            ->where('custom_properties->' . self::SOURCE_MEDIA_UUID, $this->media->uuid)
+            ->first();
+    }
+
+    /**
      * Two uploads often share a file name, so each run works in its own directory.
      */
     private function convert(AudioConverterInterface $converter): Media
@@ -162,6 +183,7 @@ class ProcessAudioTranscriptJob implements ShouldQueue
 
             return $this->transcriptable
                 ->addMedia($target)
+                ->withCustomProperties([self::SOURCE_MEDIA_UUID => $this->media->uuid])
                 ->toMediaCollection(match (true) {
                     $this->transcriptable instanceof MissionSession => MissionSession::SESSION_AUDIOS,
                     $this->transcriptable instanceof MissionQuestion => MissionQuestion::QUESTION_ANSWERS,

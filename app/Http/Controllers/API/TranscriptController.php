@@ -19,8 +19,8 @@ class TranscriptController extends Controller
 
     protected function baseQuery(): Builder
     {
-        // Every transcript says which mission and session it is on.
-        return Transcript::query()->with('missionSession.mission');
+        // Every transcript says which mission and session it is on; a mission recording reads its owner.
+        return Transcript::query()->with(['missionSession.mission', 'transcriptable']);
     }
 
     public function link(LinkRequest $request, string $ulid): JsonResource

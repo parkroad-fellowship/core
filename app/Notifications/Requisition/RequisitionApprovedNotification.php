@@ -3,6 +3,7 @@
 namespace App\Notifications\Requisition;
 
 use App\Contracts\HasTargetApp;
+use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFNotificationType;
 use App\Helpers\AppLink;
 use App\Models\Requisition;
@@ -26,17 +27,38 @@ class RequisitionApprovedNotification extends BaseNotification implements HasTar
     ) {}
 
     /**
+     * The payee's notice promises a payout still to come, so it is dropped once the requisition
+     * is paid out or no longer approved by the time it is delivered.
+     */
+    public function shouldSend(object $notifiable, string $channel): bool
+    {
+        if (!$this->forPayee) {
+            return true;
+        }
+
+        $requisition = $this->requisition->fresh();
+
+        return (
+            $requisition !== null
+            && $requisition->approval_status === PRFApprovalStatus::APPROVED
+            && $requisition->paid_out_notified_at === null
+            && !$requisition->isPaidOut()
+        );
+    }
+
+    /**
      * Get the mail representation of the notification.
      */
     public function toMail(object $notifiable): MailMessage
     {
         $requisition = $this->requisition;
+        $greeting = "Hello {$notifiable->full_name},";
 
         // The person being paid is told the amount and what comes next, without the spreadsheet.
         if ($this->forPayee) {
             return new MailMessage()
                 ->subject('Payment approved: ' . PayoutNotices::title($requisition))
-                ->greeting("Hello {$notifiable->full_name},")
+                ->greeting($greeting)
                 ->line(PayoutNotices::approvedSentence($requisition))
                 ->action('Open in the app', AppLink::for($this->appLinkName($notifiable), $this->target()));
         }
@@ -50,7 +72,7 @@ class RequisitionApprovedNotification extends BaseNotification implements HasTar
 
         return new MailMessage()
             ->subject("✅ Requisition Approved - {$eventName}")
-            ->greeting("Hello {$notifiable->full_name},")
+            ->greeting($greeting)
             ->line('Great news! This requisition has been **approved** and is ready for processing.')
             ->line('')
             ->line('**Requisition Details:**')

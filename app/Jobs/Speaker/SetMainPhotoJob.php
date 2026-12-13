@@ -17,7 +17,10 @@ class SetMainPhotoJob
 
     public function handle(): void
     {
+        // Locked like EnsureMainPhotoJob, so a pending repair cannot mark a second photo main.
         DB::transaction(function (): void {
+            Speaker::query()->whereKey($this->speaker->id)->lockForUpdate()->firstOrFail();
+
             foreach ($this->speaker->photos()->get() as $photo) {
                 $photo->setCustomProperty(Speaker::MAIN_PHOTO_PROPERTY, $photo->uuid === $this->mediaUuid)->save();
             }

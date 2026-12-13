@@ -2,8 +2,10 @@
 
 use App\Contracts\Services\AudioConverterInterface;
 use App\Enums\PRFMorphType;
+use App\Jobs\Transcript\LinkJob;
 use App\Jobs\Transcript\ProcessAudioTranscriptJob;
 use App\Jobs\Transcript\SubmitTranscriptionJob;
+use App\Jobs\Transcript\UnlinkJob;
 use App\Models\Mission;
 use App\Models\MissionSession;
 use App\Models\Transcript;
@@ -62,8 +64,9 @@ it('attaches an upload once when it is registered again after the blob is gone',
     Http::fake(['*' => Http::sequence()->push('audio bytes')->push('', 404)]);
     $mission = Mission::factory()->create();
 
-    $first = registerRecording($mission)->assertSuccessful()->json('data.ulid');
-    registerRecording($mission)->assertSuccessful()->assertJsonPath('data.ulid', $first);
+    $first = registerRecording($mission)->assertSuccessful()->json('data.uuid');
+    expect($first)->toBeString()->not->toBeEmpty();
+    registerRecording($mission)->assertSuccessful()->assertJsonPath('data.uuid', $first);
 
     expect($mission->media()->count())->toBe(1);
     Bus::assertDispatchedTimes(ProcessAudioTranscriptJob::class, 1);
@@ -149,6 +152,23 @@ it('links it to a session of the same mission', function () {
         ->toBe($session->id)
         ->and($transcript->linked_by_person_at)
         ->not->toBeNull();
+});
+
+it('links a recording that was unlinked after it was read', function () {
+    $mission = Mission::factory()->create();
+    $from = MissionSession::factory()->create(['mission_id' => $mission->id]);
+    $to = MissionSession::factory()->create(['mission_id' => $mission->id]);
+    $stale = Transcript::factory()->forMissionSession($from)->create();
+
+    UnlinkJob::dispatchSync(Transcript::query()->findOrFail($stale->id));
+    LinkJob::dispatchSync($stale, $to->ulid);
+
+    expect($stale->fresh()?->transcriptable_type)
+        ->toBe(PRFMorphType::MISSION_SESSION)
+        ->and($stale->fresh()?->transcriptable_id)
+        ->toBe($to->id)
+        ->and($stale->fresh()?->mission_session_id)
+        ->toBe($to->id);
 });
 
 it('refuses a session of another mission', function () {

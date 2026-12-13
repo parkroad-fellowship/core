@@ -2,6 +2,7 @@
 
 namespace App\Filament\Widgets;
 
+use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFResponsibleDesk;
 use App\Filament\Resources\Requisitions\RequisitionResource;
 use App\Helpers\Utils;
@@ -15,8 +16,10 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Filament\Widgets\TableWidget as BaseWidget;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
 
 class RequisitionsAwaitingDisbursementWidget extends BaseWidget
@@ -30,15 +33,37 @@ class RequisitionsAwaitingDisbursementWidget extends BaseWidget
         return userCan(FinancialAccount::permission('viewAny'));
     }
 
+    /**
+     * @param  Builder<Requisition>  $query
+     * @param  array<string, mixed>  $data
+     * @return Builder<Requisition>
+     */
+    private static function filterByPayout(Builder $query, array $data): Builder
+    {
+        return match ($data['value'] ?? 'awaiting') {
+            'paid_before_cashbook' => $query
+                ->where('approval_status', PRFApprovalStatus::APPROVED)
+                ->whereNotNull('paid_outside_ledger_at'),
+            default => $query->awaitingDisbursement(),
+        };
+    }
+
     public function table(Table $table): Table
     {
         return $table
-            ->query(
-                Requisition::query()
-                    ->awaitingDisbursement()
-                    ->with(['member', 'accountingEvent'])
-                    ->orderBy('approved_at'),
-            )
+            ->query(Requisition::query()->with(['member', 'accountingEvent'])->orderBy('approved_at'))
+            ->filters([
+                // Marked requisitions leave the list, so the undo has to be reachable from here.
+                SelectFilter::make('show')
+                    ->label('Show')
+                    ->options([
+                        'awaiting' => 'Awaiting payout',
+                        'paid_before_cashbook' => 'Paid before the cashbook',
+                    ])
+                    ->default('awaiting')
+                    ->selectablePlaceholder(false)
+                    ->query(self::filterByPayout(...)),
+            ])
             ->columns([
                 TextColumn::make('ulid')->label('Ref')->copyable()->limit(13),
 
@@ -61,12 +86,22 @@ class RequisitionsAwaitingDisbursementWidget extends BaseWidget
                     ->label('Record disbursement')
                     ->icon('heroicon-o-banknotes')
                     ->color('success')
-                    ->visible(fn(): bool => userCan(LedgerEntry::permission('create')))
+                    ->visible(
+                        fn(Requisition $record): bool => (
+                            userCan(LedgerEntry::permission('create'))
+                            && $record->paid_outside_ledger_at === null
+                        ),
+                    )
                     ->schema([
                         Select::make('financial_account_ulid')
                             ->label('Paid out from')
                             ->options(
                                 fn() => FinancialAccount::query()->active()->orderBy('name')->pluck('name', 'ulid'),
+                            )
+                            ->default(
+                                fn(Requisition $record): ?string => (
+                                    $record->removedPayoutValues()['financial_account_ulid'] ?? null
+                                ),
                             )
                             ->required()
                             ->searchable()
@@ -77,15 +112,30 @@ class RequisitionsAwaitingDisbursementWidget extends BaseWidget
                             ->prefix('KES')
                             ->integer()
                             ->required()
-                            ->default(fn(
-                                Requisition $record,
-                            ): int => Utils::estimateTransferCharge((int) $record->total_amount))
+                            ->default(
+                                fn(
+                                    Requisition $record,
+                                ): int => $record->removedPayoutValues()['charge'] ?? Utils::estimateTransferCharge((int) $record->total_amount),
+                            )
                             ->minValue(0)
                             ->helperText('Estimated from the M-Pesa tariff; change it to what was actually charged.'),
 
-                        TextInput::make('reference')->label('Reference')->maxLength(255),
+                        TextInput::make('reference')
+                            ->label('Reference')
+                            ->maxLength(255)
+                            ->default(
+                                fn(Requisition $record): ?string => $record->removedPayoutValues()['reference'] ?? null,
+                            ),
 
-                        DatePicker::make('paid_on')->label('Paid on')->native(false)->maxDate(now())->default(now()),
+                        DatePicker::make('paid_on')
+                            ->label('Paid on')
+                            ->native(false)
+                            ->maxDate(now())
+                            ->default(
+                                fn(
+                                    Requisition $record,
+                                ): string => $record->removedPayoutValues()['paid_on'] ?? today()->toDateString(),
+                            ),
                     ])
                     ->modalHeading(
                         fn(Requisition $record): string => 'Pay out KES ' . number_format((int) $record->total_amount),
@@ -117,6 +167,7 @@ class RequisitionsAwaitingDisbursementWidget extends BaseWidget
                         Notification::make()->success()->title('Disbursement recorded')->send();
                     }),
                 RequisitionResource::paidBeforeCashbookAction(),
+                RequisitionResource::notPaidYetAction(),
             ])
             ->description('Approved requisitions whose payout hasn’t been recorded in the cashbook yet.')
             ->emptyStateIcon('heroicon-o-check-badge')

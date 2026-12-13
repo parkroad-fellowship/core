@@ -12,6 +12,7 @@ use App\Filament\Resources\Missions\RelationManagers\MissionSubscriptionsRelatio
 use App\Models\AppSetting;
 use App\Models\Course;
 use App\Models\CourseMember;
+use App\Models\CourseMission;
 use App\Models\Member;
 use App\Models\Mission;
 use App\Models\MissionSubscription;
@@ -22,12 +23,14 @@ use App\Notifications\MissionSubscription\CourseworkMissingNotification;
 use App\Notifications\MissionSubscription\MissionSubscriptionReceivedNotification;
 use App\Notifications\MissionSubscription\MissionSubscriptionStatusChangedNotification;
 use App\Notifications\MissionSubscription\SubscriptionExemptedNotification;
+use App\Rules\MissionSubscription\CourseworkDone;
 use App\States\Mission\Approved;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -54,14 +57,34 @@ it('starts a new mission with the tenant\'s default courses', function () {
     expect($mission->courses()->pluck('courses.ulid')->all())->toBe([$default->ulid]);
 });
 
-it('replaces a mission\'s courses', function () {
+it('keeps no mission when its default courses cannot be attached', function () {
+    $request = actingAsTenantUser();
+    $default = Course::factory()->create();
+    AppSetting::set('missions.default_course_ulids', [$default->ulid], 'missions', 'array');
+    CourseMission::creating(fn() => throw new RuntimeException('Attach failed'));
+
+    $request->postJson(route('api.missions.store'), [
+        'school_term_ulid' => SchoolTerm::factory()->create()->ulid,
+        'mission_type_ulid' => MissionType::factory()->create()->ulid,
+        'school_ulid' => School::factory()->create()->ulid,
+        'start_date' => now()->addWeek()->toDateString(),
+        'end_date' => now()->addWeek()->toDateString(),
+        'start_time' => '08:00',
+        'end_time' => '17:00',
+        'capacity' => 5,
+    ])->assertServerError();
+
+    expect(Mission::query()->count())->toBe(0);
+});
+
+it('replaces a mission\'s courses', function (string $method) {
     $request = actingAsTenantUser(['missions secretary']);
     $mission = Mission::factory()->create();
     [$old, $new] = Course::factory()->count(2)->create()->all();
     $mission->courses()->attach($old);
 
     $request
-        ->putJson(route('api.missions.update-courses', ['ulid' => $mission->ulid]), [
+        ->json($method, route('api.missions.update-courses', ['ulid' => $mission->ulid]), [
             'course_ulids' => [$new->ulid],
         ])
         ->assertOk()
@@ -70,7 +93,7 @@ it('replaces a mission\'s courses', function () {
 
     expect($mission->courses()->pluck('courses.ulid')->all())->toBe([$new->ulid]);
     $this->assertDatabaseHas('course_mission', ['course_id' => $new->id, 'tenant_id' => tenancy()->tenant->id]);
-});
+})->with(['PUT', 'PATCH']);
 
 it('refuses a course from another tenant', function () {
     $request = actingAsTenantUser(['missions secretary']);
@@ -390,6 +413,45 @@ it('holds, and clears, every application that is not approved', function () {
     $progress->update(['completion_status' => PRFCompletionStatus::COMPLETE]);
 
     Event::assertDispatched(HeldApplicationCleared::class);
+});
+
+it('neither holds nor clears a withdrawn application', function () {
+    Notification::fake();
+    $request = actingAsTenantUser(['missions secretary']);
+    [$subscription, $course] = heldApplication();
+    $subscription->update(['status' => PRFMissionSubscriptionStatus::WITHDRAWN]);
+
+    $request->getJson(route('api.mission-subscriptions.index'))->assertOk()->assertJsonPath('data.0.is_held', false);
+
+    $progress = CourseMember::factory()->create([
+        'course_id' => $course->id,
+        'member_id' => $subscription->member_id,
+    ]);
+    Event::fake([HeldApplicationCleared::class]);
+    $progress->update(['completion_status' => PRFCompletionStatus::COMPLETE]);
+
+    Event::assertNotDispatched(HeldApplicationCleared::class);
+});
+
+it('does not pass an exemption to another member put on the application', function () {
+    Notification::fake();
+    // Seeds the roles that onboarding the factory member assigns.
+    actingAsTenantUser();
+    [$subscription] = heldApplication();
+    $subscription->forceFill(['exempted_by' => auth()->id(), 'exempted_at' => now()])->save();
+    $other = Member::factory()->create();
+
+    $rule = Validator::make(['status' => PRFMissionSubscriptionStatus::APPROVED->value], [
+        'status' => [new CourseworkDone($subscription->mission_id, $other->id, $subscription)],
+    ]);
+
+    expect($rule->fails())
+        ->toBeTrue()
+        ->and(fn() => $subscription->update([
+            'member_id' => $other->id,
+            'status' => PRFMissionSubscriptionStatus::APPROVED,
+        ]))
+        ->toThrow(CourseworkMissing::class);
 });
 
 it('reads coursework and exemptors once however many subscriptions are listed', function (

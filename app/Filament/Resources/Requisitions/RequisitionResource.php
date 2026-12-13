@@ -1013,6 +1013,9 @@ class RequisitionResource extends Resource
      */
     public static function disbursementFields(bool $accountRequired = false, bool $perPayout = true): array
     {
+        // Recording again after a payout was removed starts from what it said. An approval starts blank.
+        $removed = fn(?Requisition $record): array => $accountRequired ? $record?->removedPayoutValues() ?? [] : [];
+
         return [
             Section::make('Paid out from')
                 ->description(
@@ -1035,6 +1038,9 @@ class RequisitionResource extends Resource
                         )
                         ->searchable()
                         ->preload()
+                        ->default(
+                            fn(?Requisition $record): ?string => $removed($record)['financial_account_ulid'] ?? null,
+                        )
                         ->required($accountRequired)
                         ->placeholder($accountRequired ? 'Select account…' : 'Leave blank to skip the cashbook')
                         ->helperText(
@@ -1052,7 +1058,7 @@ class RequisitionResource extends Resource
                                 ->prefix('KES')
                                 ->integer()
                                 ->minValue(0)
-                                ->default(0)
+                                ->default(fn(?Requisition $record): int => $removed($record)['charge'] ?? 0)
                                 ->hint(fn(?Requisition $record): ?string => $record instanceof Requisition
                                     ? 'Estimated charge: KES '
                                         . number_format(Utils::getCharge(
@@ -1065,13 +1071,16 @@ class RequisitionResource extends Resource
                             TextInput::make('reference')
                                 ->label('Reference')
                                 ->maxLength(255)
+                                ->default(fn(?Requisition $record): ?string => $removed($record)['reference'] ?? null)
                                 ->placeholder('M-Pesa code or bank slip'),
                         ]),
 
                     DatePicker::make('paid_on')
                         ->label('Paid on')
                         ->native(false)
-                        ->default(today())
+                        ->default(
+                            fn(?Requisition $record): string => $removed($record)['paid_on'] ?? today()->toDateString(),
+                        )
                         ->maxDate(today())
                         ->helperText('Date the money left the account'),
                 ]),

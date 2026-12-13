@@ -122,6 +122,18 @@ it('does not abandon an import whose status has moved on', function () {
     Notification::assertNothingSent();
 });
 
+it('does not abandon an import a worker started after it was read', function () {
+    $import = uploadedImport(PRFProcessingStatus::PROCESSING);
+    $this->travel(7)->hours();
+    $stale = $import->fresh();
+    $import->fresh()->touch();
+
+    $stale->abandon('The import did not finish within 6 hours.');
+
+    expect($import->fresh()->status)->toBe(PRFProcessingStatus::PROCESSING);
+    Storage::disk('azure')->assertExists($import->file_path);
+});
+
 it('touches the import when the job starts it', function () {
     $import = uploadedImport(PRFProcessingStatus::PROCESSING);
     $this->travel(5)->hours();
