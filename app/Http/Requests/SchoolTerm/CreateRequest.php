@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\SchoolTerm;
 
+use App\Enums\PRFActiveStatus;
 use App\Models\SchoolTerm;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -26,7 +27,7 @@ class CreateRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'max:255'],
             'year' => ['required', 'integer'],
-            'is_active' => ['sometimes', 'boolean'],
+            'is_active' => ['sometimes', 'required', 'integer', 'in:' . implode(',', PRFActiveStatus::getElements())],
         ];
     }
 }
