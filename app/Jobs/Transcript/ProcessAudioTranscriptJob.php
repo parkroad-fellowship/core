@@ -11,7 +11,9 @@ use App\Models\MissionQuestion;
 use App\Models\MissionSession;
 use App\Models\PRFEvent;
 use App\Models\Transcript;
+use Illuminate\Contracts\Database\ModelIdentifier;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Attributes\Backoff;
 use Illuminate\Queue\Attributes\MaxExceptions;
@@ -37,7 +39,9 @@ use Throwable;
 #[Timeout(540)]
 class ProcessAudioTranscriptJob implements ShouldQueue
 {
-    use Queueable;
+    use Queueable {
+        getRestoredPropertyValue as restoreProperty;
+    }
 
     public function __construct(
         public Media $media,
@@ -60,8 +64,10 @@ class ProcessAudioTranscriptJob implements ShouldQueue
             return;
         }
 
-        $transcriptable = $this->transcriptable;
+        $uploadedTo = $this->transcriptable;
         $audio = $this->convert($converter);
+        // Not the same when the session was removed while the upload waited.
+        $transcriptable = $this->transcriptable;
 
         $transcript = Transcript::create([
             'mission_session_id' => $transcriptable instanceof MissionSession ? $transcriptable->id : null,
@@ -78,6 +84,8 @@ class ProcessAudioTranscriptJob implements ShouldQueue
                 ? null
                 : Carbon::parse($this->recordedAt)->setTimezone(config()->string('app.timezone')),
             'duration_seconds' => $this->durationSeconds,
+            // As for any recording a removed session gives back: the session filler leaves it.
+            'linked_by_person_at' => $transcriptable === $uploadedTo ? null : now(),
         ]);
 
         SubmitTranscriptionJob::dispatch($transcript);
@@ -90,6 +98,42 @@ class ProcessAudioTranscriptJob implements ShouldQueue
             'transcriptable' => $this->transcriptable->ulid,
             'error' => $exception->getMessage(),
         ]);
+    }
+
+    /**
+     * A force deleted session must not fail the job before it runs; handle() finds the mission.
+     *
+     * @param  mixed  $value
+     * @return mixed
+     */
+    protected function getRestoredPropertyValue($value)
+    {
+        try {
+            return $this->restoreProperty($value);
+        } catch (ModelNotFoundException $exception) {
+            if (!$value instanceof ModelIdentifier || $value->class !== MissionSession::class) {
+                throw $exception;
+            }
+
+            return new MissionSession()->forceFill(['id' => $value->id]);
+        }
+    }
+
+    /**
+     * The mission, in place of a session removed since the upload.
+     */
+    private function owner(): MissionSession|MissionQuestion|PRFEvent|Mission
+    {
+        $owner = $this->transcriptable;
+
+        if (!$owner instanceof MissionSession || MissionSession::query()->whereKey($owner->id)->exists()) {
+            return $owner;
+        }
+
+        // Removing the session moved its files to the mission.
+        $mission = $this->media->refresh()->model;
+
+        return $mission instanceof Mission ? $mission : Mission::query()->findOrFail($owner->mission_id);
     }
 
     /**
@@ -112,6 +156,9 @@ class ProcessAudioTranscriptJob implements ShouldQueue
             }
 
             $converter->toSpeechWav($source, $target);
+
+            // Asked after the slow part, to catch a removal made during it.
+            $this->transcriptable = $this->owner();
 
             return $this->transcriptable
                 ->addMedia($target)

@@ -2,11 +2,13 @@
 
 use App\Contracts\Services\AudioConverterInterface;
 use App\Contracts\Services\SpeechToTextServiceInterface;
+use App\Enums\PRFMorphType;
 use App\Enums\PRFTranscriptionStatus;
 use App\Jobs\Transcript\PollTranscriptStatusJob;
 use App\Jobs\Transcript\ProcessAudioTranscriptJob;
 use App\Jobs\Transcript\SubmitTranscriptionJob;
 use App\Models\Media;
+use App\Models\Mission;
 use App\Models\MissionSession;
 use App\Models\Transcript;
 use App\Services\SpeechToText\SpeechTranscriptParser;
@@ -296,3 +298,45 @@ describe('polling', function () {
             ->toBe('Invalid audio');
     });
 });
+
+it('keeps the original upload with the mission when its session is removed', function () {
+    actingAsTenantUser();
+    Queue::fake();
+    $session = MissionSession::factory()->create();
+    $original = uploadedRecording($session);
+    runProcessing($original, $session);
+
+    $session->forceDelete();
+
+    expect($original->fresh()->model_id)
+        ->toBe($session->mission_id)
+        ->and($original->fresh()->collection_name)
+        ->toBe(MissionSession::SESSION_AUDIOS)
+        ->and(Transcript::query()->sole()->media->collection_name)
+        ->toBe(Mission::MISSION_RECORDINGS);
+    Storage::disk('public')->assertExists($original->fresh()->getPathRelativeToRoot());
+});
+
+it('sends a queued upload to the mission when its session is removed first', function (string $how) {
+    actingAsTenantUser();
+    Queue::fake();
+    $session = MissionSession::factory()->create();
+    $original = uploadedRecording($session);
+    $queued = serialize(new ProcessAudioTranscriptJob($original, $session));
+
+    $session->{$how}();
+    app()->call([unserialize($queued), 'handle']);
+
+    $transcript = Transcript::query()->sole();
+    expect($transcript->transcriptable_type)
+        ->toBe(PRFMorphType::MISSION)
+        ->and($transcript->transcriptable_id)
+        ->toBe($session->mission_id)
+        ->and($transcript->mission_session_id)
+        ->toBeNull()
+        ->and($transcript->linked_by_person_at)
+        ->not
+        ->toBeNull()
+        ->and($transcript->media->model_id)
+        ->toBe($session->mission_id);
+})->with(['delete', 'forceDelete']);

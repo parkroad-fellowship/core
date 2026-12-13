@@ -28,46 +28,41 @@ class MissionSessionObserver
 
     private function returnRecordings(MissionSession $session): void
     {
-        Transcript::withTrashed()
-            ->where(fn($query) => $query
-                ->where('mission_session_id', $session->id)
-                ->orWhere(fn($query) => $query->where('transcriptable_type', PRFMorphType::MISSION_SESSION)->where(
-                    'transcriptable_id',
-                    $session->id,
-                )))
-            ->get()
-            ->each(function (Transcript $recording) use ($session): void {
-                // Older rows name the session only as their owner.
-                $recording->mission_session_id = $session->id;
+        $recordings = Transcript::withTrashed()->where(fn($query) => $query
+            ->where('mission_session_id', $session->id)
+            ->orWhere(fn($query) => $query->where('transcriptable_type', PRFMorphType::MISSION_SESSION)->where(
+                'transcriptable_id',
+                $session->id,
+            )))->get();
 
-                // Unlinking marks it as placed by a person, so the session filler leaves it alone.
-                UnlinkJob::dispatchSync($recording);
+        foreach ($recordings as $recording) {
+            // Older rows name the session only as their owner.
+            $recording->mission_session_id = $session->id;
 
-                $this->moveFiles($session, $recording);
-            });
+            // Unlinking marks it as placed by a person, so the session filler leaves it alone.
+            UnlinkJob::dispatchSync($recording);
+        }
+
+        $this->moveFiles($session, $recordings->pluck('media_id')->all());
     }
 
     /**
-     * A recording uploaded straight onto the session has its files there, and they would go with
-     * it. Stored paths depend only on the media id, so re-owning a file does not move it.
+     * Every file on the session goes to the mission, including originals and uploads still waiting
+     * to be processed, or a force delete would destroy them. Only the audio a transcript plays
+     * joins the mission's recordings; the rest keep their collection, so an original does not show
+     * as a second recording. Stored paths depend only on the media id, so nothing moves on disk.
+     *
+     * @param  array<int, int>  $playedIDs
      */
-    private function moveFiles(MissionSession $session, Transcript $recording): void
+    private function moveFiles(MissionSession $session, array $playedIDs): void
     {
-        foreach ([
-            Mission::MISSION_RECORDINGS => $recording->media,
-            Transcript::TRANSCRIPT_TEXT => $recording->textFile,
-        ] as $collection => $file) {
-            if (
-                $file?->getAttribute('model_type') !== $session->getMorphClass()
-                || (int) $file->getAttribute('model_id') !== $session->id
-            ) {
-                continue;
-            }
-
+        foreach ($session->media()->get() as $file) {
             $file->forceFill([
                 'model_type' => new Mission()->getMorphClass(),
                 'model_id' => $session->mission_id,
-                'collection_name' => $collection,
+                'collection_name' => in_array($file->getKey(), $playedIDs)
+                    ? Mission::MISSION_RECORDINGS
+                    : $file->getAttribute('collection_name'),
             ])->save();
         }
     }
