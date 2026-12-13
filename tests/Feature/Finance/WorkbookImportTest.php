@@ -11,6 +11,7 @@ use App\Models\LedgerImport;
 use App\Services\Finance\ChartOfAccounts;
 use App\Services\Finance\Ledger;
 use App\Services\Finance\WorkbookImporter;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
@@ -53,9 +54,14 @@ function cashbook(array $sheets, array $unloaded = []): string
                 'F' => $payments,
                 'I' => $desk,
             ] as $column => $value) {
-                if ($value !== null) {
-                    $sheet->setCellValue($column . $number, $value);
+                if ($value === null) {
+                    continue;
                 }
+
+                // Explicit type: an earlier export in the same process leaves a text-only value binder behind.
+                is_string($value) && str_starts_with($value, '=')
+                    ? $sheet->setCellValueExplicit($column . $number, $value, DataType::TYPE_FORMULA)
+                    : $sheet->setCellValue($column . $number, $value);
             }
         }
     }
