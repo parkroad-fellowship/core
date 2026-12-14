@@ -3,6 +3,7 @@
 namespace App\Http\Requests\MissionSubscription;
 
 use App\Enums\PRFMissionRole;
+use App\Enums\PRFMissionSubscriptionStatus;
 use App\Models\Mission;
 use App\Models\MissionSubscription;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -20,8 +21,26 @@ class UpdateRequest extends FormRequest
             return false;
         }
 
-        // Members hold the permission above; setting a role on a team is for those who run missions.
-        return !$this->changesMissionRole() || $this->user()->can(Mission::permission('edit'));
+        // Members hold the permission above, so those who do not run missions may only withdraw themselves.
+        return $this->user()->can(Mission::permission('edit')) || $this->withdrawsOwnApplication();
+    }
+
+    private function withdrawsOwnApplication(): bool
+    {
+        $status = $this->input('status');
+        $subscription = $this->subscription();
+
+        return (
+            is_numeric($status)
+            && PRFMissionSubscriptionStatus::tryFrom((int) $status) === PRFMissionSubscriptionStatus::WITHDRAWN
+            && $subscription?->member?->user_id === $this->user()->id
+            && !$this->changesMissionRole()
+        );
+    }
+
+    private function subscription(): ?MissionSubscription
+    {
+        return MissionSubscription::query()->where('ulid', $this->route('ulid'))->first();
     }
 
     /**
@@ -35,7 +54,7 @@ class UpdateRequest extends FormRequest
             return false;
         }
 
-        $subscription = MissionSubscription::query()->where('ulid', $this->route('ulid'))->first();
+        $subscription = $this->subscription();
 
         // With none recorded, only the column default is no change.
         $current = $subscription?->mission_role ?? PRFMissionRole::MEMBER;

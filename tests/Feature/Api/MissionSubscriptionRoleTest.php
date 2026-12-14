@@ -73,6 +73,50 @@ it('does not let an ordinary member set a mission role', function () {
     expect($subscription->refresh()->mission_role)->toBe(PRFMissionRole::MEMBER);
 });
 
+function ownApplication(User $user, PRFMissionSubscriptionStatus $status): MissionSubscription
+{
+    return MissionSubscription::factory()->create([
+        'member_id' => Member::factory()->create(['user_id' => $user->id])->id,
+        'status' => $status,
+        'mission_role' => PRFMissionRole::MEMBER,
+    ]);
+}
+
+it('lets an ordinary member withdraw their own application', function () {
+    $user = User::factory()->create();
+    $actor = actingAsStaticUser($user, ['member']);
+    $subscription = ownApplication($user, PRFMissionSubscriptionStatus::APPROVED);
+
+    $actor->putJson(route('api.mission-subscriptions.update', ['ulid' => $subscription->ulid]), [
+        'status' => PRFMissionSubscriptionStatus::WITHDRAWN->value,
+    ])->assertOk();
+
+    expect($subscription->refresh()->status)->toBe(PRFMissionSubscriptionStatus::WITHDRAWN);
+});
+
+it('does not let an ordinary member approve their own application', function () {
+    $user = User::factory()->create();
+    $actor = actingAsStaticUser($user, ['member']);
+    $subscription = ownApplication($user, PRFMissionSubscriptionStatus::PENDING);
+
+    $actor->putJson(route('api.mission-subscriptions.update', ['ulid' => $subscription->ulid]), [
+        'status' => PRFMissionSubscriptionStatus::APPROVED->value,
+    ])->assertForbidden();
+
+    expect($subscription->refresh()->status)->toBe(PRFMissionSubscriptionStatus::PENDING);
+});
+
+it('does not let an ordinary member withdraw someone else', function () {
+    $actor = actingAsStaticUser(User::factory()->create(), ['member']);
+    $subscription = approvedSubscription();
+
+    $actor->putJson(route('api.mission-subscriptions.update', ['ulid' => $subscription->ulid]), [
+        'status' => PRFMissionSubscriptionStatus::WITHDRAWN->value,
+    ])->assertForbidden();
+
+    expect($subscription->refresh()->status)->toBe(PRFMissionSubscriptionStatus::APPROVED);
+});
+
 it('checks for a clash before telling the member about a new application', function () {
     actingAsTenantUser();
     $mission = Mission::factory()->create();
