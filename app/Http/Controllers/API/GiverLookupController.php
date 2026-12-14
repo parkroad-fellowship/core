@@ -33,7 +33,7 @@ class GiverLookupController extends Controller
             ->whereNotNull('giver_phone');
 
         foreach ($words as $word) {
-            $query->where('counterparty', 'like', '%' . addcslashes($word, '%_\\') . '%');
+            $query->whereLike('counterparty', '%' . addcslashes($word, '%_\\') . '%');
         }
 
         $givers = $query

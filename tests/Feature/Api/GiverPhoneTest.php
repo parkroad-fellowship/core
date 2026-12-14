@@ -51,7 +51,7 @@ describe('previous givers', function () {
                 'receipt_number' => "PRF-2026-00001{$index}",
                 'counterparty' => 'John Kamau Doe',
                 'giver_phone' => $phone,
-                'transacted_on' => "2026-03-0{$index}",
+                'transacted_on' => '2026-03-0' . ($index + 1),
             ]);
         }
         LedgerEntry::factory()->create([
