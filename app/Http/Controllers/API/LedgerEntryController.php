@@ -4,10 +4,12 @@ namespace App\Http\Controllers\API;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\LedgerEntry\CreateRequest;
+use App\Http\Requests\LedgerEntry\GiverPhoneRequest;
 use App\Http\Requests\LedgerEntry\UpdateRequest;
 use App\Http\Resources\LedgerEntry\Resource;
 use App\Jobs\LedgerEntry\CreateJob;
 use App\Jobs\LedgerEntry\DeleteJob;
+use App\Jobs\LedgerEntry\UpdateGiverPhoneJob;
 use App\Jobs\LedgerEntry\UpdateJob;
 use App\Models\LedgerEntry;
 use Illuminate\Http\JsonResponse;
@@ -40,6 +42,13 @@ class LedgerEntryController extends Controller
     public function update(UpdateRequest $request, string $ulid): Resource
     {
         UpdateJob::dispatchSync([...$request->validated()], $ulid);
+
+        return $this->showResource($ulid);
+    }
+
+    public function updateGiverPhone(GiverPhoneRequest $request, string $ulid): Resource
+    {
+        UpdateGiverPhoneJob::dispatchSync($ulid, $request->string('giver_phone')->toString());
 
         return $this->showResource($ulid);
     }

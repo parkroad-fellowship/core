@@ -420,6 +420,7 @@ Route::middleware([
         'prefix' => 'v1/givers',
         'as' => 'api.givers.',
     ], function () {
+        Route::get('/', [GiverLookupController::class, 'index'])->name('index');
         Route::get('/lookup', [GiverLookupController::class, 'lookup'])->name('lookup');
     });
 
@@ -431,6 +432,9 @@ Route::middleware([
         Route::post('/', [LedgerEntryController::class, 'store'])->name('store');
         Route::get('/{ulid}', [LedgerEntryController::class, 'show'])->name('show');
         Route::match(['put', 'patch'], '/{ulid}', [LedgerEntryController::class, 'update'])->name('update');
+        Route::match(['put', 'patch'], '/{ulid}/giver-phone', [LedgerEntryController::class, 'updateGiverPhone'])->name(
+            'giver-phone',
+        );
         Route::delete('/{ulid}', [LedgerEntryController::class, 'destroy'])->name('destroy');
     });
 
