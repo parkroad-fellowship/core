@@ -20,7 +20,7 @@ class GiverLookupController extends Controller
     /**
      * Earlier givers whose name has every word searched for, latest first, one per number.
      */
-    public function index(SearchRequest $request): AnonymousResourceCollection
+    public function search(SearchRequest $request): AnonymousResourceCollection
     {
         $words = preg_split('/\s+/', $request->string('search')->trim()->toString(), -1, PREG_SPLIT_NO_EMPTY) ?: [];
 

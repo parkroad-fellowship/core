@@ -132,19 +132,18 @@ it('checks for a clash before telling the member about a new application', funct
     Bus::assertChained([IdentifyConflictJob::class, NotifyMemberJob::class]);
 });
 
-it('lets a member approve when the role sent is the one already held', function () {
-    $actor = actingAsStaticUser(User::factory()->create(), ['member']);
-    $subscription = MissionSubscription::factory()->create([
-        'status' => PRFMissionSubscriptionStatus::PENDING,
-        'mission_role' => PRFMissionRole::LEADER,
-    ]);
+it('lets a member withdraw when the role sent is the one already held', function () {
+    $user = User::factory()->create();
+    $actor = actingAsStaticUser($user, ['member']);
+    $subscription = ownApplication($user, PRFMissionSubscriptionStatus::APPROVED);
+    $subscription->update(['mission_role' => PRFMissionRole::LEADER]);
 
     $actor->putJson(route('api.mission-subscriptions.update', ['ulid' => $subscription->ulid]), [
-        'status' => PRFMissionSubscriptionStatus::APPROVED->value,
+        'status' => PRFMissionSubscriptionStatus::WITHDRAWN->value,
         'mission_role' => PRFMissionRole::LEADER->value,
     ])->assertOk();
 
     expect($subscription->refresh())
         ->mission_role->toBe(PRFMissionRole::LEADER)
-        ->status->toBe(PRFMissionSubscriptionStatus::APPROVED);
+        ->status->toBe(PRFMissionSubscriptionStatus::WITHDRAWN);
 });

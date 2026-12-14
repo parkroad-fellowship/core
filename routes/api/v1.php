@@ -420,7 +420,7 @@ Route::middleware([
         'prefix' => 'v1/givers',
         'as' => 'api.givers.',
     ], function () {
-        Route::get('/', [GiverLookupController::class, 'index'])->name('index');
+        Route::get('/', [GiverLookupController::class, 'search'])->name('index');
         Route::get('/lookup', [GiverLookupController::class, 'lookup'])->name('lookup');
     });
 
