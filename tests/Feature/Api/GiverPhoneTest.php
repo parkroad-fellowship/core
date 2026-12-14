@@ -45,14 +45,12 @@ describe('giver phone', function () {
 });
 
 describe('previous givers', function () {
-    it('finds them by name, once per number, without ids of related records', function () {
-        $member = Member::factory()->create();
+    it('finds them by name, once per number', function () {
         foreach (['0712 345 678', '+254712345678'] as $index => $phone) {
             LedgerEntry::factory()->create([
                 'receipt_number' => "PRF-2026-00001{$index}",
                 'counterparty' => 'John Kamau Doe',
                 'giver_phone' => $phone,
-                'member_id' => $member->id,
                 'transacted_on' => "2026-03-0{$index}",
             ]);
         }
@@ -68,7 +66,6 @@ describe('previous givers', function () {
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.name', 'John Kamau Doe')
             ->assertJsonPath('data.0.phone', '+254712345678')
-            ->assertJsonPath('data.0.member.ulid', $member->ulid)
             ->assertJsonMissingPath('data.0.member_ulid');
     });
 

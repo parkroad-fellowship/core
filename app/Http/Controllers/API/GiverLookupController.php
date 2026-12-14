@@ -25,7 +25,6 @@ class GiverLookupController extends Controller
         $words = preg_split('/\s+/', $request->string('search')->trim()->toString(), -1, PREG_SPLIT_NO_EMPTY) ?: [];
 
         $query = LedgerEntry::query()
-            ->with('member')
             ->whereNotNull('receipt_number')
             // Refunds and tokens are receipted too, but nobody gave them.
             ->whereNull('refund_id')

@@ -20,8 +20,6 @@ class Resource extends JsonResource
 
             'name' => $this->counterparty,
             'phone' => $this->giver_phone,
-
-            'member' => new \App\Http\Resources\Member\Resource($this->whenLoaded('member')),
         ];
     }
 }
