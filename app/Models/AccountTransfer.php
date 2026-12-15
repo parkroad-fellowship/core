@@ -24,6 +24,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * only the charge is an expense.
  */
 #[Fillable([
+    'ulid',
     'from_financial_account_id',
     'to_financial_account_id',
     'amount',

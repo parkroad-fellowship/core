@@ -43,6 +43,7 @@ class CreateJob
             return $this->recordPledgeInstallment($pledgeULID, $sendReceipt);
         }
 
+        // A membership fee line settles its membership as it is saved.
         $entry = DB::transaction(function () use ($ledger): LedgerEntry {
             $attributes = $this->resolveULIDs($this->data, [
                 'financial_account_ulid' => FinancialAccount::class,
@@ -52,13 +53,7 @@ class CreateJob
                 'membership_ulid' => Membership::class,
             ]);
 
-            $entry = $ledger->post($attributes);
-
-            if ($entry->membership_id !== null) {
-                $entry->membership?->update(['amount' => $entry->amount, 'approved' => true]);
-            }
-
-            return $entry;
+            return $ledger->post($attributes);
         });
 
         if ($entry->receipt_number !== null) {
@@ -81,6 +76,7 @@ class CreateJob
                 'giver_phone',
             ]),
             'pledge_ulid' => $pledgeULID,
+            'ledger_entry_ulid' => $this->data['ulid'] ?? null,
             'fulfilled_on' => $this->data['transacted_on'] ?? null,
             'notes' => $this->data['description'] ?? null,
             'send_receipt' => $sendReceipt,

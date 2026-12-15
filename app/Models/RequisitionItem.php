@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Contracts\HasQueryBuilderCapabilities;
+use App\Enums\PRFRequisitionItemKind;
 use App\Models\Concerns\HasModelPermissions;
 use App\Models\Concerns\HasULID;
 use App\Observers\RequisitionItemObserver;
@@ -25,6 +26,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
     'unit_price',
     'quantity',
     'total_price',
+    'kind',
 ])]
 #[ObservedBy(RequisitionItemObserver::class)]
 class RequisitionItem extends Model implements HasQueryBuilderCapabilities
@@ -35,12 +37,17 @@ class RequisitionItem extends Model implements HasQueryBuilderCapabilities
     use LogsActivity;
     use SoftDeletes;
 
+    protected $attributes = [
+        'kind' => PRFRequisitionItemKind::NORMAL->value,
+    ];
+
     protected function casts(): array
     {
         return [
             'unit_price' => 'integer',
             'quantity' => 'integer',
             'total_price' => 'integer',
+            'kind' => PRFRequisitionItemKind::class,
         ];
     }
 
@@ -72,6 +79,17 @@ class RequisitionItem extends Model implements HasQueryBuilderCapabilities
                 $query->where('item_name', 'like', '%' . $value . '%');
             }),
         ];
+    }
+
+    /**
+     * Whether the requisition already has its one transaction-charge item.
+     */
+    public static function hasChargeItem(int $requisitionId): bool
+    {
+        return self::query()
+            ->where('requisition_id', $requisitionId)
+            ->where('kind', PRFRequisitionItemKind::TRANSACTION_CHARGE)
+            ->exists();
     }
 
     /**

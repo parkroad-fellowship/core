@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands\Requisition;
 
+use App\Console\Concerns\RunsForOneTenant;
 use App\Jobs\Requisition\ApproveJob;
 use App\Jobs\Requisition\RejectJob;
 use App\Models\Member;
@@ -10,12 +11,14 @@ use Illuminate\Console\Command;
 
 class TestApproval extends Command
 {
+    use RunsForOneTenant;
+
     /**
      * The name and signature of the console command.
      *
      * @var string
      */
-    protected $signature = 'prf:requisitions:test-approval';
+    protected $signature = 'prf:requisitions:test-approval {--tenant= : The id of the tenant to run for}';
 
     /**
      * The console command description.
@@ -28,6 +31,11 @@ class TestApproval extends Command
      * Execute the console command.
      */
     public function handle(): int
+    {
+        return $this->forTenantOption(fn(): int => $this->runForTenant());
+    }
+
+    private function runForTenant(): int
     {
         $r = Requisition::query()->has('paymentInstruction')->has('requisitionItems')->firstOrFail();
 

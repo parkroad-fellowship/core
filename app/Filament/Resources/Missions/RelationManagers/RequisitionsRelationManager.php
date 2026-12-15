@@ -6,12 +6,14 @@ use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFMorphType;
 use App\Enums\PRFPaymentMethod;
 use App\Enums\PRFResponsibleDesk;
+use App\Filament\Resources\Requisitions\RequisitionResource;
 use App\Jobs\Requisition\RecallJob;
 use App\Jobs\Requisition\RequestReviewJob;
 use App\Models\AccountingEvent;
 use App\Models\Member;
 use App\Models\Requisition;
 use Carbon\Carbon;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
@@ -107,6 +109,7 @@ class RequisitionsRelationManager extends RelationManager
                                 ->required()
                                 ->preload()
                                 ->placeholder('Select appointed approver')
+                                ->rule(fn(?Requisition $record): Closure => RequisitionResource::notYourself($record))
                                 ->helperText('Choose who should approve this requisition'),
                         ]),
 
@@ -239,8 +242,8 @@ class RequisitionsRelationManager extends RelationManager
                                             TextInput::make('amount')
                                                 ->label('Amount')
                                                 ->numeric()
-                                                ->required()
-                                                ->minValue(0)
+                                                ->disabled()
+                                                ->dehydrated(false)
                                                 ->prefix('KES')
                                                 ->placeholder('0.00')
                                                 ->live()
@@ -260,7 +263,7 @@ class RequisitionsRelationManager extends RelationManager
                                                         ? 'Total items: KES ' . number_format($totalAmount)
                                                         : '';
                                                 })
-                                                ->helperText('Amount to be paid'),
+                                                ->helperText('Follows the requisition total'),
 
                                             TextInput::make('reference')
                                                 ->label('Reference/Description')
@@ -660,14 +663,16 @@ class RequisitionsRelationManager extends RelationManager
                                 Requisition $record,
                             ) => "Are you sure you want to recall requisition {$record->ulid}? All approvers and desk members will be notified not to take any action on this requisition.",
                         )
-                        ->action(function (Requisition $record): void {
-                            RecallJob::dispatchSync(
+                        ->action(function (Requisition $record, Action $action): void {
+                            if (!RequisitionResource::attempt(fn() => RecallJob::dispatchSync(
                                 $record->ulid,
                                 [
                                     'approval_notes' => 'Requisition recalled by requester',
                                 ],
                                 Auth::id(),
-                            );
+                            ))) {
+                                $action->cancel();
+                            }
                         })
                         ->successNotificationTitle('Requisition recalled successfully'),
                 ])

@@ -2,8 +2,8 @@
 
 namespace App\Http\Requests\Requisition;
 
-use App\Enums\PRFApprovalStatus;
 use App\Models\Requisition;
+use App\Rules\ScalarOrNull;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -29,9 +29,15 @@ class UpdateRequest extends FormRequest
             'requisition_date' => ['sometimes', 'required', 'date'],
             'responsible_desk' => ['sometimes', 'required', 'integer'],
             'remarks' => ['nullable', 'string'],
-            'total_amount' => ['sometimes', 'required', 'integer', 'min:0'],
-            'approval_status' => ['sometimes', 'integer', 'in:' . implode(',', PRFApprovalStatus::getElements())],
-            'approval_notes' => ['nullable', 'string'],
+            // What the fields held when the edit began; see RefusesStaleEdits.
+            'base' => ['sometimes', 'array'],
+            'own' => ['sometimes', 'array'],
+            'own.*' => ['array'],
+            'own.*.*' => [new ScalarOrNull()],
+            'base.accounting_event_ulid' => ['nullable', 'string'],
+            'base.requisition_date' => ['nullable', 'date'],
+            'base.responsible_desk' => ['nullable', 'integer'],
+            'base.remarks' => ['nullable', 'string'],
         ];
     }
 }

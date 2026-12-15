@@ -6,6 +6,7 @@ use App\Models\PaymentInstruction;
 use App\Models\Requisition;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 
 class CreateJob
 {
@@ -21,9 +22,12 @@ class CreateJob
 
         $requisition = Requisition::where('ulid', $data['requisition_ulid'])->firstOrFail();
         $data['requisition_id'] = $requisition->id;
-        $data['amount'] = $requisition->total_amount;
         Arr::forget($data, 'requisition_ulid');
 
-        return PaymentInstruction::create($data);
+        return DB::transaction(function () use ($data): PaymentInstruction {
+            Requisition::lockForChange($data['requisition_id']);
+
+            return PaymentInstruction::create($data);
+        });
     }
 }

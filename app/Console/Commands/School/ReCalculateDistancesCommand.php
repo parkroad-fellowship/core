@@ -2,12 +2,15 @@
 
 namespace App\Console\Commands\School;
 
+use App\Console\Concerns\RunsForEachTenant;
 use App\Jobs\School\CalculateRouteJob;
 use App\Models\School;
 use Illuminate\Console\Command;
 
 class ReCalculateDistancesCommand extends Command
 {
+    use RunsForEachTenant;
+
     /**
      * The name and signature of the console command.
      *
@@ -27,6 +30,13 @@ class ReCalculateDistancesCommand extends Command
      */
     public function handle(): int
     {
+        $this->forEachTenant(fn() => $this->recalculate());
+
+        return $this->tenantExitCode();
+    }
+
+    private function recalculate(): void
+    {
         $this->info('Recalculating distances for all schools in the database...');
 
         School::query()->chunk(30, function ($schools) {
@@ -36,7 +46,5 @@ class ReCalculateDistancesCommand extends Command
         });
 
         $this->info('Done!');
-
-        return self::SUCCESS;
     }
 }

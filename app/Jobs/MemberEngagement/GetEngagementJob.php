@@ -47,7 +47,8 @@ class GetEngagementJob
         $prayerStats = $beyond['prayer'];
 
         $result = [
-            'member_ulid' => $member->ulid,
+            // Without what the figures loaded onto it, so the resource renders the member alone.
+            'member' => $member->withoutRelations(),
             'member_name' => $member->full_name,
             'mission_stats' => $missionStats,
             'impact_stats' => $impactStats,

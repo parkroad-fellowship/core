@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Missions\RelationManagers;
 
+use App\Events\DebriefNote\DebriefNoteSaved;
 use App\Models\DebriefNote;
 use Carbon\Carbon;
 use Filament\Actions\ActionGroup;
@@ -120,6 +121,8 @@ class DebriefNotesRelationManager extends RelationManager
                     ->color(Color::Green)
                     ->label('Add Note')
                     ->after(function ($record) {
+                        DebriefNoteSaved::dispatch($record);
+
                         Notification::make()
                             ->title('Debrief note added')
                             ->body('New debrief note has been recorded.')
@@ -134,6 +137,8 @@ class DebriefNotesRelationManager extends RelationManager
                     EditAction::make()
                         ->color(Color::Orange)
                         ->after(function ($record) {
+                            DebriefNoteSaved::dispatch($record);
+
                             Notification::make()->title('Note updated')->success()->send();
                         }),
 

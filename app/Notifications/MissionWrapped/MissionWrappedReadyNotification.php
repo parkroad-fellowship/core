@@ -9,9 +9,7 @@ use App\Models\MissionWrapped;
 use App\Notifications\BaseNotification;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Str;
-use NotificationChannels\Fcm\FcmChannel;
 use NotificationChannels\Fcm\FcmMessage;
-use NotificationChannels\Fcm\Resources\Notification as FcmNotification;
 
 class MissionWrappedReadyNotification extends BaseNotification implements HasTargetApp
 {
@@ -24,43 +22,12 @@ class MissionWrappedReadyNotification extends BaseNotification implements HasTar
         return PRFAppTopics::MISSIONS_APP;
     }
 
-    /**
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        $channels = ['mail'];
-
-        if ($this->shouldSendFcm($notifiable)) {
-            $channels[] = FcmChannel::class;
-        }
-
-        return $channels;
-    }
-
     public function toMail(object $notifiable): MailMessage
     {
         return new MailMessage()
-            ->subject($this->title())
+            ->subject($this->title($notifiable))
             ->line($this->headline())
             ->action('See your Wrapped', $this->wrapped->shareURL());
-    }
-
-    /**
-     * No topic: the figures are one member's own, so the push goes to their device tokens only.
-     */
-    public function toFcm(object $notifiable): FcmMessage
-    {
-        return new FcmMessage(notification: new FcmNotification(title: $this->title(), body: $this->headline()))->data([
-            'type' => PRFNotificationType::MISSION_WRAPPED_READY->value,
-            'wrapped_ulid' => $this->wrapped->ulid,
-            'target_app' => PRFAppTopics::MISSIONS_APP->value,
-        ]);
-    }
-
-    private function title(): string
-    {
-        return "Your {$this->wrapped->year} Wrapped is ready";
     }
 
     private function headline(): string
@@ -76,5 +43,36 @@ class MissionWrappedReadyNotification extends BaseNotification implements HasTar
             . Str::plural('day', $days)
             . ' on the field'
         );
+    }
+
+    public function type(): PRFNotificationType
+    {
+        return PRFNotificationType::MISSION_WRAPPED_READY;
+    }
+
+    public function title(object $notifiable): string
+    {
+        return "Your {$this->wrapped->year} Wrapped is ready";
+    }
+
+    public function body(object $notifiable): string
+    {
+        return $this->headline();
+    }
+
+    /**
+     * @return array{kind: string, ulids: array<string, string>}
+     */
+    public function target(): array
+    {
+        return ['kind' => 'mission_wrapped', 'ulids' => ['mission_wrapped' => $this->wrapped->ulid]];
+    }
+
+    /**
+     * No topic: the figures are one member's own, so the push goes to their device tokens only.
+     */
+    public function toFcm(object $notifiable): FcmMessage
+    {
+        return $this->push($notifiable, ['wrapped_ulid' => $this->wrapped->ulid], toTopic: false);
     }
 }

@@ -9,6 +9,7 @@ use App\Models\Concerns\HasCrossDomainConnection;
 use App\Models\Concerns\HasModelPermissions;
 use App\Models\Concerns\HasULID;
 use App\Models\Concerns\SetsProfilePhotoFromURL;
+use App\Observers\UserObserver;
 use Database\Factories\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Panel;
@@ -16,6 +17,7 @@ use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Appends;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -39,6 +41,7 @@ use Spatie\QueryBuilder\AllowedFilter;
     'email',
     'password',
     'timezone',
+    'mission_reminders',
     'fcm_tokens',
     'is_desk_email',
 ])]
@@ -51,6 +54,7 @@ use Spatie\QueryBuilder\AllowedFilter;
 #[Appends([
     'profile_photo_url',
 ])]
+#[ObservedBy(UserObserver::class)]
 class User extends Authenticatable implements FilamentUser, MustVerifyEmail, HasQueryBuilderCapabilities
 {
     use HasApiTokens;
@@ -76,6 +80,7 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail, Has
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'fcm_tokens' => 'array',
+            'mission_reminders' => 'boolean',
         ];
     }
 
@@ -107,8 +112,8 @@ class User extends Authenticatable implements FilamentUser, MustVerifyEmail, Has
         if ($panel->getId() === 'central') {
             $adminEmails = CentralSetting::getAdminEmails();
 
-            // Bootstrap: if no admin emails configured yet, allow any authenticated user
-            if ($adminEmails === [] || app()->isLocal()) {
+            // With no admin emails configured nobody gets in, outside local development.
+            if (app()->isLocal()) {
                 return true;
             }
 

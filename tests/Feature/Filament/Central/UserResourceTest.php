@@ -4,6 +4,7 @@ use App\Enums\PRFRole;
 use App\Filament\Central\Resources\UserResource;
 use App\Filament\Central\Resources\UserResource\Pages\CreateUser;
 use App\Filament\Central\Resources\UserResource\Pages\EditUser;
+use App\Models\CentralSetting;
 use App\Models\User;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Livewire\Livewire;
@@ -13,6 +14,7 @@ beforeEach(function () {
 
     $this->user = User::factory()->create();
     $this->user->assignRole(PRFRole::SUPER_ADMIN);
+    CentralSetting::set('admin_emails', [$this->user->email], 'admin', 'array');
 });
 
 it('can render list users page', function () {

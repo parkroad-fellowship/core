@@ -34,18 +34,18 @@ class EmailFinancialReportJob implements ShouldQueue
             return;
         }
 
-        $fileName = Utils::generateAccountingEventFileName(
+        $filePath = Utils::financeMailPath($accountingEvent, Utils::generateAccountingEventFileName(
             accountingEvent: $accountingEvent,
             type: 'financial',
             extension: '.xlsx',
-        );
+        ));
 
         if (!$accountingEvent) {
             return;
         }
 
         // Generate the financial report and save it to a file
-        Excel::store(export: new Export(accountingEventId: $accountingEvent->id), filePath: $fileName);
+        Excel::store(export: new Export(accountingEventId: $accountingEvent->id), filePath: $filePath);
 
         // Send the financial report to the treasurer
         $officials = collect([
@@ -60,7 +60,7 @@ class EmailFinancialReportJob implements ShouldQueue
 
         Notification::send(
             $officials,
-            new AccountingEventFinancialsReadyNotification(accountingEvent: $accountingEvent, fileName: $fileName),
+            new AccountingEventFinancialsReadyNotification(accountingEvent: $accountingEvent, fileName: $filePath),
         );
     }
 }

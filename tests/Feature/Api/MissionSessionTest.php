@@ -1,9 +1,12 @@
 <?php
 
+use App\Enums\PRFInstitutionType;
+use App\Enums\PRFSessionSource;
 use App\Models\ClassGroup;
 use App\Models\Member;
 use App\Models\Mission;
 use App\Models\MissionSession;
+use App\Models\Speaker;
 use App\States\Mission\Approved;
 use Database\Factories\MissionSessionFactory;
 use Illuminate\Support\Facades\Artisan;
@@ -266,4 +269,91 @@ it('enables the deletion of a mission session', function () {
     $response->assertStatus(204);
 
     expect(MissionSession::find($missionSession->id))->toBeNull();
+});
+
+it('creates a session with only a class and times', function () {
+    $client = actingAsTenantUser();
+    $mission = Mission::factory()->create(['status' => Approved::class]);
+    $classGroup = ClassGroup::factory()->create();
+
+    $response = $client->postJson(route('api.mission-sessions.store', ['include' => 'classGroup']), [
+        'mission_ulid' => $mission->ulid,
+        'class_group_ulid' => $classGroup->ulid,
+        'starts_at' => now()->addDays(2)->toDateTimeString(),
+        'ends_at' => now()->addDays(2)->addHour()->toDateTimeString(),
+    ]);
+
+    $response
+        ->assertSuccessful()
+        ->assertJsonPath('data.class_group.ulid', $classGroup->ulid)
+        ->assertJsonPath('data.notes', null)
+        ->assertJsonPath('data.source', PRFSessionSource::PERSON->value)
+        ->assertJsonPath('data.edited_by_person_at', null);
+});
+
+it('links an outside speaker', function () {
+    $client = actingAsTenantUser();
+    $mission = Mission::factory()->create(['status' => Approved::class]);
+    $speaker = Speaker::factory()->create();
+
+    $response = $client->postJson(route('api.mission-sessions.store', ['include' => 'externalSpeaker']), [
+        'mission_ulid' => $mission->ulid,
+        'external_speaker_ulid' => $speaker->ulid,
+        'starts_at' => now()->addDays(2)->toDateTimeString(),
+        'ends_at' => now()->addDays(2)->addHour()->toDateTimeString(),
+    ]);
+
+    $response
+        ->assertSuccessful()
+        ->assertJsonPath('data.external_speaker.ulid', $speaker->ulid)
+        ->assertJsonPath('data.external_speaker.name', $speaker->name);
+});
+
+it('refuses a member speaker and an outside speaker together', function () {
+    $client = actingAsTenantUser();
+    $mission = Mission::factory()->create(['status' => Approved::class]);
+
+    $response = $client->postJson(route('api.mission-sessions.store'), [
+        'mission_ulid' => $mission->ulid,
+        'speaker_ulid' => Member::factory()->create()->ulid,
+        'external_speaker_ulid' => Speaker::factory()->create()->ulid,
+        'starts_at' => now()->addDays(2)->toDateTimeString(),
+        'ends_at' => now()->addDays(2)->addHour()->toDateTimeString(),
+    ]);
+
+    $response->assertUnprocessable()->assertJsonValidationErrors(['external_speaker_ulid']);
+});
+
+it('marks an AI session as a person\'s once a person edits it', function () {
+    $client = actingAsTenantUser();
+    $mission = Mission::factory()->create(['status' => Approved::class]);
+    $missionSession = MissionSession::factory()->create([
+        'mission_id' => $mission->id,
+        'source' => PRFSessionSource::AI,
+    ]);
+
+    $response = $client->putJson(route('api.mission-sessions.update', ['ulid' => $missionSession->ulid]), [
+        'mission_ulid' => $mission->ulid,
+        'starts_at' => now()->addDays(2)->toDateTimeString(),
+        'ends_at' => now()->addDays(2)->addHour()->toDateTimeString(),
+        'order' => 0,
+    ]);
+
+    $response->assertSuccessful()->assertJsonPath('data.source', PRFSessionSource::PERSON->value);
+
+    expect($missionSession->fresh()->edited_by_person_at)->not->toBeNull();
+});
+
+it('filters class groups by institution type', function () {
+    $client = actingAsTenantUser();
+    $primary = ClassGroup::factory()->create(['institution_type' => PRFInstitutionType::PRIMARY_SCHOOL]);
+    $college = ClassGroup::factory()->create(['institution_type' => PRFInstitutionType::COLLEGE]);
+
+    $response = $client->getJson(route('api.class-groups.index', [
+        'filter' => ['institution_type' => PRFInstitutionType::PRIMARY_SCHOOL->value],
+    ]));
+
+    $response->assertSuccessful();
+
+    expect(collect($response->json('data'))->pluck('ulid'))->toContain($primary->ulid)->not->toContain($college->ulid);
 });

@@ -9,6 +9,7 @@ use App\Models\Member;
 use App\Services\Finance\Ledger;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class AddTokenJob
@@ -41,12 +42,27 @@ class AddTokenJob
 
         $accountULID = Arr::pull($data, 'financial_account_ulid');
 
-        return DB::transaction(function () use ($data, $accountULID, $ledger): AllocationEntry {
+        $receivedOn = Arr::pull($data, 'received_on');
+        $receivedOn = filled($receivedOn) ? Carbon::parse($receivedOn) : Carbon::today();
+        $recordedBy = Arr::pull($data, 'recorded_by');
+
+        return DB::transaction(function () use (
+            $data,
+            $accountULID,
+            $ledger,
+            $receivedOn,
+            $recordedBy,
+        ): AllocationEntry {
             $token = AllocationEntry::create($data);
 
             // Handed straight to the treasurer; otherwise it arrives with the missioner's refund.
             if (is_string($accountULID) && $accountULID !== '') {
-                $ledger->postToken($token, FinancialAccount::query()->where('ulid', $accountULID)->firstOrFail());
+                $ledger->postToken(
+                    $token,
+                    FinancialAccount::query()->where('ulid', $accountULID)->firstOrFail(),
+                    $recordedBy,
+                    $receivedOn,
+                );
             }
 
             return $token;

@@ -24,6 +24,7 @@ use Spatie\QueryBuilder\AllowedFilter;
 use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
 
 #[Fillable([
+    'ulid',
     'name',
     'description',
     'total_students',

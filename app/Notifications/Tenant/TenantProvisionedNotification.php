@@ -3,7 +3,9 @@
 namespace App\Notifications\Tenant;
 
 use App\Enums\PRFMemberEmailMode;
+use App\Enums\PRFNotificationType;
 use App\Models\Tenant;
+use App\Notifications\Concerns\StoresWithTarget;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -13,19 +15,13 @@ use Illuminate\Notifications\Notification;
  */
 class TenantProvisionedNotification extends Notification
 {
+    use StoresWithTarget;
+
     public function __construct(
         public Tenant $tenant,
         public PRFMemberEmailMode $memberEmailMode,
         private readonly string $passwordResetToken,
     ) {}
-
-    /**
-     * @return list<string>
-     */
-    public function via(object $notifiable): array
-    {
-        return ['mail'];
-    }
 
     public function toMail(object $notifiable): MailMessage
     {
@@ -61,5 +57,28 @@ class TenantProvisionedNotification extends Notification
         $domain = $this->tenant->domains()->orderBy('id')->value('domain');
 
         return $domain ? "{$scheme}://{$domain}" : rtrim((string) config('app.url'), '/');
+    }
+
+    public function type(): PRFNotificationType
+    {
+        return PRFNotificationType::TENANT_PROVISIONED;
+    }
+
+    public function title(object $notifiable): string
+    {
+        return "Welcome to {$this->tenant->name}";
+    }
+
+    public function body(object $notifiable): string
+    {
+        return "You are now an administrator of {$this->tenant->name}.";
+    }
+
+    /**
+     * @return array{kind: string, ulids: array<string, string>}
+     */
+    public function target(): array
+    {
+        return ['kind' => 'tenant', 'ulids' => ['tenant' => (string) $this->tenant->id]];
     }
 }

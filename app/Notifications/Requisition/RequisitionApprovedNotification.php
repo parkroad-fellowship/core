@@ -3,42 +3,47 @@
 namespace App\Notifications\Requisition;
 
 use App\Contracts\HasTargetApp;
-use App\Enums\PRFAppTopics;
-use App\Enums\PRFEnvironment;
+use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFNotificationType;
+use App\Helpers\AppLink;
 use App\Models\Requisition;
 use App\Notifications\BaseNotification;
+use App\Notifications\Concerns\BuildsFinanceTargets;
+use App\Notifications\Concerns\ChoosesAppByToken;
+use App\Services\Finance\PayoutNotices;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\Storage;
-use NotificationChannels\Fcm\FcmChannel;
 use NotificationChannels\Fcm\FcmMessage;
-use NotificationChannels\Fcm\Resources\Notification as FcmNotification;
 
 class RequisitionApprovedNotification extends BaseNotification implements HasTargetApp
 {
+    use BuildsFinanceTargets;
+    use ChoosesAppByToken;
+
     public function __construct(
         public Requisition $requisition,
-        public string $fileName,
+        public ?string $fileName = null,
+        public bool $forPayee = false,
     ) {}
 
-    public function targetApp(object $notifiable): PRFAppTopics
-    {
-        return PRFAppTopics::LEADERSHIP_APP;
-    }
-
     /**
-     * Get the notification's delivery channels.
-     *
-     * @return array<int, string>
+     * The payee's notice promises a payout still to come, so it is dropped once the requisition
+     * is paid out or no longer approved by the time it is delivered.
      */
-    public function via(object $notifiable): array
+    public function shouldSend(object $notifiable, string $channel): bool
     {
-        $channels = ['mail'];
-        if ($this->shouldSendFcm($notifiable)) {
-            $channels[] = FcmChannel::class;
+        if (!$this->forPayee) {
+            return true;
         }
 
-        return $channels;
+        $requisition = $this->requisition->fresh();
+
+        return (
+            $requisition !== null
+            && $requisition->approval_status === PRFApprovalStatus::APPROVED
+            && $requisition->paid_out_notified_at === null
+            && !$requisition->isPaidOut()
+        );
     }
 
     /**
@@ -47,6 +52,17 @@ class RequisitionApprovedNotification extends BaseNotification implements HasTar
     public function toMail(object $notifiable): MailMessage
     {
         $requisition = $this->requisition;
+        $greeting = "Hello {$notifiable->full_name},";
+
+        // The person being paid is told the amount and what comes next, without the spreadsheet.
+        if ($this->forPayee) {
+            return new MailMessage()
+                ->subject('Payment approved: ' . PayoutNotices::title($requisition))
+                ->greeting($greeting)
+                ->line(PayoutNotices::approvedSentence($requisition))
+                ->action('Open in the app', AppLink::for($this->appLinkName($notifiable), $this->target()));
+        }
+
         $requisition->load(['accountingEvent', 'member', 'approvedBy']);
 
         $eventName = $requisition->accountingEvent->name ?? 'N/A';
@@ -56,7 +72,7 @@ class RequisitionApprovedNotification extends BaseNotification implements HasTar
 
         return new MailMessage()
             ->subject("✅ Requisition Approved - {$eventName}")
-            ->greeting("Hello {$notifiable->full_name},")
+            ->greeting($greeting)
             ->line('Great news! This requisition has been **approved** and is ready for processing.')
             ->line('')
             ->line('**Requisition Details:**')
@@ -70,7 +86,7 @@ class RequisitionApprovedNotification extends BaseNotification implements HasTar
             ->line('1. The attached Excel report contains all requisition details for accounting purposes')
             ->line('2. Payment instruction will be processed according to the provided details')
             ->line('')
-            ->action('View Full Requisition', config('prf.app.leadership_app.android.url'))
+            ->action('View Full Requisition', AppLink::for($this->appLinkName($notifiable), $this->target()))
             ->line('')
             ->line(
                 'The detailed requisition report is attached to this email for your records and accounting purposes.',
@@ -78,29 +94,52 @@ class RequisitionApprovedNotification extends BaseNotification implements HasTar
             ->line('')
             ->salutation('Best regards,')
             ->line('---')
-            ->attachData(Storage::get($this->fileName), $this->fileName, [
+            ->attachData(Storage::get($this->fileName), basename($this->fileName), [
                 'mime' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             ]);
     }
 
-    public function toFcm($notifiable)
+    public function type(): PRFNotificationType
     {
-        $requisition = $this->requisition;
-        $requisition->load(['accountingEvent', 'member']);
+        return PRFNotificationType::REQUISITION_APPROVED;
+    }
 
-        $eventName = $requisition->accountingEvent->name ?? 'Unknown Event';
-        $totalAmount = number_format($requisition->total_amount, 2);
+    public function title(object $notifiable): string
+    {
+        return '✅ Requisition Approved';
+    }
 
-        $title = '✅ Requisition Approved';
-        $body = "The {$eventName} requisition (KES {$totalAmount}) has been approved and is being processed.";
+    public function body(object $notifiable): string
+    {
+        if ($this->forPayee) {
+            return PayoutNotices::approvedSentence($this->requisition);
+        }
 
-        return new FcmMessage(notification: new FcmNotification(title: $title, body: $body))->data([
-            'type' => PRFNotificationType::REQUISITION_APPROVED->value,
-            'requisition_ulid' => $requisition->ulid,
-            'event_name' => $eventName,
-            'total_amount' => (string) $requisition->total_amount,
-            'notification_action' => 'view_requisition',
-            'target_app' => PRFAppTopics::LEADERSHIP_APP->value,
-        ])->topic(PRFEnvironment::fromEnv(config('app.env'))->value . '_' . PRFAppTopics::LEADERSHIP_APP->value);
+        $total = number_format($this->requisition->total_amount, 2);
+        $event = $this->requisition->accountingEvent->name ?? 'Unknown Event';
+
+        return "The {$event} requisition (KES {$total}) has been approved and is being processed.";
+    }
+
+    /**
+     * @return array{kind: string, ulids: array<string, string>}
+     */
+    public function target(): array
+    {
+        return $this->requisitionTarget($this->requisition);
+    }
+
+    public function toFcm(object $notifiable): FcmMessage
+    {
+        return $this->push(
+            $notifiable,
+            [
+                'requisition_ulid' => $this->requisition->ulid,
+                'event_name' => $this->requisition->accountingEvent->name ?? 'Unknown Event',
+                'total_amount' => (string) $this->requisition->total_amount,
+                'notification_action' => 'view_requisition',
+            ],
+            toTopic: false,
+        );
     }
 }

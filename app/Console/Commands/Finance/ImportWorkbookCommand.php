@@ -70,6 +70,10 @@ class ImportWorkbookCommand extends Command
                 . '.',
             );
 
+            foreach ($preview->openingNotes as $note) {
+                $this->warn($note);
+            }
+
             if ($this->option('dry-run')) {
                 return self::SUCCESS;
             }

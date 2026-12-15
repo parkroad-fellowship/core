@@ -2,12 +2,14 @@
 
 namespace App\Notifications\FinancialReport;
 
+use App\Enums\PRFNotificationType;
 use App\Filament\Resources\FinancialReports\FinancialReportResource;
 use App\Models\FinancialReport;
 use App\Models\User;
 use App\Notifications\BaseNotification;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification as PanelNotification;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
@@ -26,38 +28,6 @@ class FinancialReportReadyNotification extends BaseNotification
         public bool $emailOnly = false,
         public ?string $narrative = null,
     ) {}
-
-    /**
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        return !$this->emailOnly && $notifiable instanceof User ? ['database', 'mail'] : ['mail'];
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    public function toDatabase(object $notifiable): array
-    {
-        return PanelNotification::make()
-            ->success()
-            ->icon('heroicon-o-document-arrow-down')
-            ->title("{$this->report->type->getLabel()} is ready")
-            ->body($this->period())
-            ->actions([
-                Action::make('download')
-                    ->label('Download')
-                    ->button()
-                    ->url(route('filament.admin.finance.reports.download', ['ulid' => $this->report->ulid], false))
-                    ->markAsRead(),
-                Action::make('open_reports')
-                    ->label('All reports')
-                    ->link()
-                    ->url(FinancialReportResource::getUrl('index', isAbsolute: false, panel: 'admin')),
-            ])
-            ->getDatabaseMessage();
-    }
 
     public function toMail(object $notifiable): MailMessage
     {
@@ -86,5 +56,74 @@ class FinancialReportReadyNotification extends BaseNotification
     private function period(): string
     {
         return "{$this->report->period_start->format('j M Y')} to {$this->report->period_end->format('j M Y')}";
+    }
+
+    public function type(): PRFNotificationType
+    {
+        return PRFNotificationType::FINANCIAL_REPORT_READY;
+    }
+
+    public function title(object $notifiable): string
+    {
+        return "{$this->report->type->getLabel()} is ready";
+    }
+
+    public function body(object $notifiable): string
+    {
+        return $this->period();
+    }
+
+    /**
+     * @return array{kind: string, ulids: array<string, string>}
+     */
+    public function target(): array
+    {
+        return ['kind' => 'financial_report', 'ulids' => ['financial_report' => $this->report->ulid]];
+    }
+
+    /**
+     * "Email to me" is a resend to someone already looking at the report, so nothing is stored.
+     *
+     * @return list<string>
+     */
+    public function via(object $notifiable): array
+    {
+        if ($this->emailOnly) {
+            return ['mail'];
+        }
+
+        return $notifiable instanceof Model ? ['database', 'mail'] : ['mail'];
+    }
+
+    /**
+     * Panel users also get the keys Filament's notification bell reads.
+     *
+     * @return array<string, mixed>
+     */
+    public function toDatabase(object $notifiable): array
+    {
+        if (!$notifiable instanceof User) {
+            return $this->toArray($notifiable);
+        }
+
+        $panel = PanelNotification::make()
+            ->success()
+            ->icon('heroicon-o-document-arrow-down')
+            ->title($this->title($notifiable))
+            ->body($this->body($notifiable))
+            ->actions([
+                Action::make('download')
+                    ->label('Download')
+                    ->button()
+                    ->url(route('filament.admin.finance.reports.download', ['ulid' => $this->report->ulid], false))
+                    ->markAsRead(),
+                Action::make('open_reports')
+                    ->label('All reports')
+                    ->link()
+                    ->url(FinancialReportResource::getUrl('index', isAbsolute: false, panel: 'admin')),
+            ])
+            ->getDatabaseMessage();
+
+        return [...$this->toArray($notifiable), ...$panel];
     }
 }

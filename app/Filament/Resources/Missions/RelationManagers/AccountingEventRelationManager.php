@@ -201,7 +201,7 @@ class AccountingEventRelationManager extends RelationManager
                             ))->columnSpanFull(),
 
                             // Read-only: edits here would bypass the AllocationEntry jobs and observers.
-                            // New entries come from the missions app or the "Add expense" / "Add token" actions.
+                            // New entries come from the missions app or the "Add expense" / "Add money received" actions.
                             Repeater::make('allocationEntries')
                                 ->relationship('allocationEntries')
                                 ->disabled()

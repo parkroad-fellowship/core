@@ -2,6 +2,7 @@
 
 namespace App\Jobs\DebriefNote;
 
+use App\Events\DebriefNote\DebriefNoteSaved;
 use App\Jobs\Concerns\ResolvesULIDs;
 use App\Models\DebriefNote;
 use App\Models\Mission;
@@ -29,6 +30,8 @@ class UpdateJob
         ]);
 
         $debriefNote->update($attributes);
+
+        DebriefNoteSaved::dispatch($debriefNote);
 
         return $debriefNote;
     }

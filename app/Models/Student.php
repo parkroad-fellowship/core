@@ -36,6 +36,13 @@ class Student extends Model
     use Notifiable;
     use SoftDeletes;
 
+    protected function casts(): array
+    {
+        return [
+            'fcm_tokens' => 'array',
+        ];
+    }
+
     /**
      * Students sign in with a synthetic address. Existing students keep the one on their user;
      * new ones use the organisation domain, or the reserved `.invalid` TLD (RFC 2606) when the

@@ -10,11 +10,13 @@ use App\Enums\PRFWorkspaceStatus;
 use App\Helpers\Utils;
 use App\Models\Concerns\HasModelPermissions;
 use App\Models\Concerns\HasULID;
+use App\Models\Concerns\MatchesPhoneNumbers;
 use App\Observers\MemberObserver;
 use Database\Factories\MemberFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
+use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -79,6 +81,7 @@ class Member extends Model implements HasMedia, HasQueryBuilderCapabilities
     use HasULID;
     use InteractsWithMedia;
     use LogsActivity;
+    use MatchesPhoneNumbers;
     use Notifiable;
     use SoftDeletes;
 
@@ -190,7 +193,7 @@ class Member extends Model implements HasMedia, HasQueryBuilderCapabilities
      */
     public function departments(): BelongsToMany
     {
-        return $this->belongsToMany(Department::class);
+        return $this->belongsToMany(Department::class)->using(DepartmentMember::class)->withTimestamps();
     }
 
     /**
@@ -198,7 +201,7 @@ class Member extends Model implements HasMedia, HasQueryBuilderCapabilities
      */
     public function gifts(): BelongsToMany
     {
-        return $this->belongsToMany(Gift::class);
+        return $this->belongsToMany(Gift::class)->using(GiftMember::class)->withTimestamps();
     }
 
     /**
@@ -326,5 +329,14 @@ class Member extends Model implements HasMedia, HasQueryBuilderCapabilities
         }
 
         return $user->member;
+    }
+
+    /**
+     * @param  Builder<Member>  $query
+     */
+    #[Scope]
+    protected function withPhone(Builder $query, string $e164): void
+    {
+        $this->wherePhoneDigits($query, 'phone_number', $e164);
     }
 }

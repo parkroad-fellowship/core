@@ -2,9 +2,11 @@
 
 namespace App\Filament\Resources\AccountingEvents\RelationManagers;
 
+use App\Exceptions\NoAccount;
 use App\Jobs\Refund\CreateJob;
 use App\Models\AccountingEvent;
 use App\Models\FinancialAccount;
+use App\Models\LedgerEntry;
 use App\Models\Refund;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
@@ -15,12 +17,14 @@ use Filament\Actions\RestoreAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 
 /**
@@ -60,11 +64,12 @@ class RefundsRelationManager extends RelationManager
                 ->minValue(1)
                 ->prefix('KES')
                 ->helperText(
-                    'Unspent money returned to the fellowship, including any token of appreciation handed over with it.',
+                    'Unspent money returned to the fellowship, including any money received that was handed over with it.',
                 ),
 
             Select::make('financial_account_ulid')
                 ->label('Received in')
+                ->visible(fn(): bool => userCan(LedgerEntry::permission('create')))
                 ->options(
                     fn(): array => FinancialAccount::query()->active()->orderBy('name')->pluck('name', 'ulid')->all(),
                 )
@@ -92,14 +97,39 @@ class RefundsRelationManager extends RelationManager
             ->icon('heroicon-o-arrow-uturn-left')
             ->color('success')
             ->schema(static::refundFields())
-            ->action(fn(array $data, AccountingEvent $record): Refund => CreateJob::dispatchSync([
+            ->action(fn(array $data, AccountingEvent $record, Action $action): Refund => static::record($action, [
                 'accounting_event_ulid' => $record->ulid,
                 'amount' => $data['amount'],
                 'confirmation_message' => $data['confirmation_message'],
                 'financial_account_ulid' => $data['financial_account_ulid'] ?? null,
+                'recorded_by' => auth()->id(),
             ]))
             ->successNotificationTitle('Refund recorded')
             ->visible(fn(): bool => userCan(Refund::permission('create')));
+    }
+
+    /**
+     * Records the refund, showing a refusal as a notification and keeping the form open.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private static function record(Action $action, array $data): Refund
+    {
+        try {
+            return CreateJob::dispatchSync($data);
+        } catch (NoAccount|ModelNotFoundException $exception) {
+            Notification::make()
+                ->danger()
+                ->title('Refund not recorded')
+                ->body(
+                    $exception instanceof NoAccount
+                        ? $exception->getMessage()
+                        : 'The event or account no longer exists.',
+                )
+                ->send();
+
+            $action->halt();
+        }
     }
 
     public function form(Schema $schema): Schema
@@ -139,9 +169,10 @@ class RefundsRelationManager extends RelationManager
                 CreateAction::make()
                     ->label('Record refund')
                     ->icon('heroicon-o-plus')
-                    ->using(fn(array $data): Refund => CreateJob::dispatchSync([
+                    ->using(fn(array $data, CreateAction $action): Refund => static::record($action, [
                         ...$data,
                         'accounting_event_ulid' => $this->getOwnerRecord()->ulid,
+                        'recorded_by' => auth()->id(),
                     ]))
                     ->visible(fn(): bool => userCan(Refund::permission('create'))),
             ])

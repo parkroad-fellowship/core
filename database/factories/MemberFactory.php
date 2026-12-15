@@ -3,11 +3,14 @@
 namespace Database\Factories;
 
 use App\Enums\PRFGender;
+use App\Enums\PRFRole;
 use App\Jobs\Member\OnboardJob;
 use App\Models\Church;
 use App\Models\MaritalStatus;
 use App\Models\Member;
 use App\Models\Profession;
+use App\Models\Role;
+use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -25,7 +28,13 @@ class MemberFactory extends Factory
      */
     public function configure(): static
     {
-        return $this->afterCreating(fn(Member $member) => OnboardJob::dispatchSync($member));
+        return $this->afterCreating(function (Member $member): void {
+            if (!Role::query()->where('name', PRFRole::MEMBER->value)->exists()) {
+                new RolesAndPermissionsSeeder()->run();
+            }
+
+            OnboardJob::dispatchSync($member);
+        });
     }
 
     public function definition(): array

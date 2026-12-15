@@ -39,7 +39,7 @@ class Resource extends JsonResource
         return [
             'entity' => 'school-mission-defaults',
 
-            'school_ulid' => $this->ulid,
+            'school' => new \App\Http\Resources\School\Resource($this->resource->withoutRelations()),
 
             'default_mission_type' => new \App\Http\Resources\MissionType\Resource($this->missionTypes->get(
                 $this->mission_defaults['default_mission_type_id'] ?? null,

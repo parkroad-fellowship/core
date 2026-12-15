@@ -18,9 +18,21 @@ class EditUser extends EditRecord
     {
         return [
             ViewAction::make()->visible(fn() => userCan(User::permission('view'))),
-            DeleteAction::make()->visible(fn() => userCan(User::permission('delete'))),
-            ForceDeleteAction::make()->visible(fn() => userCan(User::permission('forceDelete'))),
-            RestoreAction::make()->visible(fn() => userCan(User::permission('restore'))),
+            DeleteAction::make()->visible(
+                fn(User $record): bool => (
+                    userCan(User::permission('delete')) && !UserResource::isSharedAccount($record)
+                ),
+            ),
+            ForceDeleteAction::make()->visible(
+                fn(User $record): bool => (
+                    userCan(User::permission('forceDelete')) && !UserResource::isSharedAccount($record)
+                ),
+            ),
+            RestoreAction::make()->visible(
+                fn(User $record): bool => (
+                    userCan(User::permission('restore')) && !UserResource::isSharedAccount($record)
+                ),
+            ),
         ];
     }
 

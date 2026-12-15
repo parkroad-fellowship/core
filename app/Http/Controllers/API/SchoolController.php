@@ -5,6 +5,7 @@ namespace App\Http\Controllers\API;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\School\CreateRequest;
 use App\Http\Requests\School\UpdateMissionDefaultsRequest;
+use App\Http\Requests\School\UpdateRequest;
 use App\Http\Resources\School\Resource;
 use App\Jobs\School\CreateJob;
 use App\Jobs\School\UpdateJob;
@@ -36,7 +37,7 @@ class SchoolController extends Controller
         return new Resource($school);
     }
 
-    public function update(CreateRequest $request, string $ulid): Resource
+    public function update(UpdateRequest $request, string $ulid): Resource
     {
         $validated = $request->validated();
 

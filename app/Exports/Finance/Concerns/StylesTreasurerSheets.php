@@ -2,6 +2,7 @@
 
 namespace App\Exports\Finance\Concerns;
 
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
@@ -22,7 +23,7 @@ trait StylesTreasurerSheets
     protected function heading(Worksheet $sheet, string $range, string $text, int $size = 13): void
     {
         [$first] = explode(':', $range);
-        $sheet->setCellValue($first, $text);
+        $this->text($sheet, $first, $text);
         $sheet->mergeCells($range);
         $sheet->getStyle($range)->getFont()->setBold(true)->setSize($size);
         $sheet->getStyle($range)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
@@ -47,6 +48,25 @@ trait StylesTreasurerSheets
         $style->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB(self::TOTAL_FILL);
         $style->getBorders()->getTop()->setBorderStyle(Border::BORDER_THIN);
         $style->getBorders()->getBottom()->setBorderStyle(Border::BORDER_DOUBLE);
+    }
+
+    /**
+     * A SUM over no rows would include its own cell (SUM(E4:E3) is E3:E4), so it is written as 0.
+     */
+    protected function sum(string $column, int $first, int $last): string|int
+    {
+        return $last < $first ? 0 : "=SUM({$column}{$first}:{$column}{$last})";
+    }
+
+    /**
+     * For names and anything else typed by a person: never read as a formula, as a malformed one
+     * would fail the whole export.
+     */
+    protected function text(Worksheet $sheet, string $cell, ?string $value): void
+    {
+        if ($value !== null) {
+            $sheet->setCellValueExplicit($cell, $value, DataType::TYPE_STRING);
+        }
     }
 
     protected function money(Worksheet $sheet, string $range): void

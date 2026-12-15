@@ -16,6 +16,7 @@ use Spatie\Activitylog\Support\LogOptions;
 use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
 
 #[Fillable([
+    'ulid',
     'prayer_prompt_id',
     'member_id',
 ])]

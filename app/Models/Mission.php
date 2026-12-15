@@ -23,6 +23,7 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -47,7 +48,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property \Illuminate\Support\Carbon $end_date
  * @property ?string $start_time
  * @property ?string $end_time
- * @property int $capacity
+ * @property int|null $capacity Null for no limit.
  * @property ?string $whats_app_link
  * @property-read ?School $school
  * @property-read ?MissionType $missionType
@@ -134,6 +135,8 @@ class Mission extends Model implements HasMedia, HasQueryBuilderCapabilities, Ha
         'requisitions.requisitionItems.expenseCategory',
         'offlineMembers',
         'latestReportSummary',
+        'courses',
+        'unlinkedRecordings',
     ];
 
     public const SORTS = ['created_at', 'updated_at', 'start_date'];
@@ -186,6 +189,7 @@ class Mission extends Model implements HasMedia, HasQueryBuilderCapabilities, Ha
         self::MISSION_PHOTOS,
         self::MISSION_FIT_CHECKS,
         self::MISSION_VIDEOS,
+        self::MISSION_RECORDINGS,
     ];
 
     public const MISSION_PHOTOS = 'mission-photos';
@@ -193,6 +197,9 @@ class Mission extends Model implements HasMedia, HasQueryBuilderCapabilities, Ha
     public const MISSION_FIT_CHECKS = 'mission-fit-checks';
 
     public const MISSION_VIDEOS = 'mission-videos';
+
+    /** Audio recorded on the mission before anyone has chosen a session for it. */
+    public const MISSION_RECORDINGS = 'mission-recordings';
 
     /**
      * @return BelongsTo<SchoolTerm, $this>
@@ -216,6 +223,16 @@ class Mission extends Model implements HasMedia, HasQueryBuilderCapabilities, Ha
     public function school(): BelongsTo
     {
         return $this->belongsTo(School::class);
+    }
+
+    /**
+     * Coursework recommended before going on this mission.
+     *
+     * @return BelongsToMany<Course, $this, CourseMission>
+     */
+    public function courses(): BelongsToMany
+    {
+        return $this->belongsToMany(Course::class)->using(CourseMission::class)->withTimestamps();
     }
 
     /**
@@ -245,6 +262,19 @@ class Mission extends Model implements HasMedia, HasQueryBuilderCapabilities, Ha
     public function approvedSubscriptions(): HasMany
     {
         return $this->missionSubscriptions()->where('status', PRFMissionSubscriptionStatus::APPROVED);
+    }
+
+    /**
+     * Recordings made on this mission that are not on a session yet.
+     *
+     * @return MorphMany<Transcript, $this>
+     */
+    public function unlinkedRecordings(): MorphMany
+    {
+        return $this
+            ->morphMany(Transcript::class, 'transcriptable')
+            ->chaperone('transcriptable')
+            ->orderBy('recorded_at');
     }
 
     /**
@@ -347,6 +377,11 @@ class Mission extends Model implements HasMedia, HasQueryBuilderCapabilities, Ha
 
     public function getMissionSubscriptionsNeededAttribute(): int
     {
+        // With no limit there is no number still to find.
+        if ($this->capacity === null) {
+            return 0;
+        }
+
         return (
             (int) $this->capacity
             - (int) ($this->approved_subscriptions_count ?? $this->approvedSubscriptions()->count())
@@ -491,6 +526,24 @@ class Mission extends Model implements HasMedia, HasQueryBuilderCapabilities, Ha
             })
             ->whereTime('start_time', '<', $mission->end_time)
             ->whereTime('end_time', '>', $mission->start_time);
+    }
+
+    /**
+     * Approved and not called off or done: there is still something to organise.
+     */
+    public function scopeGoingAhead($query)
+    {
+        return $query->whereIn('status', [PRFMissionStatus::APPROVED, PRFMissionStatus::FULLY_SUBSCRIBED]);
+    }
+
+    /**
+     * What the shared mission schedule lists. The export and its reminder both use this, so the
+     * reminder never asks for a schedule that would come out empty.
+     */
+    public function scopeOnSchedule($query)
+    {
+        // TODO: Temporarily allow only future missions
+        return $query->goingAhead()->upcoming();
     }
 
     public function scopeUpcoming($query)

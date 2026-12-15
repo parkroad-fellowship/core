@@ -2,6 +2,7 @@
 
 namespace App\Notifications\MissionGroundSuggestion;
 
+use App\Enums\PRFNotificationType;
 use App\Models\MissionGroundSuggestion;
 use App\Notifications\BaseNotification;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -11,16 +12,6 @@ class MissionGroundSuggestionReceivedNotification extends BaseNotification
     public function __construct(
         public MissionGroundSuggestion $missionGroundSuggestion,
     ) {}
-
-    /**
-     * Get the notification's delivery channels.
-     *
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        return ['mail'];
-    }
 
     /**
      * Get the mail representation of the notification.
@@ -63,5 +54,31 @@ class MissionGroundSuggestionReceivedNotification extends BaseNotification
             )
             ->line('')
             ->salutation('Thank you for your attention to this matter.');
+    }
+
+    public function type(): PRFNotificationType
+    {
+        return PRFNotificationType::MISSION_GROUND_SUGGESTION_RECEIVED;
+    }
+
+    public function title(object $notifiable): string
+    {
+        return "New Mission Ground Suggestion: {$this->missionGroundSuggestion->name}";
+    }
+
+    public function body(object $notifiable): string
+    {
+        return "{$this->missionGroundSuggestion->suggestor->full_name} suggested {$this->missionGroundSuggestion->name}.";
+    }
+
+    /**
+     * @return array{kind: string, ulids: array<string, string>}
+     */
+    public function target(): array
+    {
+        return [
+            'kind' => 'mission_ground_suggestion',
+            'ulids' => ['mission_ground_suggestion' => $this->missionGroundSuggestion->ulid],
+        ];
     }
 }

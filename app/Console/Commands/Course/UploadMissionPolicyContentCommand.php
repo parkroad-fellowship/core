@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands\Course;
 
+use App\Console\Concerns\RunsForOneTenant;
 use App\Enums\PRFLessonType;
 use App\Models\Course;
 use App\Models\CourseModule;
@@ -19,12 +20,14 @@ use PhpOffice\PhpSpreadsheet\Reader\Xlsx;
 
 class UploadMissionPolicyContentCommand extends Command
 {
+    use RunsForOneTenant;
+
     /**
      * The name and signature of the console command.
      *
      * @var string
      */
-    protected $signature = 'prf:courses:upload-mission-policy-content';
+    protected $signature = 'prf:courses:upload-mission-policy-content {--tenant= : The id of the tenant to run for}';
 
     /**
      * The console command description.
@@ -37,6 +40,11 @@ class UploadMissionPolicyContentCommand extends Command
      * Execute the console command.
      */
     public function handle(): int
+    {
+        return $this->forTenantOption(fn(): int => $this->runForTenant());
+    }
+
+    private function runForTenant(): int
     {
         $this->info('Command started');
         $qaDocument = app_path('Console/Commands/Course/PRF_Courses.xlsx');

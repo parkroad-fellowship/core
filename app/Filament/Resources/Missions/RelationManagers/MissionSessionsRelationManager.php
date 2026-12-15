@@ -2,6 +2,8 @@
 
 namespace App\Filament\Resources\Missions\RelationManagers;
 
+use App\Enums\PRFSessionSource;
+use App\Events\MissionSession\MissionSessionAdded;
 use App\Models\MissionSession;
 use Carbon\Carbon;
 use Filament\Actions\Action;
@@ -130,8 +132,7 @@ class MissionSessionsRelationManager extends RelationManager
                                     )),
                                 )
                                 ->searchable()
-                                ->preload()
-                                ->required(),
+                                ->preload(),
 
                             Select::make('speaker_id')
                                 ->label('Speaker')
@@ -159,7 +160,6 @@ class MissionSessionsRelationManager extends RelationManager
                         ->label('Session Notes')
                         ->helperText('Any additional notes, observations, or special instructions for this session')
                         ->rows(5)
-                        ->required()
                         ->placeholder('Enter notes about session preparation, special requirements, or observations...')
                         ->columnSpanFull(),
                 ])
@@ -340,6 +340,8 @@ class MissionSessionsRelationManager extends RelationManager
                     ->color(Color::Green)
                     ->label('Add Session')
                     ->after(function ($record) {
+                        MissionSessionAdded::dispatch($record, auth()->id());
+
                         Notification::make()
                             ->title('Session created successfully')
                             ->body('Mission session has been scheduled.')
@@ -353,6 +355,15 @@ class MissionSessionsRelationManager extends RelationManager
 
                     EditAction::make()
                         ->color(Color::Orange)
+                        ->mutateDataUsing(fn(array $data, MissionSession $record): array => [
+                            ...$data,
+                            // A member speaker picked here replaces an outside one.
+                            'external_speaker_id' => filled($data['speaker_id'] ?? null)
+                                ? null
+                                : $record->external_speaker_id,
+                            'source' => PRFSessionSource::PERSON,
+                            'edited_by_person_at' => now(),
+                        ])
                         ->after(function ($record) {
                             Notification::make()->title('Session updated')->success()->send();
                         }),

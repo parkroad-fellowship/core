@@ -2,9 +2,11 @@
 
 namespace App\Exports\Finance\Sheets;
 
+use App\Enums\PRFLedgerCategoryKind;
 use App\Exports\Finance\Concerns\StylesTreasurerSheets;
 use App\Models\FinancialAccount;
 use App\Models\LedgerEntry;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Maatwebsite\Excel\Concerns\Export;
 use Maatwebsite\Excel\Concerns\WithEvents;
@@ -87,6 +89,11 @@ class AccountCashbookSheet implements Export, WithEvents, WithTitle
         LedgerEntry::query()
             ->where('financial_account_id', $this->account->id)
             ->between($this->from, $this->to)
+            // Opening balance lines are already in the opening row.
+            ->whereDoesntHave('ledgerCategory', fn(Builder $category) => $category->where(
+                'kind',
+                PRFLedgerCategoryKind::OPENING_BALANCE->value,
+            ))
             ->with('ledgerCategory')
             ->orderBy('transacted_on')
             ->orderBy('id')
@@ -109,12 +116,16 @@ class AccountCashbookSheet implements Export, WithEvents, WithTitle
                     null,
                     "A{$row}",
                 );
+                $this->text($sheet, "B{$row}", $entry->counterparty);
+                $this->text($sheet, "C{$row}", $entry->description);
+                $this->text($sheet, "D{$row}", $entry->receipt_number ?? $entry->reference);
+                $this->text($sheet, "H{$row}", $entry->ledgerCategory?->name);
             });
 
         $total = $row + 1;
         $sheet->setCellValue("B{$total}", 'TOTAL');
-        $sheet->setCellValue("E{$total}", "=SUM(E4:E{$row})");
-        $sheet->setCellValue("F{$total}", "=SUM(F4:F{$row})");
+        $sheet->setCellValue("E{$total}", $this->sum('E', 4, $row));
+        $sheet->setCellValue("F{$total}", $this->sum('F', 4, $row));
         $sheet->setCellValue("G{$total}", "=G{$row}");
 
         $sheet->getStyle("A3:A{$total}")->getNumberFormat()->setFormatCode('dd/mm/yyyy');

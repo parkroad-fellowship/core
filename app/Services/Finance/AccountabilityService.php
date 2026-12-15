@@ -5,6 +5,8 @@ namespace App\Services\Finance;
 use App\Enums\PRFActiveStatus;
 use App\Enums\PRFEntryType;
 use App\Enums\PRFResponsibleDesk;
+use App\Enums\PRFTransactionType;
+use App\Helpers\Utils;
 use App\Models\AccountingEvent;
 use App\Models\AllocationEntry;
 use App\Models\ExpenseCategory;
@@ -39,6 +41,25 @@ class AccountabilityService
             ->map(fn(AccountingEvent $event) => $this->row($event));
     }
 
+    /**
+     * Every mission and activity, whatever its date, with money still to come back (oldest first).
+     *
+     * @return Collection<int, AccountabilityRow>
+     */
+    public function toComeBack(): Collection
+    {
+        return AccountingEvent::query()
+            // Nothing can be owed unless money went out or a patron handed some over.
+            ->whereHas('allocationEntries', fn($query) => $query->where('entry_type', PRFEntryType::CREDIT))
+            ->with(['allocationEntries.member', 'refunds', 'requisitions.member'])
+            ->orderBy('due_date')
+            ->orderBy('id')
+            ->get()
+            ->map(fn(AccountingEvent $event) => $this->row($event))
+            ->filter(fn(AccountabilityRow $row) => $row->balance() > 0)
+            ->values();
+    }
+
     public function row(AccountingEvent $event): AccountabilityRow
     {
         $entries = $event->allocationEntries;
@@ -59,15 +80,40 @@ class AccountabilityService
             ))
             ->all();
 
-        return new AccountabilityRow(
-            event: $event,
-            disbursed: (int) $credits->where('is_token_of_appreciation', false)->sum('amount')
-            - (int) $reversals->sum('amount'),
-            expenses: $expenses,
-            transactionCosts: (int) $spending->sum('charge'),
-            tokens: (int) $credits->where('is_token_of_appreciation', true)->sum('amount'),
-            refunded: (int) $event->refunds->sum('amount'),
-        );
+        $row = [
+            'event' => $event,
+            'disbursed' =>
+                (int) $credits->where('is_token_of_appreciation', false)->sum('amount')
+                    - (int) $reversals->sum('amount'),
+            'expenses' => $expenses,
+            'transactionCosts' => (int) $spending->sum('charge'),
+            'tokens' => (int) $credits->where('is_token_of_appreciation', true)->sum('amount'),
+            'refunded' => (int) $event->refunds->sum('amount'),
+        ];
+
+        return new AccountabilityRow(...$row, refundCharges: $this->absorbedCharges(
+            $event,
+            new AccountabilityRow(...$row)->toRefund(),
+        ));
+    }
+
+    /**
+     * The M-PESA charge on refunds that the fellowship absorbs, by the same rule as the deficit in
+     * Refund\CreateJob: the charge on the surplus, less whatever was charged beyond it (negative
+     * when split refunds cost more than twice that). It never forgives more than is still owed, so
+     * someone who sent the whole surplus is not "over-refunded".
+     */
+    private function absorbedCharges(AccountingEvent $event, int $surplus): int
+    {
+        if ($event->refunds->isEmpty()) {
+            return 0;
+        }
+
+        $allowance = Utils::getCharge(PRFTransactionType::MPESA_PAYBILL_BUSINESS_TARRIFF, $surplus);
+        $absorbed = $allowance - max(0, (int) $event->refunds->sum('charge') - $allowance);
+        $owed = $surplus - (int) $event->refunds->sum('amount');
+
+        return min($absorbed, max(0, $owed));
     }
 
     /**

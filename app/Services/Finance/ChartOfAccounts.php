@@ -4,6 +4,7 @@ namespace App\Services\Finance;
 
 use App\Enums\PRFFinancialAccountType;
 use App\Enums\PRFResponsibleDesk;
+use App\Exceptions\NoAccount;
 use App\Models\FinancialAccount;
 use App\Models\LedgerCategory;
 use Database\Seeders\FinancialAccountSeeder;
@@ -64,11 +65,7 @@ class ChartOfAccounts
             ->orderBy('id')
             ->first();
 
-        return (
-            $find()
-            ?? $this->seedChart($find)
-            ?? throw new RuntimeException("No active {$type->getLabel()} account. Add one under Treasurer → Accounts.")
-        );
+        return $find() ?? $this->seedChart($find) ?? throw new NoAccount($type);
     }
 
     /**

@@ -127,7 +127,11 @@ class Ledger
      * Money sent out for an approved requisition, plus the transfer charge, booked against the
      * requisition desk's expense line and linked to its accounting event.
      *
-     * @return array{disbursement: LedgerEntry, charge: LedgerEntry|null}
+     * A line the treasurer deleted earlier comes back only if the account, amount
+     * and date are the ones given now; otherwise it is discarded and posted afresh. It is a new
+     * payout unless one was already booked, and then deleted, during the current approval.
+     *
+     * @return array{disbursement: LedgerEntry, charge: LedgerEntry|null, isNewPayout: bool}
      */
     public function postDisbursement(
         Requisition $requisition,
@@ -157,33 +161,80 @@ class Ledger
                 'recorded_by' => $recordedBy,
             ];
 
-            $disbursement = $this->post([
+            $disbursementKey = "requisition:{$requisition->id}:disbursement";
+            $chargeKey = "requisition:{$requisition->id}:charge";
+            $isNewPayout =
+                LedgerEntry::query()->where('source_key', $disbursementKey)->doesntExist()
+                && LedgerEntry::onlyTrashed()
+                    ->where('source_key', $disbursementKey)
+                    ->where('deleted_at', '>=', $requisition->approved_at ?? $requisition->created_at)
+                    ->doesntExist();
+
+            $disbursement = $this->postPayout([
                 ...$shared,
                 'ledger_category_id' => $this->chart->expenseFor($requisition->responsible_desk)->id,
                 'amount' => (int) $requisition->total_amount,
                 'description' => 'Requisition: ' . ($requisition->accountingEvent?->name ?? $requisition->ulid),
-                'source_key' => "requisition:{$requisition->id}:disbursement",
+                'source_key' => $disbursementKey,
             ]);
 
+            if ($charge <= 0) {
+                LedgerEntry::onlyTrashed()->where('source_key', $chargeKey)->first()?->forceDelete();
+            }
+
             $chargeEntry = $charge > 0
-                ? $this->post([
+                ? $this->postPayout([
                     ...$shared,
                     'ledger_category_id' => $this->chart->transactionCosts()->id,
                     'amount' => $charge,
                     'description' => 'Charges on requisition disbursement',
-                    'source_key' => "requisition:{$requisition->id}:charge",
+                    'source_key' => $chargeKey,
                 ])
                 : null;
 
-            return ['disbursement' => $disbursement, 'charge' => $chargeEntry];
+            return ['disbursement' => $disbursement, 'charge' => $chargeEntry, 'isNewPayout' => $isNewPayout];
         });
     }
 
     /**
-     * A token of appreciation handed straight to the treasurer: income, linked to its event.
+     * @param  array<string, mixed>  $attributes
      */
-    public function postToken(AllocationEntry $token, FinancialAccount $account, ?int $recordedBy = null): LedgerEntry
+    private function postPayout(array $attributes): LedgerEntry
     {
+        $deleted = LedgerEntry::onlyTrashed()->where('source_key', $attributes['source_key'])->first();
+
+        if ($deleted === null) {
+            return $this->post($attributes);
+        }
+
+        $matches =
+            (int) $deleted->financial_account_id === $attributes['financial_account_id']
+            && $deleted->amount === $attributes['amount']
+            && $deleted->transacted_on->isSameDay($attributes['transacted_on']);
+
+        if (!$matches) {
+            $deleted->forceDelete();
+
+            return $this->post($attributes);
+        }
+
+        // Quietly: the caller has checked the requisition and posts the charge itself.
+        $deleted->restoreQuietly();
+        // The reference is the one given now, even none: the old payment code is not carried over.
+        $deleted->update([...Arr::whereNotNull($attributes), 'reference' => $attributes['reference'] ?? null]);
+
+        return $deleted;
+    }
+
+    /**
+     * Money received and handed straight to the treasurer: income, linked to its event.
+     */
+    public function postToken(
+        AllocationEntry $token,
+        FinancialAccount $account,
+        ?int $recordedBy = null,
+        ?Carbon $receivedOn = null,
+    ): LedgerEntry {
         $token->loadMissing('accountingEvent');
 
         return $this->post([
@@ -191,9 +242,9 @@ class Ledger
             'ledger_category_id' => $this->chart->category('income.appreciation_from_schools')->id,
             'flow' => PRFLedgerFlow::RECEIPT,
             'amount' => (int) $token->amount,
-            'transacted_on' => Carbon::parse($token->created_at ?? now()),
+            'transacted_on' => $receivedOn ?? Carbon::parse($token->created_at ?? now()),
             'counterparty' => $token->accountingEvent?->name,
-            'description' => $token->narration ?: 'Token of appreciation',
+            'description' => $token->narration ?: 'Money received',
             'accounting_event_id' => $token->accounting_event_id,
             'allocation_entry_id' => $token->id,
             'source_key' => "allocation_entry:{$token->id}:token",
@@ -208,9 +259,13 @@ class Ledger
      *
      * @return list<LedgerEntry>
      */
-    public function postRefund(Refund $refund, FinancialAccount $account, ?int $recordedBy = null): array
-    {
-        return DB::transaction(function () use ($refund, $account, $recordedBy): array {
+    public function postRefund(
+        Refund $refund,
+        FinancialAccount $account,
+        ?int $recordedBy = null,
+        ?Carbon $receivedOn = null,
+    ): array {
+        return DB::transaction(function () use ($refund, $account, $recordedBy, $receivedOn): array {
             $event = $refund->accountingEvent()->firstOrFail();
             $appreciation = $this->chart->category('income.appreciation_from_schools');
 
@@ -225,7 +280,7 @@ class Ledger
             $shared = [
                 'financial_account_id' => $account->id,
                 'flow' => PRFLedgerFlow::RECEIPT,
-                'transacted_on' => Carbon::parse($refund->created_at ?? now()),
+                'transacted_on' => $receivedOn ?? Carbon::parse($refund->created_at ?? now()),
                 'counterparty' => $event->name,
                 'reference' => $refund->confirmation_message
                     ? str($refund->confirmation_message)->limit(250)->toString()
@@ -242,7 +297,7 @@ class Ledger
                     ...$shared,
                     'ledger_category_id' => $appreciation->id,
                     'amount' => $tokenPortion,
-                    'description' => 'Token of appreciation (handed over with refund)',
+                    'description' => 'Money received (handed over with refund)',
                     'source_key' => "refund:{$refund->id}:token",
                 ]);
             }

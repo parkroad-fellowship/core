@@ -21,6 +21,7 @@ class CreateJob
         $mission = Mission::query()->where('ulid', $data['mission_ulid'])->first();
 
         return MissionQuestion::create([
+            'ulid' => $data['ulid'] ?? null,
             'mission_id' => $mission->id,
             'question' => $data['question'],
         ]);

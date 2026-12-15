@@ -3,12 +3,15 @@
 use App\Enums\PRFMissionStatus;
 use App\Events\Mission\MissionApproved;
 use App\Events\Mission\MissionCancelled;
+use App\Filament\Resources\Members\Pages\EditMember;
+use App\Filament\Resources\Members\RelationManagers\MissionSubscriptionsRelationManager;
 use App\Filament\Resources\MissionPlanner\Pages\CreateMission;
 use App\Filament\Resources\MissionPlanner\Pages\ListMissions;
 use App\Filament\Resources\MissionPlanner\Pages\ViewMission as GuidedViewMission;
 use App\Filament\Resources\Missions\Pages\EditMission as ClassicEditMission;
 use App\Filament\Resources\Missions\Pages\ViewMission as ClassicViewMission;
 use App\Filament\Resources\Missions\RelationManagers\MissionSessionsRelationManager;
+use App\Models\Member;
 use App\Models\Mission;
 use App\Models\School;
 use App\States\Mission\Approved;
@@ -102,5 +105,23 @@ describe('classic missions', function () {
             ->and($mission->status_reason)
             ->toBe('Bus broke down');
         Event::assertDispatched(MissionCancelled::class);
+    });
+});
+
+describe('member mission subscriptions', function () {
+    it('subscribes the member to the chosen mission, not to its school', function () {
+        // Schools without missions, so a school id cannot pass for a mission id.
+        School::factory()->count(3)->create();
+        $member = Member::factory()->create();
+        $mission = Mission::factory()->create(['status' => Approved::class]);
+
+        Livewire::test(MissionSubscriptionsRelationManager::class, [
+            'ownerRecord' => $member,
+            'pageClass' => EditMember::class,
+        ])
+            ->callAction(TestAction::make('create')->table(), ['mission_id' => $mission->id])
+            ->assertHasNoFormErrors();
+
+        expect($member->missionSubscriptions()->sole()->mission_id)->toBe($mission->id);
     });
 });

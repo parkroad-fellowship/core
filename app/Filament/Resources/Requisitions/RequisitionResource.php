@@ -5,6 +5,10 @@ namespace App\Filament\Resources\Requisitions;
 use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFResponsibleDesk;
 use App\Enums\PRFTransactionType;
+use App\Exceptions\NoAccount;
+use App\Exceptions\RequisitionAlreadyPaidOut;
+use App\Exceptions\RequisitionPaidOutsideLedger;
+use App\Exceptions\RequisitionRecallAfterPayment;
 use App\Filament\Forms\Schemas\ContentSchema;
 use App\Filament\Forms\Schemas\StatusSchema;
 use App\Filament\Resources\Requisitions\Pages\CreateRequisition;
@@ -14,13 +18,17 @@ use App\Filament\Resources\Requisitions\Pages\ViewRequisition;
 use App\Filament\Resources\Requisitions\RelationManagers\RequisitionItemsRelationManager;
 use App\Helpers\Utils;
 use App\Jobs\Requisition\ApproveJob;
+use App\Jobs\Requisition\MarkNotPaidOutsideLedgerJob;
+use App\Jobs\Requisition\MarkPaidOutsideLedgerJob;
 use App\Jobs\Requisition\RecallJob;
 use App\Jobs\Requisition\RecordDisbursementJob;
 use App\Jobs\Requisition\RejectJob;
 use App\Jobs\Requisition\RequestReviewJob;
 use App\Models\FinancialAccount;
 use App\Models\LedgerEntry;
+use App\Models\Member;
 use App\Models\Requisition;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkAction;
@@ -51,13 +59,16 @@ use Filament\Tables\Filters\QueryBuilder\Constraints\NumberConstraint;
 use Filament\Tables\Filters\QueryBuilder\Constraints\RelationshipConstraint;
 use Filament\Tables\Filters\QueryBuilder\Constraints\TextConstraint;
 use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
 
 class RequisitionResource extends Resource
 {
@@ -196,10 +207,12 @@ class RequisitionResource extends Resource
                                 label: 'Approval Status',
                                 enumClass: PRFApprovalStatus::class,
                                 default: PRFApprovalStatus::PENDING->value,
-                                required: true,
+                                required: false,
                                 hiddenOnCreate: false,
-                                helperText: 'Current stage in the approval process',
-                            )->live(),
+                                helperText: 'Set by the approve, reject, review and recall actions',
+                            )
+                                ->disabled()
+                                ->dehydrated(false),
 
                             StatusSchema::relationshipSelect(
                                 name: 'appointed_approver_id',
@@ -210,6 +223,7 @@ class RequisitionResource extends Resource
                                 helperText: 'The person designated to review and approve this request',
                             )
                                 ->placeholder('Select an approver...')
+                                ->rule(fn(?Requisition $record): Closure => static::notYourself($record))
                                 ->getOptionLabelFromRecordUsing(fn($record) => $record->full_name ?? 'Unknown Member'),
 
                             StatusSchema::relationshipSelect(
@@ -221,6 +235,8 @@ class RequisitionResource extends Resource
                                 helperText: 'Who made the final approval or rejection decision',
                             )
                                 ->placeholder('Auto-filled when approved/rejected')
+                                ->disabled()
+                                ->dehydrated(false)
                                 ->getOptionLabelFromRecordUsing(fn($record) => $record->full_name ?? 'Unknown Member')
                                 ->visible(fn(callable $get) => in_array($get('approval_status'), [
                                     PRFApprovalStatus::APPROVED->value,
@@ -242,6 +258,8 @@ class RequisitionResource extends Resource
                                 ->native(false)
                                 ->placeholder('Not yet approved')
                                 ->helperText('Date and time of approval')
+                                ->disabled()
+                                ->dehydrated(false)
                                 ->visible(
                                     fn(callable $get) => $get('approval_status') == PRFApprovalStatus::APPROVED->value,
                                 ),
@@ -251,6 +269,8 @@ class RequisitionResource extends Resource
                                 ->native(false)
                                 ->placeholder('Not applicable')
                                 ->helperText('Date and time of rejection')
+                                ->disabled()
+                                ->dehydrated(false)
                                 ->visible(
                                     fn(callable $get) => $get('approval_status') == PRFApprovalStatus::REJECTED->value,
                                 ),
@@ -275,15 +295,14 @@ class RequisitionResource extends Resource
                 ->schema([
                     TextInput::make('total_amount')
                         ->label('Total Amount Requested')
-                        ->required()
+                        ->disabled()
+                        ->dehydrated(false)
                         ->numeric()
                         ->default(0)
                         ->prefix('KES')
-                        ->step(0.01)
                         ->placeholder('e.g., 25,000')
                         ->helperText('The total amount in Kenyan Shillings needed for this expense')
-                        ->formatStateUsing(fn(?int $state) => $state ? $state : 0)
-                        ->dehydrateStateUsing(fn(?string $state) => $state ? (int) $state : 0),
+                        ->formatStateUsing(fn(?int $state) => $state ? $state : 0),
                 ])
                 ->collapsible()
                 ->columns(1),
@@ -320,6 +339,12 @@ class RequisitionResource extends Resource
                     ->tooltip(fn(Requisition $record): ?string => $record->accountingEvent?->name)
                     ->icon('heroicon-m-chart-bar')
                     ->placeholder('No budget assigned'),
+
+                TextColumn::make('paid_outside_ledger_at')
+                    ->label('Payout')
+                    ->formatStateUsing(fn(): string => 'Before the cashbook')
+                    ->badge()
+                    ->color('gray'),
 
                 TextColumn::make('responsible_desk')
                     ->label('Department')
@@ -415,6 +440,8 @@ class RequisitionResource extends Resource
             ->striped()
             ->filters([
                 TrashedFilter::make()->label('Deleted Records')->placeholder('All Records'),
+
+                TernaryFilter::make('paid_outside_ledger_at')->label('Paid before the cashbook')->nullable(),
 
                 PRFApprovalStatus::getTableFilter(),
 
@@ -569,8 +596,8 @@ class RequisitionResource extends Resource
 
                             ...static::disbursementFields(),
                         ])
-                        ->action(function (array $data, Requisition $record): void {
-                            ApproveJob::dispatchSync(
+                        ->action(function (array $data, Requisition $record, Action $action): void {
+                            if (!static::attempt(fn() => ApproveJob::dispatchSync(
                                 $record->ulid,
                                 [
                                     'approval_notes' => $data['approval_notes'] ?? null,
@@ -580,7 +607,9 @@ class RequisitionResource extends Resource
                                     'paid_on' => $data['paid_on'] ?? null,
                                 ],
                                 Auth::id(),
-                            );
+                            ))) {
+                                $action->cancel();
+                            }
                         })
                         ->successNotificationTitle('Requisition approved successfully')
                         ->visible(
@@ -610,8 +639,14 @@ class RequisitionResource extends Resource
                             ),
                         )
                         ->schema(static::disbursementFields(accountRequired: true))
-                        ->action(function (array $data, Requisition $record): void {
-                            RecordDisbursementJob::dispatchSync($record->ulid, $data, Auth::id());
+                        ->action(function (array $data, Requisition $record, Action $action): void {
+                            if (!static::attempt(fn() => RecordDisbursementJob::dispatchSync(
+                                $record->ulid,
+                                $data,
+                                Auth::id(),
+                            ))) {
+                                $action->cancel();
+                            }
                         })
                         ->successNotificationTitle('Disbursement recorded')
                         ->visible(
@@ -619,8 +654,12 @@ class RequisitionResource extends Resource
                                 userCan(LedgerEntry::permission('create'))
                                 && $record->approval_status === PRFApprovalStatus::APPROVED
                                 && !static::isDisbursed($record)
+                                && $record->paid_outside_ledger_at === null
                             ),
                         ),
+
+                    static::paidBeforeCashbookAction(),
+                    static::notPaidYetAction(),
 
                     Action::make('reject')
                         ->label('Reject')
@@ -639,24 +678,22 @@ class RequisitionResource extends Resource
                                 ->required()
                                 ->rows(3),
                         ])
-                        ->action(function (array $data, Requisition $record): void {
-                            RejectJob::dispatchSync(
+                        ->action(function (array $data, Requisition $record, Action $action): void {
+                            if (!static::attempt(fn() => RejectJob::dispatchSync(
                                 $record->ulid,
                                 [
                                     'approval_notes' => $data['approval_notes'],
                                 ],
                                 Auth::id(),
-                            );
+                            ))) {
+                                $action->cancel();
+                            }
                         })
                         ->successNotificationTitle('Requisition rejected')
                         ->visible(
                             fn(Requisition $record) => (
-                                userCan(Requisition::permission('approve'))
-                                && $record->approval_status === PRFApprovalStatus::PENDING
-                                && (
-                                    $record->appointed_approver_id === Auth::user()->member?->id
-                                    || userCan(Requisition::permission('approve any'))
-                                )
+                                $record->approval_status === PRFApprovalStatus::PENDING
+                                && $record->canBeRejectedBy(Auth::user())
                             ),
                         ),
 
@@ -712,23 +749,23 @@ class RequisitionResource extends Resource
                                 Requisition $record,
                             ) => "Are you sure you want to recall requisition {$record->ulid}? All approvers and desk members will be notified not to take any action on this requisition.",
                         )
-                        ->action(function (Requisition $record): void {
-                            RecallJob::dispatchSync(
+                        ->action(function (Requisition $record, Action $action): void {
+                            if (!static::attempt(fn() => RecallJob::dispatchSync(
                                 $record->ulid,
                                 [
                                     'approval_notes' => 'Requisition recalled by requester',
                                 ],
                                 Auth::id(),
-                            );
+                            ))) {
+                                $action->cancel();
+                            }
                         })
-                        ->successNotificationTitle('Requisition recalled successfully'),
-                    // ->visible(fn (Requisition $record) => userCan(Requisition::permission('recall')) &&
-                    //     in_array($record->approval_status, [
-                    //         PRFApprovalStatus::PENDING->value,
-                    //         PRFApprovalStatus::UNDER_REVIEW->value,
-                    //         PRFApprovalStatus::APPROVED->value,
-                    //     ])
-                    // )
+                        ->successNotificationTitle('Requisition recalled successfully')
+                        ->visible(
+                            fn(Requisition $record) => (
+                                userCan(Requisition::permission('recall')) && $record->canBeRecalled()
+                            ),
+                        ),
                     DeleteAction::make()
                         ->successNotificationTitle('Requisition deleted successfully')
                         ->visible(
@@ -777,7 +814,7 @@ class RequisitionResource extends Resource
                                 ->helperText('These notes will be applied to all selected requisitions')
                                 ->rows(3),
 
-                            ...static::disbursementFields(),
+                            ...static::disbursementFields(perPayout: false),
                         ])
                         ->action(function (Collection $records, array $data): void {
                             $count = 0;
@@ -785,7 +822,7 @@ class RequisitionResource extends Resource
                                 if ($record->approval_status === PRFApprovalStatus::PENDING) {
                                     // Same path as the API. Charges and references differ per payout, so a
                                     // bulk approval only shares the account and date.
-                                    ApproveJob::dispatchSync(
+                                    if (static::attempt(fn() => ApproveJob::dispatchSync(
                                         $record->ulid,
                                         [
                                             'approval_notes' => $data['approval_notes'] ?? null,
@@ -793,8 +830,9 @@ class RequisitionResource extends Resource
                                             'paid_on' => $data['paid_on'] ?? null,
                                         ],
                                         (int) Auth::id(),
-                                    );
-                                    $count++;
+                                    ))) {
+                                        $count++;
+                                    }
                                 }
                             }
 
@@ -819,6 +857,7 @@ class RequisitionResource extends Resource
                                 ->preload()
                                 ->required()
                                 ->placeholder('Search by name...')
+                                ->rule(fn(): Closure => static::notYourself())
                                 ->helperText('Choose who should review and approve these requisitions'),
                         ])
                         ->action(function (Collection $records, array $data): void {
@@ -859,11 +898,105 @@ class RequisitionResource extends Resource
     }
 
     /**
-     * Optional cashbook posting for an approval: which account paid, the M-Pesa charge,
-     * a reference and the date. A blank account means "don't touch the cashbook".
-     *
-     * @return array<int, mixed>
+     * Validation rule: nobody appoints themselves as approver. A record that already names you may
+     * be saved unchanged.
      */
+    public static function notYourself(?Requisition $record = null): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail) use ($record): void {
+            $memberId = Auth::user()?->member?->id;
+
+            if ($memberId !== null && (int) $value === $memberId && $record?->appointed_approver_id !== $memberId) {
+                $fail('You cannot appoint yourself as the approver.');
+            }
+        };
+    }
+
+    /**
+     * For a payout made before the cashbook began that no import covered. Posts no line.
+     */
+    public static function paidBeforeCashbookAction(): Action
+    {
+        return Action::make('paid_before_cashbook')
+            ->label('Paid before the cashbook')
+            ->icon('heroicon-o-archive-box')
+            ->color('gray')
+            ->requiresConfirmation()
+            ->modalHeading('Paid before the cashbook')
+            ->modalDescription('It will stop awaiting payout. Nothing is posted to the cashbook.')
+            ->action(function (Requisition $record): void {
+                if (!static::attempt(fn() => MarkPaidOutsideLedgerJob::dispatchSync($record->ulid))) {
+                    return;
+                }
+
+                Notification::make()->success()->title('Marked as paid before the cashbook')->send();
+            })
+            ->visible(
+                fn(Requisition $record) => (
+                    userCan(LedgerEntry::permission('create'))
+                    && $record->approval_status === PRFApprovalStatus::APPROVED
+                    && $record->paid_outside_ledger_at === null
+                    && !static::isDisbursed($record)
+                ),
+            );
+    }
+
+    /**
+     * Undoes a wrong "paid before the cashbook" mark, so the payout can be recorded.
+     */
+    public static function notPaidYetAction(): Action
+    {
+        return Action::make('not_paid_yet')
+            ->label('Not paid yet')
+            ->icon('heroicon-o-arrow-uturn-left')
+            ->color('warning')
+            ->requiresConfirmation()
+            ->modalHeading('Not paid yet')
+            ->modalDescription('It will await payout again. Check the imported cashbook does not already hold it.')
+            ->action(function (Requisition $record): void {
+                if (!static::attempt(fn() => MarkNotPaidOutsideLedgerJob::dispatchSync($record->ulid))) {
+                    return;
+                }
+
+                Notification::make()->success()->title('Awaiting payout again')->send();
+            })
+            ->visible(
+                fn(Requisition $record) => (
+                    userCan(LedgerEntry::permission('create'))
+                    && $record->paid_outside_ledger_at !== null
+                ),
+            );
+    }
+
+    /**
+     * Runs a requisition job, showing a refusal as a notification. False when it was refused.
+     */
+    public static function attempt(Closure $job): bool
+    {
+        try {
+            $job();
+        } catch (
+            RequisitionAlreadyPaidOut|RequisitionPaidOutsideLedger|RequisitionRecallAfterPayment|ValidationException|NoAccount $exception
+        ) {
+            Notification::make()->danger()->title($exception->getMessage())->send();
+
+            return false;
+        } catch (ModelNotFoundException $exception) {
+            Notification::make()
+                ->danger()
+                ->title(
+                    $exception->getModel() === Member::class
+                        ? 'Your login has no member profile, so you cannot do this.'
+                        : 'A record this needs no longer exists.',
+                )
+                ->send();
+
+            return false;
+        }
+
+        return true;
+    }
+
     /**
      * Whether the payout is already in the cashbook (uses the preloaded `ledger_entries_exists`).
      */
@@ -873,10 +1006,16 @@ class RequisitionResource extends Resource
     }
 
     /**
+     * Optional cashbook posting for an approval: which account paid, the M-Pesa charge,
+     * a reference and the date. A blank account means "don't touch the cashbook".
+     *
      * @return array<int, \Filament\Schemas\Components\Component>
      */
-    public static function disbursementFields(bool $accountRequired = false): array
+    public static function disbursementFields(bool $accountRequired = false, bool $perPayout = true): array
     {
+        // Recording again after a payout was removed starts from what it said. An approval starts blank.
+        $removed = fn(?Requisition $record): array => $accountRequired ? $record?->removedPayoutValues() ?? [] : [];
+
         return [
             Section::make('Paid out from')
                 ->description(
@@ -899,6 +1038,9 @@ class RequisitionResource extends Resource
                         )
                         ->searchable()
                         ->preload()
+                        ->default(
+                            fn(?Requisition $record): ?string => $removed($record)['financial_account_ulid'] ?? null,
+                        )
                         ->required($accountRequired)
                         ->placeholder($accountRequired ? 'Select account…' : 'Leave blank to skip the cashbook')
                         ->helperText(
@@ -909,13 +1051,14 @@ class RequisitionResource extends Resource
 
                     Grid::make(2)
                         ->columnSpanFull()
+                        ->visible($perPayout)
                         ->schema([
                             TextInput::make('charge')
                                 ->label('Transaction charge')
                                 ->prefix('KES')
                                 ->integer()
                                 ->minValue(0)
-                                ->default(0)
+                                ->default(fn(?Requisition $record): int => $removed($record)['charge'] ?? 0)
                                 ->hint(fn(?Requisition $record): ?string => $record instanceof Requisition
                                     ? 'Estimated charge: KES '
                                         . number_format(Utils::getCharge(
@@ -928,13 +1071,16 @@ class RequisitionResource extends Resource
                             TextInput::make('reference')
                                 ->label('Reference')
                                 ->maxLength(255)
+                                ->default(fn(?Requisition $record): ?string => $removed($record)['reference'] ?? null)
                                 ->placeholder('M-Pesa code or bank slip'),
                         ]),
 
                     DatePicker::make('paid_on')
                         ->label('Paid on')
                         ->native(false)
-                        ->default(today())
+                        ->default(
+                            fn(?Requisition $record): string => $removed($record)['paid_on'] ?? today()->toDateString(),
+                        )
                         ->maxDate(today())
                         ->helperText('Date the money left the account'),
                 ]),

@@ -13,7 +13,6 @@ use Illuminate\Queue\Attributes\Queue;
 use Illuminate\Queue\Attributes\Timeout;
 use Illuminate\Queue\Attributes\Tries;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -46,6 +45,11 @@ class ImportWorkbookJob implements ShouldQueue, ShouldBeUnique
             return;
         }
 
+        // The prune command counts its 6 hours from here, not from when the import was queued.
+        if (!$import->claimForRun()) {
+            return;
+        }
+
         try {
             $summary = $importer->import($import->fresh() ?? $import);
 
@@ -73,8 +77,23 @@ class ImportWorkbookJob implements ShouldQueue, ShouldBeUnique
 
             throw $exception;
         } finally {
-            Storage::disk(LedgerImport::DISK)->delete((string) $import->file_path);
+            $import->deleteUpload();
         }
+    }
+
+    /**
+     * Covers what handle() can't catch: a timeout, or a worker killed part way.
+     */
+    public function failed(?Throwable $exception): void
+    {
+        $import = LedgerImport::query()->where('ulid', $this->ledgerImport->ulid)->first();
+
+        // handle() has already recorded and reported anything it caught.
+        if ($import?->status !== PRFProcessingStatus::PROCESSING) {
+            return;
+        }
+
+        $import->abandon('The import stopped before it finished: ' . ($exception?->getMessage() ?? 'unknown error'));
     }
 
     private function notifyImporter(LedgerImport $import): void

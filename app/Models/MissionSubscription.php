@@ -26,10 +26,15 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
 /**
  * @property PRFMissionSubscriptionStatus $status
  * @property ?PRFMissionRole $mission_role
+ * @property ?int $exempted_by
+ * @property ?\Illuminate\Support\Carbon $exempted_at
+ * @property ?string $exemption_reason
+ * @property-read ?User $exemptedBy
  * @property-read ?Member $member
  * @property-read ?Mission $mission
  */
 #[Fillable([
+    'ulid',
     'mission_id',
     'member_id',
     'status',
@@ -53,6 +58,12 @@ class MissionSubscription extends Model implements HasQueryBuilderCapabilities
     use HasULID;
     use LogsActivity;
     use SoftDeletes;
+
+    /**
+     * Set while the new-application notices will report the status, so a change to it does not
+     * notify the member a second time. Never stored.
+     */
+    public bool $statusReportedAsNew = false;
 
     public const INCLUDES = [
         'mission',
@@ -112,6 +123,7 @@ class MissionSubscription extends Model implements HasQueryBuilderCapabilities
             'notes' => 'array',
             'status' => PRFMissionSubscriptionStatus::class,
             'mission_role' => PRFMissionRole::class,
+            'exempted_at' => 'datetime',
         ];
     }
 
@@ -129,6 +141,16 @@ class MissionSubscription extends Model implements HasQueryBuilderCapabilities
     public function member(): BelongsTo
     {
         return $this->belongsTo(Member::class);
+    }
+
+    /**
+     * Who exempted the member from the mission's coursework.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function exemptedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'exempted_by');
     }
 
     public function scopeUpcoming($query)

@@ -21,7 +21,7 @@ class UpdateJob
     {
         $missionSubscription = MissionSubscription::query()->where('ulid', $this->ulid)->firstOrFail();
 
-        // Only the fields that were sent: the app changes the status, the panel may also set the role.
+        // Only the fields that were sent: a status, a role, or both.
         $attributes = array_intersect_key($this->data, array_flip(['status', 'mission_role']));
 
         $missionSubscription->update($attributes);

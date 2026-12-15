@@ -14,7 +14,11 @@ class ViewAccountTransfer extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
-            EditAction::make()->visible(fn(): bool => userCan(AccountTransfer::permission('edit'))),
+            EditAction::make()->visible(
+                fn(AccountTransfer $record): bool => (
+                    userCan(AccountTransfer::permission('edit')) && !$record->trashed()
+                ),
+            ),
         ];
     }
 

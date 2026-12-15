@@ -32,6 +32,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rules\Unique;
 
 class LedgerCategoryResource extends Resource
 {
@@ -68,13 +69,19 @@ class LedgerCategoryResource extends Resource
                                 placeholder: 'e.g., Mission Contribution, Prayer Desk Expenses',
                                 helperText: 'Coded categories are posted to automatically; rename them but never delete them',
                             )
-                                ->unique(ignoreRecord: true)
+                                ->unique(ignoreRecord: true, modifyRuleUsing: fn(Unique $rule) => $rule->where(
+                                    'tenant_id',
+                                    tenant('id'),
+                                ))
                                 ->prefixIcon('heroicon-o-tag'),
 
                             TextInput::make('code')
                                 ->label('Code')
                                 ->maxLength(255)
-                                ->unique(ignoreRecord: true)
+                                ->unique(ignoreRecord: true, modifyRuleUsing: fn(Unique $rule) => $rule->where(
+                                    'tenant_id',
+                                    tenant('id'),
+                                ))
                                 ->placeholder('e.g., income.mission_contribution')
                                 ->helperText(
                                     'Set by the system for categories the app posts to; leave blank for your own categories',

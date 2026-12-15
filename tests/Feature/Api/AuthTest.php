@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Middleware\VerifyRequestSignature;
+use App\Models\APIClient;
 use App\Models\Member;
 use App\Models\Tenant;
 use App\Models\User;
@@ -33,6 +35,7 @@ it('returns a token when user is authenticated', function () {
         [
             'email' => $user->email,
             'password' => $password,
+            'device_id' => 'phone-a',
         ],
         [
             'X-Tenant' => tenantId(),
@@ -60,6 +63,7 @@ it('returns the user details when a user provides a valid authentication token',
         [
             'email' => $user->email,
             'password' => $password,
+            'device_id' => 'phone-a',
         ],
         [
             'X-Tenant' => tenantId(),
@@ -100,6 +104,7 @@ it('logs out a user when they provide their token', function () {
         [
             'email' => $user->email,
             'password' => $password,
+            'device_id' => 'phone-a',
         ],
         [
             'X-Tenant' => tenantId(),
@@ -143,6 +148,7 @@ it('returns a user with requested relations', function () {
         [
             'email' => $user->email,
             'password' => $password,
+            'device_id' => 'phone-a',
         ],
         [
             'X-Tenant' => tenantId(),
@@ -227,6 +233,7 @@ it('returns an existing user with requested relations', function () {
         [
             'email' => $user->email,
             'password' => $password,
+            'device_id' => 'phone-a',
         ],
         [
             'X-Tenant' => tenantId(),
@@ -286,4 +293,21 @@ it('can sign up a student user and issue random account details', function () {
                 'updated_at',
             ],
         ]);
+});
+
+it('records which app a token was issued to', function () {
+    $user = User::factory()->create(['password' => Hash::make('password')]);
+    $user->tenants()->syncWithoutDetaching([tenantId() => ['role' => 'member']]);
+    $client = APIClient::factory()->create();
+
+    $this
+        ->withoutMiddleware(VerifyRequestSignature::class)
+        ->postJson(
+            route('api.auth.login'),
+            ['email' => $user->email, 'password' => 'password', 'device_id' => 'phone-a'],
+            ['X-Tenant' => tenantId(), 'X-PRF-App-ID' => $client->app_id],
+        )
+        ->assertOk();
+
+    expect($user->tokens()->sole()->getAttribute('api_client_id'))->toBe($client->id);
 });

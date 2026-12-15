@@ -5,6 +5,7 @@ namespace App\Http\Requests\Requisition;
 use App\Models\Requisition;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class CreateRequest extends FormRequest
 {
@@ -24,6 +25,7 @@ class CreateRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'ulid' => ['sometimes', 'ulid', 'lowercase', Rule::unique('requisitions', 'ulid')],
             'member_ulid' => ['required', 'ulid', 'exists:members,ulid'],
             'accounting_event_ulid' => ['required', 'ulid', 'exists:accounting_events,ulid'],
             'requisition_date' => ['required', 'date'],

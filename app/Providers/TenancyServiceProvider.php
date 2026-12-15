@@ -103,6 +103,14 @@ class TenancyServiceProvider extends ServiceProvider
             $this->applyTenantSessionVariable();
         });
 
+        Event::listen(Events\TenancyEnded::class, function (): void {
+            $permissionRegistrar = app(PermissionRegistrar::class);
+            $permissionRegistrar->setPermissionsTeamId(null);
+            $permissionRegistrar->forgetCachedPermissions();
+
+            $this->resetCentralSessionVariable();
+        });
+
         // PostgresRLSBootstrapper SETs my.current_tenant once, but any
         // purge/reconnect drops it for that PDO while FORCE RLS still
         // blocks writes. Re-apply on every new pgsql connection.
@@ -119,6 +127,24 @@ class TenancyServiceProvider extends ServiceProvider
         });
 
         $this->restoreStaticTenantConnectionAfterRevert();
+    }
+
+    /**
+     * The listener above also sets the tenant on central connections opened during tenancy, and reverting
+     * only resets the tenant connection. DB::statement because a session variable has no builder.
+     */
+    private function resetCentralSessionVariable(): void
+    {
+        $name = config('tenancy.database.central_connection');
+        $connection = DB::getConnections()[$name] ?? null;
+
+        if ($connection?->getDriverName() !== 'pgsql') {
+            return;
+        }
+
+        $variable = config('tenancy.rls.session_variable_name', 'my.current_tenant');
+
+        rescue(fn() => $connection->statement("RESET {$variable}"));
     }
 
     /**

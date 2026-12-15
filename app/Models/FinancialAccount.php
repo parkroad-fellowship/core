@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Contracts\HasQueryBuilderCapabilities;
 use App\Enums\PRFFinancialAccountType;
 use App\Enums\PRFLedgerFlow;
+use App\Exceptions\AccountHasLines;
 use App\Models\Concerns\HasModelPermissions;
 use App\Models\Concerns\HasULID;
 use Database\Factories\FinancialAccountFactory;
@@ -47,11 +48,25 @@ class FinancialAccount extends Model implements HasQueryBuilderCapabilities
 
     public const SORTS = ['created_at', 'updated_at', 'name'];
 
+    protected static function booted(): void
+    {
+        // Deleted lines count too: restoring one must not put money on an account nobody sees.
+        static::deleting(function (FinancialAccount $account): void {
+            throw_if($account->hasLines(), AccountHasLines::class);
+        });
+    }
+
+    public function hasLines(): bool
+    {
+        return $this->ledgerEntries()->withTrashed()->exists();
+    }
+
     protected function casts(): array
     {
         return [
             'type' => PRFFinancialAccountType::class,
             'is_active' => 'boolean',
+            'opening_set_on' => 'date',
         ];
     }
 

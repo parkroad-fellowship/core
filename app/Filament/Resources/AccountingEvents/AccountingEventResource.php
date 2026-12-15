@@ -16,8 +16,8 @@ use App\Filament\Resources\AccountingEvents\RelationManagers\RefundsRelationMana
 use App\Filament\Resources\AccountingEvents\RelationManagers\RequisitionsRelationManager;
 use App\Jobs\AllocationEntry\AddTokenJob;
 use App\Models\AccountingEvent;
-use App\Models\AllocationEntry;
 use App\Models\FinancialAccount;
+use App\Models\LedgerEntry;
 use App\Models\Mission;
 use App\Models\PRFEvent;
 use Filament\Actions\Action;
@@ -243,13 +243,13 @@ class AccountingEventResource extends Resource
     }
 
     /**
-     * Records a token of appreciation given at this event. When it was handed straight to
+     * Records money received at this event. When it was handed straight to
      * the treasurer, it is also receipted into the picked account via AddTokenJob.
      */
     public static function addTokenAction(): Action
     {
         return Action::make('add_token')
-            ->label('Add token of appreciation')
+            ->label('Add money received')
             ->icon('heroicon-o-gift')
             ->color('success')
             ->modalDescription(
@@ -264,7 +264,7 @@ class AccountingEventResource extends Resource
                     ->prefix('KES'),
 
                 PersonalInfoSchema::memberSearchSelect('member_ulid', 'Collected by')
-                    ->helperText('The missioner who received the token from the school or host.')
+                    ->helperText('The missioner who received the money from the school or host.')
                     ->required(),
 
                 Textarea::make('narration')->label('Narration')->required()->rows(2)->columnSpanFull(),
@@ -277,6 +277,7 @@ class AccountingEventResource extends Resource
 
                 Toggle::make('handed_to_treasurer')
                     ->label('Handed to the treasurer')
+                    ->visible(fn(): bool => userCan(LedgerEntry::permission('create')))
                     ->live()
                     ->helperText(
                         'Turn on if the money is already in one of the fellowship’s accounts. Otherwise it is counted when the missioner’s refund comes in.',
@@ -293,8 +294,22 @@ class AccountingEventResource extends Resource
                     )
                     ->searchable()
                     ->preload()
-                    ->visible(fn(Get $get): bool => (bool) $get('handed_to_treasurer'))
+                    ->visible(
+                        fn(Get $get): bool => (
+                            userCan(LedgerEntry::permission('create')) && (bool) $get('handed_to_treasurer')
+                        ),
+                    )
                     ->required(fn(Get $get): bool => (bool) $get('handed_to_treasurer')),
+
+                DatePicker::make('received_on')
+                    ->label('Received on')
+                    ->default(fn(): string => now()->toDateString())
+                    ->maxDate(now())
+                    ->visible(
+                        fn(Get $get): bool => (
+                            userCan(LedgerEntry::permission('create')) && (bool) $get('handed_to_treasurer')
+                        ),
+                    ),
             ])
             ->action(function (array $data, AccountingEvent $record): void {
                 AddTokenJob::dispatchSync([
@@ -307,10 +322,12 @@ class AccountingEventResource extends Resource
                     'financial_account_ulid' => !empty($data['handed_to_treasurer'])
                         ? $data['financial_account_ulid'] ?? null
                         : null,
+                    'received_on' => $data['received_on'] ?? null,
+                    'recorded_by' => auth()->id(),
                 ]);
             })
-            ->successNotificationTitle('Token of appreciation recorded')
-            ->visible(fn(): bool => userCan(AllocationEntry::permission('create')));
+            ->successNotificationTitle('Money received recorded')
+            ->visible(fn(): bool => userCan('record money received'));
     }
 
     public static function getRelations(): array

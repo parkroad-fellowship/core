@@ -2,11 +2,17 @@
 
 namespace App\Observers;
 
+use App\Enums\PRFRequisitionItemKind;
 use App\Models\Requisition;
 use App\Models\RequisitionItem;
 
 class RequisitionItemObserver
 {
+    public function saving(RequisitionItem $requisitionItem): void
+    {
+        $requisitionItem->total_price = $requisitionItem->unit_price * $requisitionItem->quantity;
+    }
+
     /**
      * Handle the RequisitionItem "created" event.
      */
@@ -21,6 +27,11 @@ class RequisitionItemObserver
     public function updated(RequisitionItem $requisitionItem): void
     {
         $this->recalculateTotalAmount($requisitionItem->requisition_id);
+
+        // An item moved to another requisition also changes the one it left.
+        if ($requisitionItem->wasChanged('requisition_id')) {
+            $this->recalculateTotalAmount($requisitionItem->getOriginal('requisition_id'));
+        }
     }
 
     /**
@@ -29,6 +40,14 @@ class RequisitionItemObserver
     public function deleted(RequisitionItem $requisitionItem): void
     {
         $this->recalculateTotalAmount($requisitionItem->requisition_id);
+
+        // Removing the suggested charge, from any screen, says no to it, so it is not offered again.
+        if ($requisitionItem->kind === PRFRequisitionItemKind::TRANSACTION_CHARGE) {
+            Requisition::query()
+                ->withTrashed()
+                ->find($requisitionItem->requisition_id)
+                ?->update(['charge_suggestion_discarded_at' => now()]);
+        }
     }
 
     /**
@@ -49,8 +68,6 @@ class RequisitionItemObserver
 
     private function recalculateTotalAmount(int $requisitionId): void
     {
-        $totalAmount = RequisitionItem::query()->where('requisition_id', $requisitionId)->sum('total_price');
-
-        Requisition::query()->where('id', $requisitionId)->update(['total_amount' => $totalAmount]);
+        Requisition::query()->withTrashed()->find($requisitionId)?->recalculateTotal();
     }
 }

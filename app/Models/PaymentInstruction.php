@@ -42,11 +42,24 @@ class PaymentInstruction extends Model implements HasQueryBuilderCapabilities
         return [
             'payment_method' => PRFPaymentMethod::class,
             'mpesa_phone_number' => 'integer',
-            'bank_account_number' => 'integer',
-            'paybill_number' => 'integer',
-            'till_number' => 'integer',
             'amount' => 'integer',
         ];
+    }
+
+    /**
+     * The amount is never taken from whoever wrote the record: it is the requisition's stored total.
+     * Summing the items is left to their observer, so that editing payment details cannot change a
+     * total.
+     */
+    protected static function booted(): void
+    {
+        static::saving(function (PaymentInstruction $paymentInstruction): void {
+            $total = Requisition::query()->withTrashed()->find($paymentInstruction->requisition_id)?->total_amount;
+
+            if ($total !== null) {
+                $paymentInstruction->amount = $total;
+            }
+        });
     }
 
     public const INCLUDES = [

@@ -4,14 +4,12 @@ namespace App\Notifications\StudentEnquiryReply;
 
 use App\Contracts\HasTargetApp;
 use App\Enums\PRFAppTopics;
-use App\Enums\PRFEnvironment;
 use App\Enums\PRFNotificationType;
+use App\Helpers\AppLink;
 use App\Models\StudentEnquiryReply;
 use App\Notifications\BaseNotification;
 use Illuminate\Notifications\Messages\MailMessage;
-use NotificationChannels\Fcm\FcmChannel;
 use NotificationChannels\Fcm\FcmMessage;
-use NotificationChannels\Fcm\Resources\Notification as FcmNotification;
 
 class StudentEnquiryReplyCreatedNotification extends BaseNotification implements HasTargetApp
 {
@@ -25,31 +23,13 @@ class StudentEnquiryReplyCreatedNotification extends BaseNotification implements
     }
 
     /**
-     * Get the notification's delivery channels.
-     *
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        $channels = [
-            // 'mail'
-        ];
-        if ($this->shouldSendFcm($notifiable)) {
-            $channels[] = FcmChannel::class;
-        }
-
-        return $channels;
-    }
-
-    /**
      * Get the mail representation of the notification.
      */
     public function toMail(object $notifiable): MailMessage
     {
         $reply = $this->studentEnquiryReply;
-        $appStores = config('prf.app.app_stores');
 
-        return new MailMessage()
+        $mail = new MailMessage()
             ->replyTo(config('prf.app.missions_desk.emails')[0] ?? config('mail.from.address'))
             ->subject('📝 Your Student Enquiry Has a New Reply')
             ->greeting("Hello {$notifiable->full_name},")
@@ -67,37 +47,76 @@ class StudentEnquiryReplyCreatedNotification extends BaseNotification implements
             ->line('2. Navigate to your student enquiries')
             ->line('3. View the full reply and respond if necessary')
             ->line('')
-            ->line('**📱 Access the App:**')
-            ->action('📱 Open Android App', $appStores['android']['url'])
-            ->line("🍎 [iOS App Store]({$appStores['ios']['url']})")
-            ->line("📲 [Huawei AppGallery]({$appStores['huawei']['url']})")
-            ->line('')
-            ->line('Thank you for staying engaged! 🙏');
+            ->line('**📱 Access the App:**');
+
+        if ($notifiable instanceof \App\Models\Member) {
+            $mail->action('Open in the app', AppLink::for('missions', $this->target()));
+        } else {
+            $stores = AppLink::httpsOnly(array_map(
+                static fn(array $store): mixed => $store['url'] ?? null,
+                (array) config('prf.app.app_stores'),
+            ));
+
+            if (isset($stores['android'])) {
+                $mail->action('📱 Open Android App', $stores['android']);
+            }
+
+            if (isset($stores['ios'])) {
+                $mail->line("🍎 [iOS App Store]({$stores['ios']})");
+            }
+
+            if (isset($stores['huawei'])) {
+                $mail->line("📲 [Huawei AppGallery]({$stores['huawei']})");
+            }
+        }
+
+        return $mail->line('')->line('Thank you for staying engaged! 🙏');
+    }
+
+    public function type(): PRFNotificationType
+    {
+        return PRFNotificationType::STUDENT_ENQUIRY_REPLY_CREATED;
+    }
+
+    public function title(object $notifiable): string
+    {
+        return (string) ($notifiable->full_name ?? $notifiable->name);
+    }
+
+    public function body(object $notifiable): string
+    {
+        return (string) $this->studentEnquiryReply->content;
     }
 
     /**
-     * Get the FCM representation of the notification.
+     * @return array{kind: string, ulids: array<string, string>}
      */
-    public function toFcm($notifiable)
+    public function target(): array
     {
-        $reply = $this->studentEnquiryReply;
-        $reply->load(['studentEnquiry', 'commentorable']);
-        if (!$reply->studentEnquiry) {
-            return;
+        $enquiry = $this->studentEnquiryReply->studentEnquiry;
+
+        return [
+            'kind' => 'student_enquiry',
+            'ulids' => $enquiry ? ['student_enquiry' => $enquiry->ulid] : [],
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    protected function channels(object $notifiable): array
+    {
+        return [];
+    }
+
+    public function toFcm(object $notifiable): ?FcmMessage
+    {
+        $enquiry = $this->studentEnquiryReply->studentEnquiry;
+
+        if (!$enquiry) {
+            return null;
         }
 
-        $title = $notifiable->full_name ?? $notifiable->name;
-
-        return new FcmMessage(notification: new FcmNotification(title: $title, body: $reply->content))->data([
-            'type' => PRFNotificationType::STUDENT_ENQUIRY_REPLY_CREATED->value,
-            'student_enquiry_ulid' => $reply->studentEnquiry->ulid,
-            'target_app' => $notifiable->full_name !== null
-                ? PRFAppTopics::MISSIONS_APP->value
-                : PRFAppTopics::STUDENTS_APP->value,
-        ])->topic(
-            PRFEnvironment::fromEnv(config('app.env'))->value
-            . '_'
-            . ($notifiable->full_name !== null ? PRFAppTopics::MISSIONS_APP->value : PRFAppTopics::STUDENTS_APP->value),
-        );
+        return $this->push($notifiable, ['student_enquiry_ulid' => $enquiry->ulid]);
     }
 }

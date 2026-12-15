@@ -201,6 +201,7 @@ it('stores fcm tokens with app context from X-PRF-App header', function () {
     $loginResponse = postJson(route('api.auth.login'), [
         'email' => $user->email,
         'password' => 'password',
+        'device_id' => 'phone-a',
     ]);
 
     $token = $loginResponse->json('token');
@@ -244,6 +245,7 @@ it('keeps the same token for different apps on the same device', function () {
     $loginResponse = postJson(route('api.auth.login'), [
         'email' => $user->email,
         'password' => 'password',
+        'device_id' => 'phone-a',
     ]);
 
     $token = $loginResponse->json('token');
@@ -281,6 +283,7 @@ it('replaces token entry for the same app', function () {
     $loginResponse = postJson(route('api.auth.login'), [
         'email' => $user->email,
         'password' => 'password',
+        'device_id' => 'phone-a',
     ]);
 
     $token = $loginResponse->json('token');

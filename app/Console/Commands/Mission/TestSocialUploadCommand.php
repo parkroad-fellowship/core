@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands\Mission;
 
+use App\Console\Concerns\RunsForOneTenant;
 use App\Jobs\Mission\ProcessMissionImagesJob;
 use App\Models\Mission;
 use Exception;
@@ -9,12 +10,14 @@ use Illuminate\Console\Command;
 
 class TestSocialUploadCommand extends Command
 {
+    use RunsForOneTenant;
+
     /**
      * The name and signature of the console command.
      *
      * @var string
      */
-    protected $signature = 'prf:missions:test-social-upload';
+    protected $signature = 'prf:missions:test-social-upload {--tenant= : The id of the tenant to run for}';
 
     /**
      * The console command description.
@@ -27,6 +30,11 @@ class TestSocialUploadCommand extends Command
      * Execute the console command.
      */
     public function handle(): int
+    {
+        return $this->forTenantOption(fn(): int => $this->runForTenant());
+    }
+
+    private function runForTenant(): int
     {
         $mission = Mission::with(['media', 'school', 'missionType'])->where('id', 47)->first();
 

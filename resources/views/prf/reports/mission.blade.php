@@ -242,7 +242,7 @@
                                     <td class="py-1 px-2 border border-gray-200 wrap-break-word">
                                         {{ $session->facilitator?->full_name ?? 'N/A' }}</td>
                                     <td class="py-1 px-2 border border-gray-200 wrap-break-word">
-                                        {{ $session->speaker?->full_name ?? 'N/A' }}</td>
+                                        {{ $session->speaker?->full_name ?? $session->externalSpeaker?->name ?? 'N/A' }}</td>
                                     <td class="py-1 px-2 border border-gray-200 wrap-break-word">
                                         {{ $session->classGroup?->name ?? 'N/A' }}</td>
                                     <td class="py-1 px-2 border border-gray-200 wrap-break-word">{{ $session->notes ?? 'N/A' }}

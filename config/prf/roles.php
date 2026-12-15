@@ -17,6 +17,7 @@ return [
             'view mission',
             'create mission',
             'edit mission',
+            'exempt mission subscription',
             'delete mission',
             'restore mission',
             'forceDelete mission',
@@ -393,6 +394,7 @@ return [
             'export requisition',
             'request review requisition',
             'approve requisition',
+            'record money received',
             'recall requisition',
 
             'viewAny requisition item',
@@ -818,6 +820,7 @@ return [
             'delete requisition',
             'restore requisition',
             'approve requisition',
+            'record money received',
             'recall requisition',
 
             'viewAny requisition item',
@@ -1098,6 +1101,7 @@ return [
             'delete requisition',
             'restore requisition',
             'approve requisition',
+            'record money received',
             'recall requisition',
 
             'viewAny requisition item',
@@ -1511,6 +1515,7 @@ return [
             'view mission',
             'create mission',
             'edit mission',
+            'exempt mission subscription',
             'delete mission',
             'restore mission',
 
@@ -1801,6 +1806,7 @@ return [
 
             'viewAny transcript',
             'view transcript',
+            'edit transcript',
 
             'viewAny cohort letter',
             'view cohort letter',
@@ -2194,6 +2200,7 @@ return [
             'delete requisition',
             'restore requisition',
             'approve requisition',
+            'record money received',
             'recall requisition',
 
             'viewAny requisition item',

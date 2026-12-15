@@ -66,6 +66,7 @@ class RecordInstallmentJob
                 : $chart->category('income.member_contribution');
 
             $entry = $ledger->post([
+                'ulid' => Arr::get($data, 'ledger_entry_ulid'),
                 'financial_account_id' => $account->id,
                 'ledger_category_id' => $category->id,
                 'flow' => PRFLedgerFlow::RECEIPT,

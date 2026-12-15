@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands\Mission;
 
+use App\Console\Concerns\RunsForOneTenant;
 use App\Jobs\Mission\CreateVideoSlideshowJob;
 use App\Jobs\Mission\ProcessMissionImagesJob;
 use App\Jobs\Mission\SendToSocialMediaJob;
@@ -12,12 +13,14 @@ use Illuminate\Console\Command;
 
 class RetrySpecificJobCommand extends Command
 {
+    use RunsForOneTenant;
+
     /**
      * The name and signature of the console command.
      *
      * @var string
      */
-    protected $signature = 'prf:missions:retry-social-job {mission_ids : The ID(s) of the mission, comma-separated} {step : The step to retry (images|video|upload|social|all)}';
+    protected $signature = 'prf:missions:retry-social-job {mission_ids : The ID(s) of the mission, comma-separated} {step : The step to retry (images|video|upload|social|all)} {--tenant= : The id of the tenant to run for}';
 
     /**
      * The console command description.
@@ -30,6 +33,11 @@ class RetrySpecificJobCommand extends Command
      * Execute the console command.
      */
     public function handle(): int
+    {
+        return $this->forTenantOption(fn(): int => $this->runForTenant());
+    }
+
+    private function runForTenant(): int
     {
         $missionIdsArg = $this->argument('mission_ids');
         $step = $this->argument('step');

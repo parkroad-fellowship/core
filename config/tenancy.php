@@ -76,7 +76,8 @@ return [
     'bootstrappers' => [
         Bootstrappers\CacheTenancyBootstrapper::class,
         Bootstrappers\FilesystemTenancyBootstrapper::class,
-        Bootstrappers\QueueTenancyBootstrapper::class,
+        // Ours, not the package's, which leaves workers inside a tenant after some jobs.
+        \App\Tenancy\QueueTenancyBootstrapper::class,
     ],
 
     /*

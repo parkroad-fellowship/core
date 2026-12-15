@@ -12,6 +12,7 @@ use App\Services\Finance\ChartOfAccounts;
 use App\Services\Finance\Ledger;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class CreateJob
@@ -62,10 +63,14 @@ class CreateJob
             : $chart->account(PRFFinancialAccountType::PAYBILL);
         $data['financial_account_id'] = $account->id;
 
-        return DB::transaction(function () use ($data, $account, $ledger): Refund {
+        $receivedOn = Arr::pull($data, 'received_on');
+        $receivedOn = filled($receivedOn) ? Carbon::parse($receivedOn) : Carbon::today();
+        $recordedBy = Arr::pull($data, 'recorded_by');
+
+        return DB::transaction(function () use ($data, $account, $ledger, $receivedOn, $recordedBy): Refund {
             $refund = Refund::create($data);
 
-            $ledger->postRefund($refund, $account);
+            $ledger->postRefund($refund, $account, $recordedBy, $receivedOn);
 
             return $refund;
         });

@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands\Mission;
 
+use App\Console\Concerns\RunsForOneTenant;
 use App\Enums\PRFMissionStatus;
 use App\Jobs\Mission\ProcessMissionImagesJob;
 use App\Models\Mission;
@@ -10,6 +11,8 @@ use Illuminate\Console\Command;
 
 class CreateSocialMediaPostCommand extends Command
 {
+    use RunsForOneTenant;
+
     /**
      * The name and signature of the console command.
      *
@@ -18,7 +21,7 @@ class CreateSocialMediaPostCommand extends Command
     protected $signature = 'prf:missions:create-social-post 
                           {mission_id? : The ID of the mission to create social media post for}
                           {--all : Process all missions that have photos but no social media posts}
-                          {--limit=10 : Maximum number of missions to process when using --all flag}';
+                          {--limit=10 : Maximum number of missions to process when using --all flag} {--tenant= : The id of the tenant to run for}';
 
     /**
      * The console command description.
@@ -31,6 +34,11 @@ class CreateSocialMediaPostCommand extends Command
      * Execute the console command.
      */
     public function handle(): int
+    {
+        return $this->forTenantOption(fn(): int => $this->runForTenant());
+    }
+
+    private function runForTenant(): int
     {
         if ($this->option('all')) {
             return $this->handleAllMissions();

@@ -262,11 +262,14 @@ class MembershipsRelationManager extends RelationManager
 
                         TextInput::make('amount')
                             ->label('Amount (KES)')
-                            ->numeric()
+                            ->integer()
                             ->required()
                             ->minValue(1)
                             ->prefix('KES')
-                            ->default(fn(Membership $record): int => $record->type?->getPrice() ?? 0),
+                            ->default(fn(Membership $record): int => max(
+                                ($record->type?->getPrice() ?? 0) - $record->feePaid(),
+                                0,
+                            )),
 
                         TextInput::make('counterparty')
                             ->label('Giver name')
@@ -308,7 +311,8 @@ class MembershipsRelationManager extends RelationManager
                     ->visible(
                         fn(Membership $record): bool => (
                             userCan(LedgerEntry::permission('create'))
-                            && (!$record->approved || !(int) $record->amount)
+                            && !$record->trashed()
+                            && $record->owesFee()
                         ),
                     )
                     ->tooltip('Receipt the membership fee into the cashbook'),

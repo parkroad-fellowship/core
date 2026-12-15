@@ -23,10 +23,19 @@ class FinancialStatements
      */
     public function cashBalances(Carbon $from, Carbon $to): Collection
     {
-        $opening = $this->signedTotalsByAccount(fn($query) => $query->whereDate('transacted_on', '<', $from));
+        // An opening balance line inside the period is where the account started, not money received.
+        $opening = $this->signedTotalsByAccount(fn($query) => $query->where(fn($lines) => $lines
+            ->whereDate('transacted_on', '<', $from)
+            ->orWhere(
+                fn($inPeriod) => $inPeriod->between($from, $to)->ofKind(PRFLedgerCategoryKind::OPENING_BALANCE),
+            )));
 
         $movements = LedgerEntry::query()
             ->between($from, $to)
+            ->whereDoesntHave('ledgerCategory', fn($category) => $category->where(
+                'kind',
+                PRFLedgerCategoryKind::OPENING_BALANCE->value,
+            ))
             ->selectRaw('financial_account_id, flow, sum(amount) as total')
             ->groupBy('financial_account_id', 'flow')
             ->get()

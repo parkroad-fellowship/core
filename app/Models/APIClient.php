@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasCrossDomainConnection;
 use App\Models\Concerns\HasULID;
 use Database\Factories\APIClientFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -11,8 +12,10 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\Cache;
-use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
 
+/**
+ * A platform record, not a tenant one: each mobile app has one key, used for every organisation.
+ */
 #[Fillable([
     'name',
     'app_id',
@@ -23,7 +26,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
 #[Table('api_clients')]
 class APIClient extends Model
 {
-    use BelongsToTenant;
+    use HasCrossDomainConnection;
     /** @use HasFactory<APIClientFactory> */
     use HasFactory;
     use HasULID;

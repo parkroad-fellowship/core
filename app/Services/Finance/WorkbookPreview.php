@@ -10,7 +10,7 @@ namespace App\Services\Finance;
 class WorkbookPreview
 {
     /**
-     * @param  list<array{sheet: string, account_type: string, account_name: string|null, account_exists: bool, rows: int, mapped: int, unmapped: int, receipts: int, payments: int, samples: list<array<string, mixed>>}>  $sheets
+     * @param  list<array{sheet: string, account_type: string, account_name: string|null, account_exists: bool, rows: int, mapped: int, unmapped: int, receipts: int, payments: int, opening: int, samples: list<array<string, mixed>>}>  $sheets
      * @param  array<string, array{label: string, count: int, sheets: list<string>, example: string|null}>  $unmapped  keyed by normalised label
      * @param  list<array{type: string, name: string}>  $accountsToCreate
      * @param  array<string, int>  $mappedCounts  category name => rows
@@ -18,6 +18,8 @@ class WorkbookPreview
      * @param  list<array<string, mixed>>  $pairedTransfers
      * @param  list<array<string, mixed>>  $unpairedTransfers
      * @param  list<array<string, mixed>>  $skippedSamples
+     * @param  list<array<string, mixed>>  $unaccountedLines  imported earlier, in no row now
+     * @param  list<string>  $openingNotes  opening balances that disagree with the books or replace others
      */
     public function __construct(
         public array $sheets = [],
@@ -33,6 +35,8 @@ class WorkbookPreview
         public array $skippedSamples = [],
         /** Rows with a blank date that took the date of the row above. */
         public int $inheritedDateRows = 0,
+        public array $unaccountedLines = [],
+        public array $openingNotes = [],
     ) {}
 
     public function unmappedRows(): int
@@ -59,6 +63,8 @@ class WorkbookPreview
             'skipped_rows' => $this->skippedRows,
             'skipped_samples' => $this->skippedSamples,
             'inherited_date_rows' => $this->inheritedDateRows,
+            'unaccounted_lines' => $this->unaccountedLines,
+            'opening_notes' => $this->openingNotes,
         ];
     }
 }

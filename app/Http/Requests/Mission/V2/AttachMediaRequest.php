@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Mission\V2;
 
 use App\Models\Mission;
+use App\Rules\Media\TemporaryUploadPath;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -27,12 +28,16 @@ class AttachMediaRequest extends FormRequest
             'media_file_storage_path' => [
                 'required',
                 'string',
+                new TemporaryUploadPath(),
             ],
             'collection' => [
                 'required',
                 'string',
                 'in:' . implode(',', Mission::MEDIA_COLLECTIONS),
             ],
+            // For recordings: when it started on the phone and how long it runs.
+            'recorded_at' => ['nullable', 'date'],
+            'duration_seconds' => ['nullable', 'integer', 'min:0', 'max:86400'],
         ];
     }
 }

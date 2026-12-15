@@ -2,16 +2,17 @@
 
 namespace App\Http\Middleware;
 
-use App\Models\Tenant;
+use App\Services\Pledge\PledgeTenantResolver;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Stancl\Tenancy\Resolvers\RequestDataTenantResolver;
 
 /**
  * Initializes tenancy for the public pledge endpoint so that a pledge gets a
  * tenant_id and shows up in the correct Treasurer panel. Central-domain
- * requests (the public pledge page) otherwise pass through without tenancy,
- * so this middleware assigns the configured PRF tenant explicitly.
+ * requests (the public pledge page) otherwise pass through without tenancy, so
+ * this middleware takes the X-Tenant header, or the configured PRF tenant.
  */
 class ResolvePledgeTenant
 {
@@ -21,14 +22,11 @@ class ResolvePledgeTenant
             return $next($request);
         }
 
-        $tenant = Tenant::query()
-            ->where('is_active', true)
-            ->whereHas('domains', fn($q) => $q->whereIn('domain', config('prf.app.giving.pledge_tenant_domains', [
-                'app.parkroadfellowship.org',
-            ])))
-            ->first() ?? Tenant::query()->where('is_active', true)->first();
+        $tenant = app(PledgeTenantResolver::class)->resolve($request->headers->get(
+            RequestDataTenantResolver::headerName() ?? 'X-Tenant',
+        ));
 
-        abort_if(!$tenant, 500, 'No tenant configured for pledges.');
+        abort_if(!$tenant, 422, 'This pledge could not be matched to an organisation.');
 
         tenancy()->initialize($tenant);
 

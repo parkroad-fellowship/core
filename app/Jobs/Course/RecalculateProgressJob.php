@@ -2,6 +2,8 @@
 
 namespace App\Jobs\Course;
 
+use App\Enums\PRFCompletionStatus;
+use App\Events\CourseMember\CourseCompleted;
 use App\Models\Course;
 use App\Models\CourseMember;
 use App\Models\MemberModule;
@@ -15,6 +17,7 @@ use Illuminate\Queue\Attributes\Tries;
 /**
  * Recomputes every enrolled member's module and course percentages after the curriculum changed.
  * Writes quietly: the learner did nothing, so no progress broadcast or activity entry is due.
+ * A course the change completes is still announced, because it may clear a held application.
  */
 #[Queue('default')]
 #[Tries(3)]
@@ -49,6 +52,14 @@ class RecalculateProgressJob implements ShouldQueue, ShouldBeUnique
                     $progress->course($courseMember->course_id, $courseMember->member_id),
                     $courseMember->completed_at,
                 ));
+
+                // A curriculum change can complete a course too, and that still clears a hold.
+                if (
+                    $courseMember->wasChanged('completion_status')
+                    && $courseMember->completion_status === PRFCompletionStatus::COMPLETE
+                ) {
+                    CourseCompleted::dispatch($courseMember);
+                }
             });
     }
 }

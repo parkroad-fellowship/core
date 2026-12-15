@@ -14,6 +14,7 @@ use App\Jobs\Requisition\RequestReviewJob;
 use App\Models\LedgerEntry;
 use App\Models\Requisition;
 use Carbon\Carbon;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkActionGroup;
@@ -112,17 +113,9 @@ class RequisitionsRelationManager extends RelationManager
                                 ->label('📊 Approval Status')
                                 ->options(PRFApprovalStatus::getOptions())
                                 ->default(PRFApprovalStatus::PENDING->value)
-                                ->required()
-                                ->live()
-                                ->afterStateUpdated(function ($state, $set) {
-                                    $status = PRFApprovalStatus::fromValue($state);
-                                    if ($status->requiresApprovalDate()) {
-                                        $set('approved_at', now());
-                                    } else {
-                                        $set('approved_at', null);
-                                    }
-                                })
-                                ->helperText('Current approval status of this requisition'),
+                                ->disabled()
+                                ->dehydrated(false)
+                                ->helperText('Set by the approve, reject, review and recall actions'),
 
                             Select::make('appointed_approver_id')
                                 ->label('👤 Appointed Approver')
@@ -130,6 +123,7 @@ class RequisitionsRelationManager extends RelationManager
                                 ->searchable()
                                 ->preload()
                                 ->placeholder('Select designated approver...')
+                                ->rule(fn(?Requisition $record): Closure => RequisitionResource::notYourself($record))
                                 ->helperText('Designate who should approve this requisition (maker-checker)')
                                 ->required(),
 
@@ -141,6 +135,7 @@ class RequisitionsRelationManager extends RelationManager
                                 ->placeholder('Will be set automatically...')
                                 ->helperText('Member who actually approved/rejected this requisition')
                                 ->disabled()
+                                ->dehydrated(false)
                                 ->visible(fn($get) => $get('approval_status')
                                     ? PRFApprovalStatus::fromValue($get('approval_status'))->requiresApprover()
                                     : false),
@@ -153,7 +148,8 @@ class RequisitionsRelationManager extends RelationManager
                                 ->visible(fn($get) => $get('approval_status')
                                     ? PRFApprovalStatus::fromValue($get('approval_status'))->requiresApprovalDate()
                                     : false)
-                                ->disabled(),
+                                ->disabled()
+                                ->dehydrated(false),
                         ]),
 
                     Textarea::make('approval_notes')
@@ -290,8 +286,8 @@ class RequisitionsRelationManager extends RelationManager
                                                     TextInput::make('amount')
                                                         ->label('💰 Amount')
                                                         ->numeric()
-                                                        ->required()
-                                                        ->minValue(0)
+                                                        ->disabled()
+                                                        ->dehydrated(false)
                                                         ->prefix('KES')
                                                         ->live()
                                                         ->afterStateHydrated(function ($state, $get, $set) {
@@ -697,8 +693,8 @@ class RequisitionsRelationManager extends RelationManager
 
                             ...RequisitionResource::disbursementFields(),
                         ])
-                        ->action(function (Requisition $record, array $data): void {
-                            ApproveJob::dispatchSync(
+                        ->action(function (Requisition $record, array $data, Action $action): void {
+                            if (!RequisitionResource::attempt(fn() => ApproveJob::dispatchSync(
                                 $record->ulid,
                                 [
                                     'approval_notes' => $data['approval_notes'] ?? null,
@@ -708,7 +704,9 @@ class RequisitionsRelationManager extends RelationManager
                                     'paid_on' => $data['paid_on'] ?? null,
                                 ],
                                 Auth::id(),
-                            );
+                            ))) {
+                                $action->cancel();
+                            }
                         })
                         ->visible(function (Requisition $record) {
                             $currentUser = Auth::user();
@@ -733,8 +731,14 @@ class RequisitionsRelationManager extends RelationManager
                             ),
                         )
                         ->schema(RequisitionResource::disbursementFields(accountRequired: true))
-                        ->action(function (Requisition $record, array $data): void {
-                            RecordDisbursementJob::dispatchSync($record->ulid, $data, Auth::id());
+                        ->action(function (Requisition $record, array $data, Action $action): void {
+                            if (!RequisitionResource::attempt(fn() => RecordDisbursementJob::dispatchSync(
+                                $record->ulid,
+                                $data,
+                                Auth::id(),
+                            ))) {
+                                $action->cancel();
+                            }
                         })
                         ->successNotificationTitle('Disbursement recorded')
                         ->visible(
@@ -742,6 +746,7 @@ class RequisitionsRelationManager extends RelationManager
                                 userCan(LedgerEntry::permission('create'))
                                 && $record->approval_status === PRFApprovalStatus::APPROVED
                                 && !RequisitionResource::isDisbursed($record)
+                                && $record->paid_outside_ledger_at === null
                             ),
                         ),
                     Action::make('reject')
@@ -759,22 +764,23 @@ class RequisitionsRelationManager extends RelationManager
                                 ->required()
                                 ->rows(3),
                         ])
-                        ->action(function (Requisition $record, array $data): void {
-                            RejectJob::dispatchSync(
+                        ->action(function (Requisition $record, array $data, Action $action): void {
+                            if (!RequisitionResource::attempt(fn() => RejectJob::dispatchSync(
                                 $record->ulid,
                                 [
                                     'approval_notes' => $data['approval_notes'],
                                 ],
                                 Auth::id(),
-                            );
+                            ))) {
+                                $action->cancel();
+                            }
                         })
-                        ->visible(function (Requisition $record) {
-                            $currentUser = Auth::user();
-                            $isAppointedApprover = $record->appointed_approver_id === $currentUser->member?->id;
-                            $canReject = in_array($record->approval_status, [PRFApprovalStatus::PENDING]);
-
-                            return $isAppointedApprover && $canReject;
-                        }),
+                        ->visible(
+                            fn(Requisition $record) => (
+                                $record->approval_status === PRFApprovalStatus::PENDING
+                                && $record->canBeRejectedBy(Auth::user())
+                            ),
+                        ),
                     Action::make('requestReview')
                         ->label('Request Review')
                         ->icon('heroicon-m-eye')
@@ -835,14 +841,16 @@ class RequisitionsRelationManager extends RelationManager
                                 Requisition $record,
                             ) => "Are you sure you want to recall requisition {$record->ulid}? All approvers and desk members will be notified not to take any action on this requisition.",
                         )
-                        ->action(function (Requisition $record): void {
-                            RecallJob::dispatchSync(
+                        ->action(function (Requisition $record, Action $action): void {
+                            if (!RequisitionResource::attempt(fn() => RecallJob::dispatchSync(
                                 $record->ulid,
                                 [
                                     'approval_notes' => 'Requisition recalled by requester',
                                 ],
                                 Auth::id(),
-                            );
+                            ))) {
+                                $action->cancel();
+                            }
                         })
                         ->successNotificationTitle('Requisition recalled successfully'),
                     DeleteAction::make()

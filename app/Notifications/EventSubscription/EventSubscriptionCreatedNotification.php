@@ -4,14 +4,11 @@ namespace App\Notifications\EventSubscription;
 
 use App\Contracts\HasTargetApp;
 use App\Enums\PRFAppTopics;
-use App\Enums\PRFEnvironment;
 use App\Enums\PRFNotificationType;
 use App\Models\EventSubscription;
 use App\Notifications\BaseNotification;
 use Illuminate\Notifications\Messages\MailMessage;
-use NotificationChannels\Fcm\FcmChannel;
 use NotificationChannels\Fcm\FcmMessage;
-use NotificationChannels\Fcm\Resources\Notification as FcmNotification;
 
 class EventSubscriptionCreatedNotification extends BaseNotification implements HasTargetApp
 {
@@ -22,21 +19,6 @@ class EventSubscriptionCreatedNotification extends BaseNotification implements H
     public function targetApp(object $notifiable): PRFAppTopics
     {
         return PRFAppTopics::LEADERSHIP_APP;
-    }
-
-    /**
-     * Get the notification's delivery channels.
-     *
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        $channels = ['mail'];
-        if ($this->shouldSendFcm($notifiable)) {
-            $channels[] = FcmChannel::class;
-        }
-
-        return $channels;
     }
 
     /**
@@ -64,22 +46,40 @@ class EventSubscriptionCreatedNotification extends BaseNotification implements H
             ->line('---');
     }
 
-    /**
-     * Get the FCM representation of the notification.
-     */
-    public function toFcm($notifiable): FcmMessage
+    public function type(): PRFNotificationType
     {
-        $eventSubscription = $this->eventSubscription;
-        $eventSubscription->load('prfEvent', 'member');
+        return PRFNotificationType::EVENT_SUBSCRIPTION_CREATED;
+    }
 
-        $title = "New Event Subscription: {$eventSubscription->prfEvent->name}";
-        $body = "{$eventSubscription->member->full_name} has subscribed to your event with {$eventSubscription->number_of_attendees} attendee(s).";
+    public function title(object $notifiable): string
+    {
+        return "New Event Subscription: {$this->eventSubscription->prfEvent->name}";
+    }
 
-        return new FcmMessage(notification: new FcmNotification(title: $title, body: $body))->data([
-            'type' => PRFNotificationType::EVENT_SUBSCRIPTION_CREATED->value,
-            'event_subscription_ulid' => $eventSubscription->ulid,
-            'event_ulid' => $eventSubscription->prfEvent->ulid,
-            'target_app' => PRFAppTopics::LEADERSHIP_APP->value,
-        ])->topic(PRFEnvironment::fromEnv(config('app.env'))->value . '_' . PRFAppTopics::LEADERSHIP_APP->value);
+    public function body(object $notifiable): string
+    {
+        return "{$this->eventSubscription->member->full_name} has subscribed to your event with {$this->eventSubscription->number_of_attendees} attendee(s).";
+    }
+
+    /**
+     * @return array{kind: string, ulids: array<string, string>}
+     */
+    public function target(): array
+    {
+        return [
+            'kind' => 'activity',
+            'ulids' => [
+                'activity' => $this->eventSubscription->prfEvent->ulid,
+                'event_subscription' => $this->eventSubscription->ulid,
+            ],
+        ];
+    }
+
+    public function toFcm(object $notifiable): FcmMessage
+    {
+        return $this->push($notifiable, [
+            'event_subscription_ulid' => $this->eventSubscription->ulid,
+            'event_ulid' => $this->eventSubscription->prfEvent->ulid,
+        ]);
     }
 }

@@ -14,6 +14,8 @@ enum PRFFeature: string
     case MEMBER_MANAGEMENT = 'member_management';
     case COURSES = 'courses';
     case PAYMENTS = 'payments';
+    case HOLD_APPLICATIONS_FOR_COURSEWORK = 'hold_applications_for_coursework';
+    case AI_SESSION_FILLER = 'ai_session_filler';
 
     public static function core(): array
     {
@@ -33,6 +35,8 @@ enum PRFFeature: string
             self::MEMBER_MANAGEMENT => 'Member Management',
             self::COURSES => 'Courses',
             self::PAYMENTS => 'Payments',
+            self::HOLD_APPLICATIONS_FOR_COURSEWORK => 'Hold Applications for Coursework',
+            self::AI_SESSION_FILLER => 'AI Session Filler',
         };
     }
 }

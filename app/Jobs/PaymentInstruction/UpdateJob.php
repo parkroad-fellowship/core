@@ -6,6 +6,8 @@ use App\Jobs\Concerns\ResolvesULIDs;
 use App\Models\PaymentInstruction;
 use App\Models\Requisition;
 use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class UpdateJob
 {
@@ -28,8 +30,29 @@ class UpdateJob
             'requisition_ulid' => Requisition::class,
         ]);
 
-        $paymentInstruction->update($attributes);
+        return DB::transaction(function () use ($paymentInstruction, $attributes): PaymentInstruction {
+            // Requisitions before the instruction, the order item changes take, so the two cannot
+            // deadlock. Moving it changes both requisitions.
+            Requisition::lockForChange(
+                $paymentInstruction->requisition_id,
+                $attributes['requisition_id'] ?? $paymentInstruction->requisition_id,
+            );
 
-        return $paymentInstruction;
+            $locked = PaymentInstruction::query()
+                ->whereKey($paymentInstruction->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            // It moved before the lock, so the requisition locked above is no longer its own.
+            if ($locked->requisition_id !== $paymentInstruction->requisition_id) {
+                throw ValidationException::withMessages([
+                    'ulid' => 'These payment details moved to another requisition. Try again.',
+                ]);
+            }
+
+            $locked->update($attributes);
+
+            return $locked;
+        });
     }
 }

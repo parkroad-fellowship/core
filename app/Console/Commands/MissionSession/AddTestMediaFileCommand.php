@@ -2,18 +2,21 @@
 
 namespace App\Console\Commands\MissionSession;
 
+use App\Console\Concerns\RunsForOneTenant;
 use App\Models\MissionSession;
 use Illuminate\Console\Command;
 use Illuminate\Support\Arr;
 
 class AddTestMediaFileCommand extends Command
 {
+    use RunsForOneTenant;
+
     /**
      * The name and signature of the console command.
      *
      * @var string
      */
-    protected $signature = 'prf:mission-sessions:add-test-media-file';
+    protected $signature = 'prf:mission-sessions:add-test-media-file {--tenant= : The id of the tenant to run for}';
 
     /**
      * The console command description.
@@ -26,6 +29,11 @@ class AddTestMediaFileCommand extends Command
      * Execute the console command.
      */
     public function handle(): int
+    {
+        return $this->forTenantOption(fn(): int => $this->runForTenant());
+    }
+
+    private function runForTenant(): int
     {
         $filePath = '/Users/adulu/Work/PRF/SuperApp/API/MediaTests/Mugoiri_Girls_Sunday_Service_copy.m4a';
         $processedPath = storage_path('app/temp/processed_' . basename($filePath) . '.wav'); // Add .wav extension

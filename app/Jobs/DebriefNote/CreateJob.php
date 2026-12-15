@@ -2,6 +2,7 @@
 
 namespace App\Jobs\DebriefNote;
 
+use App\Events\DebriefNote\DebriefNoteSaved;
 use App\Models\DebriefNote;
 use App\Models\Mission;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -20,9 +21,14 @@ class CreateJob
 
         $mission = Mission::query()->where('ulid', $data['mission_ulid'])->first();
 
-        return DebriefNote::create([
+        $debriefNote = DebriefNote::create([
+            'ulid' => $data['ulid'] ?? null,
             'mission_id' => $mission->id,
             'note' => $data['note'],
         ]);
+
+        DebriefNoteSaved::dispatch($debriefNote);
+
+        return $debriefNote;
     }
 }

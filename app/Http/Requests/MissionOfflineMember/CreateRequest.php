@@ -5,6 +5,7 @@ namespace App\Http\Requests\MissionOfflineMember;
 use App\Models\MissionOfflineMember;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class CreateRequest extends FormRequest
 {
@@ -19,6 +20,7 @@ class CreateRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'ulid' => ['sometimes', 'ulid', 'lowercase', Rule::unique('mission_offline_members', 'ulid')],
             'mission_ulid' => ['required', 'ulid', 'exists:missions,ulid'],
             'name' => ['required', 'string', 'max:255'],
             'phone' => ['nullable', 'string', 'max:255'],

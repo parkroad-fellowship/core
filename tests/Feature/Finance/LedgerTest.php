@@ -5,6 +5,7 @@ use App\Enums\PRFEntryType;
 use App\Enums\PRFFinancialAccountType;
 use App\Enums\PRFLedgerCategoryKind;
 use App\Enums\PRFLedgerFlow;
+use App\Enums\PRFMembershipType;
 use App\Enums\PRFPaymentStatus;
 use App\Enums\PRFPledgeInstallmentMethod;
 use App\Enums\PRFResponsibleDesk;
@@ -91,7 +92,11 @@ describe('balances and receipts', function () {
     });
 
     it('settles a membership fee when income is receipted against it', function () {
-        $membership = Membership::factory()->create(['approved' => false, 'amount' => 0]);
+        $membership = Membership::factory()->create([
+            'type' => PRFMembershipType::YEARLY_MEMBER,
+            'approved' => false,
+            'amount' => 0,
+        ]);
 
         receiptIncome($this->paybill, 500, [
             'ledger_category_ulid' => $this->chart->category('income.member_subscription')->ulid,
@@ -171,6 +176,7 @@ describe('auto-posting', function () {
         $requisition = Requisition::factory()->create([
             'responsible_desk' => PRFResponsibleDesk::PRAYER_DESK,
             'total_amount' => 6_000,
+            'appointed_approver_id' => $approver->id,
         ]);
 
         ApproveJob::dispatchSync(

@@ -82,7 +82,7 @@ The multi-tenant architecture means each fellowship branch or partner organisati
 
 ## Brand Commitments
 
-No external brand assets, style guides, or voice guidelines have been provided as binding constraints. The current Filament theme uses Amber as the primary color for the tenant panel and Indigo for the central panel. Future design work may evolve the visual identity freely.
+The fellowship's brand guideline (`PRF LOGO PRESENTATION.pdf`) fixes the colours, navy `#17154C` and lime `#93D500`, and the logo. Vector logo, road mark and icon files are in this repo at `resources/brand/` (not served publicly; copy what a page needs into `public/`). The guideline PDF and the full brand set are in the `prf_design` repo at `assets/brand/`; use the mark alone where space is small (sidebar, favicon). No voice guideline has been provided. The current Filament theme uses Amber as the primary color for the tenant panel and Indigo for the central panel. Future design work may evolve the visual identity freely.
 
 ## Evidence on Hand
 

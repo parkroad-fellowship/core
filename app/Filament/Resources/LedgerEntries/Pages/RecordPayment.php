@@ -13,10 +13,12 @@ use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Model;
@@ -108,14 +110,25 @@ class RecordPayment extends CreateRecord
 
                             Textarea::make('description')->label('Description')->rows(2)->columnSpanFull(),
 
+                            Toggle::make('add_charge')
+                                ->label('A transaction charge was paid')
+                                ->default(false)
+                                ->live()
+                                ->afterStateUpdated(fn(Get $get, Set $set) => $set(
+                                    'charge',
+                                    Utils::estimateTransferCharge((int) $get('amount')),
+                                ))
+                                ->columnSpanFull(),
+
                             TextInput::make('charge')
                                 ->label('Transaction charge')
+                                ->visible(fn(Get $get): bool => (bool) $get('add_charge'))
+                                ->required()
                                 ->integer()
                                 ->minValue(0)
-                                ->default(0)
                                 ->prefix('KES')
                                 ->helperText(
-                                    'Estimated from the M-Pesa tariff when you enter the amount. Change it to what was actually charged, or 0 for none. It is booked as a separate Treasurer’s Desk charge.',
+                                    'Estimated from the M-Pesa tariff; change it to what was actually charged. It is booked as a separate Treasurer’s Desk charge.',
                                 )
                                 ->columnSpanFull(),
                         ]),
@@ -128,7 +141,9 @@ class RecordPayment extends CreateRecord
      */
     protected function handleRecordCreation(array $data): Model
     {
+        $addCharge = (bool) Arr::pull($data, 'add_charge', false);
         $charge = (int) Arr::pull($data, 'charge', 0);
+        $charge = $addCharge ? $charge : 0;
 
         $entry = CreateJob::dispatchSync([...$data, 'recorded_by' => Auth::id()]);
 

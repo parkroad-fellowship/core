@@ -2,6 +2,8 @@
 
 namespace App\Observers;
 
+use App\Enums\PRFCompletionStatus;
+use App\Events\CourseMember\CourseCompleted;
 use App\Events\CourseMember\Updated;
 use App\Jobs\CourseMember\NotifyProgressJob;
 use App\Models\CourseMember;
@@ -13,7 +15,9 @@ class CourseMemberObserver
      */
     public function created(CourseMember $courseMember): void
     {
-        //
+        if ($courseMember->completion_status === PRFCompletionStatus::COMPLETE) {
+            CourseCompleted::dispatch($courseMember);
+        }
     }
 
     /**
@@ -22,6 +26,13 @@ class CourseMemberObserver
     public function updated(CourseMember $courseMember): void
     {
         NotifyProgressJob::dispatch($courseMember);
+
+        if (
+            $courseMember->wasChanged('completion_status')
+            && $courseMember->completion_status === PRFCompletionStatus::COMPLETE
+        ) {
+            CourseCompleted::dispatch($courseMember);
+        }
     }
 
     /**

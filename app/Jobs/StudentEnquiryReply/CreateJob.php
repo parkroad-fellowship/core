@@ -6,6 +6,7 @@ use App\Enums\PRFMorphType;
 use App\Models\StudentEnquiry;
 use App\Models\StudentEnquiryReply;
 use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Support\Arr;
 
 class CreateJob
 {
@@ -26,6 +27,7 @@ class CreateJob
             ->first();
 
         return StudentEnquiryReply::create([
+            'ulid' => Arr::get($data, 'ulid'),
             'student_enquiry_id' => $studentEnquiry->id,
             'commentorable_id' => $moderator->id,
             'commentorable_type' => $data['commentorable_type'],

@@ -24,9 +24,11 @@ use App\Http\Controllers\API\EventController;
 use App\Http\Controllers\API\EventSpeakerController;
 use App\Http\Controllers\API\EventSubscriptionController;
 use App\Http\Controllers\API\ExpenseCategoryController;
+use App\Http\Controllers\API\Finance\BalanceController;
 use App\Http\Controllers\API\FinancialAccountController;
 use App\Http\Controllers\API\FinancialReportController;
 use App\Http\Controllers\API\GiftController;
+use App\Http\Controllers\API\GiverLookupController;
 use App\Http\Controllers\API\GroupController;
 use App\Http\Controllers\API\GroupMemberController;
 use App\Http\Controllers\API\LedgerCategoryController;
@@ -50,6 +52,8 @@ use App\Http\Controllers\API\MissionSubscriptionController;
 use App\Http\Controllers\API\MissionTypeController;
 use App\Http\Controllers\API\MissionWrappedController;
 use App\Http\Controllers\API\ModuleController;
+use App\Http\Controllers\API\MoneyToComeBackController;
+use App\Http\Controllers\API\NotificationController;
 use App\Http\Controllers\API\PaymentController;
 use App\Http\Controllers\API\PaymentInstructionController;
 use App\Http\Controllers\API\PaymentTypeController;
@@ -74,6 +78,7 @@ use App\Http\Controllers\API\SpeakerController;
 use App\Http\Controllers\API\SpiritualYearController;
 use App\Http\Controllers\API\StudentEnquiryController;
 use App\Http\Controllers\API\StudentEnquiryReplyController;
+use App\Http\Controllers\API\TenantSettingController;
 use App\Http\Controllers\API\TranscriptController;
 use App\Http\Middleware\ResolvePledgeTenant;
 use App\Http\Middleware\VerifyPaystackSignature;
@@ -139,6 +144,7 @@ Route::middleware([
     'tenant.initialized',
     'auth:sanctum',
     'tenant.validate',
+    'idempotent',
 ])->group(function () {
     Route::group([
         'prefix' => 'v1/auth',
@@ -156,6 +162,25 @@ Route::middleware([
     });
 
     Route::group([
+        'prefix' => 'v1/notifications',
+        'as' => 'api.notifications.',
+    ], function () {
+        Route::get('/', [NotificationController::class, 'index'])->name('index');
+        Route::post('/read-all', [NotificationController::class, 'readAll'])->name('read-all');
+        Route::post('/{id}/read', [NotificationController::class, 'read'])->name('read');
+    });
+
+    Route::group([
+        'prefix' => 'v1/tenant-settings',
+        'as' => 'api.tenant-settings.',
+    ], function () {
+        Route::get('/', [TenantSettingController::class, 'current'])->name('show');
+        Route::match(['put', 'patch'], '/coursework', [TenantSettingController::class, 'updateCoursework'])->name(
+            'update-coursework',
+        );
+    });
+
+    Route::group([
         'prefix' => 'v1/missions',
         'as' => 'api.missions.',
     ], function () {
@@ -166,6 +191,9 @@ Route::middleware([
         Route::get('/{ulid}', [MissionController::class, 'show'])->name('show');
         Route::match(['put', 'patch'], '/{ulid}', [MissionController::class, 'update'])->name('update');
         Route::delete('/{ulid}', [MissionController::class, 'destroy'])->name('destroy');
+        Route::match(['put', 'patch'], '/{ulid}/courses', [MissionController::class, 'updateCourses'])->name(
+            'update-courses',
+        );
         Route::post('/{ulid}/media', [MissionController::class, 'attachMedia'])->name('attach-media');
         Route::get('/{ulid}/media', [MissionController::class, 'getMedia'])->name('get-media');
 
@@ -208,6 +236,10 @@ Route::middleware([
         Route::get('/', [MissionSubscriptionController::class, 'index'])->name('index');
         Route::post('/', [MissionSubscriptionController::class, 'store'])->name('store');
         Route::match(['put', 'patch'], '/{ulid}', [MissionSubscriptionController::class, 'update'])->name('update');
+        Route::post('/{ulid}/exempt', [MissionSubscriptionController::class, 'exempt'])->name('exempt');
+        Route::delete('/{ulid}/exempt', [MissionSubscriptionController::class, 'removeExemption'])->name(
+            'remove-exemption',
+        );
     });
 
     Route::group([
@@ -263,6 +295,8 @@ Route::middleware([
     ], function () {
         Route::get('/', [CourseController::class, 'index'])->name('index');
         Route::get('/{ulid}', [CourseController::class, 'show'])->name('show');
+        Route::get('/{ulid}/progress', [CourseController::class, 'progress'])->name('progress');
+        Route::post('/{ulid}/assign', [CourseController::class, 'assign'])->name('assign');
     });
 
     Route::group([
@@ -353,6 +387,14 @@ Route::middleware([
     });
 
     Route::group([
+        'prefix' => 'v1/finance',
+        'as' => 'api.finance.',
+    ], function () {
+        Route::get('/balances', [BalanceController::class, 'current'])->name('balances');
+        Route::get('/to-come-back', MoneyToComeBackController::class)->name('to-come-back');
+    });
+
+    Route::group([
         'prefix' => 'v1/financial-accounts',
         'as' => 'api.financial-accounts.',
     ], function () {
@@ -375,6 +417,14 @@ Route::middleware([
     });
 
     Route::group([
+        'prefix' => 'v1/givers',
+        'as' => 'api.givers.',
+    ], function () {
+        Route::get('/', [GiverLookupController::class, 'search'])->name('index');
+        Route::get('/lookup', [GiverLookupController::class, 'lookup'])->name('lookup');
+    });
+
+    Route::group([
         'prefix' => 'v1/ledger-entries',
         'as' => 'api.ledger-entries.',
     ], function () {
@@ -382,6 +432,9 @@ Route::middleware([
         Route::post('/', [LedgerEntryController::class, 'store'])->name('store');
         Route::get('/{ulid}', [LedgerEntryController::class, 'show'])->name('show');
         Route::match(['put', 'patch'], '/{ulid}', [LedgerEntryController::class, 'update'])->name('update');
+        Route::match(['put', 'patch'], '/{ulid}/giver-phone', [LedgerEntryController::class, 'updateGiverPhone'])->name(
+            'giver-phone',
+        );
         Route::delete('/{ulid}', [LedgerEntryController::class, 'destroy'])->name('destroy');
     });
 
@@ -556,6 +609,17 @@ Route::middleware([
         Route::post('/{ulid}/approve', [RequisitionController::class, 'approve'])->name('approve');
         Route::post('/{ulid}/reject', [RequisitionController::class, 'reject'])->name('reject');
         Route::post('/{ulid}/recall', [RequisitionController::class, 'recall'])->name('recall');
+        Route::post('/{ulid}/record-disbursement', [RequisitionController::class, 'recordDisbursement'])->name(
+            'record-disbursement',
+        );
+        Route::post('/{ulid}/charge-suggestion/accept', [
+            RequisitionController::class,
+            'acceptChargeSuggestion',
+        ])->name('charge-suggestion.accept');
+        Route::post('/{ulid}/charge-suggestion/discard', [
+            RequisitionController::class,
+            'discardChargeSuggestion',
+        ])->name('charge-suggestion.discard');
     });
 
     Route::group([
@@ -743,6 +807,13 @@ Route::middleware([
         Route::get('/{ulid}', [SpeakerController::class, 'show'])->name('show');
         Route::match(['put', 'patch'], '/{ulid}', [SpeakerController::class, 'update'])->name('update');
         Route::delete('/{ulid}', [SpeakerController::class, 'destroy'])->name('destroy');
+        Route::post('/{ulid}/photos', [SpeakerController::class, 'attachPhoto'])->name('photos.store');
+        Route::post('/{ulid}/photos/{media}/main', [SpeakerController::class, 'setMainPhoto'])
+            ->whereUuid('media')
+            ->name('photos.main');
+        Route::delete('/{ulid}/photos/{media}', [SpeakerController::class, 'deletePhoto'])
+            ->whereUuid('media')
+            ->name('photos.destroy');
     });
 
     Route::group([
@@ -934,5 +1005,7 @@ Route::middleware([
     ], function () {
         Route::get('/', [TranscriptController::class, 'index'])->name('index');
         Route::get('/{ulid}', [TranscriptController::class, 'show'])->name('show');
+        Route::post('/{ulid}/link', [TranscriptController::class, 'link'])->name('link');
+        Route::delete('/{ulid}/link', [TranscriptController::class, 'unlink'])->name('unlink');
     });
 });

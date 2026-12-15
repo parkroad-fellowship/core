@@ -15,13 +15,15 @@ use Illuminate\Notifications\ChannelManager;
  */
 class LoadTenantSettings
 {
+    public const CENTRAL_SETTINGS = 'prf.central_settings';
+
     public function __construct(
         private readonly TenantIntegrations $integrations,
     ) {}
 
     public function handle(): void
     {
-        config([
+        $settings = [
             'prf.app.global_group' => AppSetting::get('general.global_group', 'All'),
             'prf.app.excluded_emails' => AppSetting::get('organization.excluded_emails', []),
             'prf.app.head_office.latitude' => AppSetting::get('organization.head_office_latitude', '-1.2906674'),
@@ -49,7 +51,17 @@ class LoadTenantSettings
             'prf.app.executive_committee.roles' => AppSetting::get('general.executive_committee_roles', []),
             'prf.app.camp_committee.emails' => [],
             'prf.app.telescope_emails' => AppSetting::get('organization.telescope_emails', []),
-        ]);
+        ];
+
+        // Kept from before the first tenant, so they can be put back when tenancy ends.
+        if (!app()->bound(self::CENTRAL_SETTINGS)) {
+            app()->instance(self::CENTRAL_SETTINGS, array_combine(
+                array_keys($settings),
+                array_map(fn(string $key): mixed => config($key), array_keys($settings)),
+            ));
+        }
+
+        config($settings);
 
         $this->integrations->load();
 

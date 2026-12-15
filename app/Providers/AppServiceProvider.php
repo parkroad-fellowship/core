@@ -32,6 +32,7 @@ use App\Models\Student;
 use App\Models\Transcript;
 use App\Models\User;
 use App\Services\AI\LaravelAIService;
+use App\Services\Finance\ImpactSummaryService;
 use App\Services\Firebase\TenantFirebaseFactory;
 use App\Services\GoogleDriveService;
 use App\Services\GoogleSheetsService;
@@ -71,10 +72,18 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        // Stored notifications record the tenant they were written in.
+        $this->app->bind(
+            \Illuminate\Notifications\Channels\DatabaseChannel::class,
+            \App\Tenancy\TenantDatabaseChannel::class,
+        );
+
         $this->app->bind(
             \App\Contracts\Services\WorkspaceDirectoryInterface::class,
             \App\Services\Google\Workspace\GoogleWorkspaceDirectory::class,
         );
+        // yearToDate() memoises per instance with once(), so every caller in a request or job shares one.
+        $this->app->scoped(ImpactSummaryService::class);
         $this->app->singleton(SMSManager::class);
         $this->app->alias(SMSManager::class, SMSGatewayInterface::class);
         $this->app->bind(PaymentGatewayInterface::class, PaystackGateway::class);

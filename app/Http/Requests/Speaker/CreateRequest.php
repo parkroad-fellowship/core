@@ -5,6 +5,7 @@ namespace App\Http\Requests\Speaker;
 use App\Models\Speaker;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class CreateRequest extends FormRequest
 {
@@ -24,6 +25,7 @@ class CreateRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'ulid' => ['sometimes', 'ulid', 'lowercase', Rule::unique('speakers', 'ulid')],
             'name' => ['required', 'string', 'max:255'],
             'phone_number' => ['nullable', 'string'],
             'email' => ['nullable', 'email'],

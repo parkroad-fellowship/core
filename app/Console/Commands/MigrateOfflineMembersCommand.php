@@ -2,17 +2,27 @@
 
 namespace App\Console\Commands;
 
+use App\Console\Concerns\RunsForEachTenant;
 use App\Models\Mission;
 use App\Models\MissionOfflineMember;
 use Illuminate\Console\Command;
 
 class MigrateOfflineMembersCommand extends Command
 {
+    use RunsForEachTenant;
+
     protected $signature = 'prf:members:migrate-offline-members {--dry-run : Show what would be migrated without making changes}';
 
     protected $description = 'Migrate offline_members JSON data from missions table to mission_offline_members table';
 
     public function handle(): int
+    {
+        $this->forEachTenant(fn() => $this->migrateTenant());
+
+        return $this->tenantExitCode();
+    }
+
+    private function migrateTenant(): void
     {
         $dryRun = $this->option('dry-run');
 
@@ -66,7 +76,5 @@ class MigrateOfflineMembersCommand extends Command
 
         $action = $dryRun ? 'Would migrate' : 'Migrated';
         $this->info("{$action} {$totalMigrated} offline member(s) from {$missions->count()} mission(s).");
-
-        return self::SUCCESS;
     }
 }

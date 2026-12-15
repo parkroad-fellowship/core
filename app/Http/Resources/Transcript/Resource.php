@@ -2,8 +2,11 @@
 
 namespace App\Http\Resources\Transcript;
 
+use App\Enums\PRFMorphType;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Http\Resources\MissingValue;
+use Spatie\QueryBuilder\QueryBuilderRequest;
 
 /**
  * @mixin \App\Models\Transcript
@@ -23,16 +26,24 @@ class Resource extends JsonResource
             'ulid' => $this->ulid,
 
             'transcriptable_type' => $this->transcriptable_type,
-            'transcriptable' => $this->whenLoaded('transcriptable', function () {
-                if ($this->transcriptable === null) {
-                    return null;
-                }
+            // The transcript endpoints always load the owner for `mission`, so there it is only emitted on request.
+            'transcriptable' => $this->when(
+                !$request->routeIs('api.transcripts.*')
+                || QueryBuilderRequest::fromRequest($request)->includes()->contains('transcriptable'),
+                fn() => $this->whenLoaded('transcriptable', fn(): ?array => $this->transcriptableSummary()),
+            ),
 
-                return [
-                    'entity' => str($this->transcriptable->getTable())->singular()->replace('_', '-')->value(),
-                    'ulid' => $this->transcriptable->getAttribute('ulid'),
-                ];
-            }),
+            // Both are left out where the recording is nested under its mission or session.
+            'mission' => $this->mission(),
+            'mission_session' => $this->whenLoaded(
+                'missionSession',
+                fn() => new \App\Http\Resources\MissionSession\Resource($this->missionSession->withoutRelations()),
+            ),
+            'recorded_at' => $this->recorded_at,
+            'linked_by_ai' =>
+                $this->linked_by_ai_at !== null
+                    && $this->mission_session_id !== null
+                    && $this->linked_by_person_at === null,
 
             'audio_url' => $this->shareURL('audio'),
             'transcript_url' => $this->shareURL('text'),
@@ -54,5 +65,41 @@ class Resource extends JsonResource
 
             'media' => new \App\Http\Resources\Media\Resource($this->whenLoaded('media')),
         ];
+    }
+
+    /**
+     * @return array{entity: string, ulid: mixed}|null
+     */
+    private function transcriptableSummary(): ?array
+    {
+        if ($this->transcriptable === null) {
+            return null;
+        }
+
+        return [
+            'entity' => str($this->transcriptable->getTable())->singular()->replace('_', '-')->value(),
+            'ulid' => $this->transcriptable->getAttribute('ulid'),
+        ];
+    }
+
+    /**
+     * A recording still on the mission owns it; one on a session reaches it through the session.
+     */
+    private function mission(): mixed
+    {
+        if ($this->transcriptable_type === PRFMorphType::MISSION) {
+            return $this->whenLoaded(
+                'transcriptable',
+                fn() => new \App\Http\Resources\Mission\Resource($this->transcriptable->withoutRelations()),
+            );
+        }
+
+        return $this->whenLoaded('missionSession', function () {
+            $mission = $this->missionSession->relationLoaded('mission') ? $this->missionSession->mission : null;
+
+            return $mission === null
+                ? new MissingValue()
+                : new \App\Http\Resources\Mission\Resource($mission->withoutRelations());
+        });
     }
 }

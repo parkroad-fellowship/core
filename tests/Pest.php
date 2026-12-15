@@ -1,9 +1,11 @@
 <?php
 
 use App\Actions\Tenant\AddTenantMemberAction;
+use App\Enums\PRFApprovalStatus;
 use App\Enums\PRFMemberEmailMode;
 use App\Http\Middleware\VerifyRequestSignature;
 use App\Models\AppSetting;
+use App\Models\Requisition;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Tenancy\TenantIntegrations;
@@ -105,6 +107,18 @@ function fakePDFRendering(): void
     Http::fake(['*/forms/chromium/convert/*' => Http::response('%PDF-1.4 fake', 200, [
         'Content-Type' => 'application/pdf',
     ])]);
+}
+
+/**
+ * An approved requisition with no payout yet.
+ */
+function approvedRequisition(int $total = 6_000): Requisition
+{
+    return Requisition::factory()->create([
+        'approval_status' => PRFApprovalStatus::APPROVED,
+        'approved_at' => now(),
+        'total_amount' => $total,
+    ]);
 }
 
 function createTenant(): Tenant

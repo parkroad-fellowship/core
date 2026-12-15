@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\API;
 
-use App\Enums\PRFMissionStatus;
 use App\Enums\PRFMorphType;
 use App\Enums\PRFReportSummaryKind;
 use App\Helpers\Utils;
@@ -15,6 +14,7 @@ use App\Http\Requests\Mission\CompleteRequest;
 use App\Http\Requests\Mission\CreateRequest;
 use App\Http\Requests\Mission\PostponeRequest;
 use App\Http\Requests\Mission\RejectRequest;
+use App\Http\Requests\Mission\UpdateCoursesRequest;
 use App\Http\Requests\Mission\UpdateRequest;
 use App\Http\Resources\Mission\Resource;
 use App\Jobs\AccountingEvent\MakeZeroRequisitionJob;
@@ -27,6 +27,7 @@ use App\Jobs\Mission\NotifyWhatsAppGroupJob;
 use App\Jobs\Mission\PostponeJob;
 use App\Jobs\Mission\RejectJob;
 use App\Jobs\Mission\RequestSchoolFeedbackJob;
+use App\Jobs\Mission\UpdateCoursesJob;
 use App\Jobs\Mission\UpdateJob;
 use App\Jobs\Mission\UploadFilesToDriveJob;
 use App\Jobs\ReportSummary\CreateJob as CreateReportSummaryJob;
@@ -72,6 +73,19 @@ class MissionController extends Controller
 
         $mission = QueryBuilder::for(Mission::class)
             ->allowedIncludes(...Mission::INCLUDES)
+            ->where('ulid', $ulid)
+            ->firstOrFail();
+
+        return new Resource($mission);
+    }
+
+    public function updateCourses(UpdateCoursesRequest $request, string $ulid): Resource
+    {
+        UpdateCoursesJob::dispatchSync($request->validated(), $ulid);
+
+        $mission = QueryBuilder::for(Mission::class)
+            ->allowedIncludes(...Mission::INCLUDES)
+            ->with('courses')
             ->where('ulid', $ulid)
             ->firstOrFail();
 
@@ -262,9 +276,7 @@ class MissionController extends Controller
 
         $missions = QueryBuilder::for(Mission::class)
             ->allowedFilters(...$this->resolveFilters())
-            ->whereIn('status', [PRFMissionStatus::APPROVED, PRFMissionStatus::FULLY_SUBSCRIBED])
-            // TODO: Temporarily allow only future missions
-            ->upcoming()
+            ->onSchedule()
             ->with([
                 'school',
                 'missionType',

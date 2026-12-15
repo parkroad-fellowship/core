@@ -3340,13 +3340,13 @@ parameters:
 			message: '#^Cannot access property \$timezone on App\\Models\\User\|null\.$#'
 			identifier: property.nonObject
 			count: 2
-			path: app/Filament/Resources/APIClients/APIClientResource.php
+			path: app/Filament/Central/Resources/APIClients/APIClientResource.php
 
 		-
 			message: '#^Parameter \#2 \$array of function implode expects array, mixed given\.$#'
 			identifier: argument.type
 			count: 1
-			path: app/Filament/Resources/APIClients/APIClientResource.php
+			path: app/Filament/Central/Resources/APIClients/APIClientResource.php
 
 		-
 			message: '#^Call to an undefined method Filament\\Forms\\Components\\MorphToSelect\:\:helperText\(\)\.$#'

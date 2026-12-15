@@ -17,6 +17,7 @@ use Spatie\QueryBuilder\AllowedFilter;
 use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
 
 #[Fillable([
+    'ulid',
     'school_id',
     'contact_type_id',
     'name',
@@ -33,6 +34,13 @@ class SchoolContact extends Model implements HasQueryBuilderCapabilities
     use HasULID;
     use LogsActivity;
     use SoftDeletes;
+
+    /**
+     * The resource names the school: one query per list, not one per contact.
+     *
+     * @var list<string>
+     */
+    protected $with = ['school'];
 
     public const INCLUDES = [
         'school',

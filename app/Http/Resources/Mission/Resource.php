@@ -5,9 +5,39 @@ namespace App\Http\Resources\Mission;
 use App\Services\Souls\SoulSummary;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Pagination\AbstractPaginator;
 
 class Resource extends JsonResource
 {
+    /**
+     * The subscriptions of every listed mission are primed together, not mission by mission.
+     */
+    public static function collection($resource)
+    {
+        if (is_iterable($resource)) {
+            $missions = $resource instanceof AbstractPaginator ? $resource->getCollection() : collect($resource);
+
+            \App\Http\Resources\MissionSubscription\Resource::prime($missions->flatMap(function (
+                mixed $mission,
+            ): array {
+                if (!$mission instanceof \App\Models\Mission) {
+                    return [];
+                }
+
+                $own = $mission->relationLoaded('loggedInMemberMissionSubscription')
+                    ? $mission->loggedInMemberMissionSubscription
+                    : null;
+
+                return [
+                    ...($mission->relationLoaded('missionSubscriptions') ? $mission->missionSubscriptions : []),
+                    ...($own === null ? [] : [$own]),
+                ];
+            }));
+        }
+
+        return parent::collection($resource);
+    }
+
     /**
      * Transform the resource into an array.
      *
@@ -57,6 +87,22 @@ class Resource extends JsonResource
             'weather_forecasts' => \App\Http\Resources\WeatherForecast\Resource::collection($this->whenLoaded(
                 'weatherForecasts',
             )),
+            'courses' => \App\Http\Resources\Course\Resource::collection($this->whenLoaded('courses')),
+            'unlinked_recordings' => $this->when(
+                $request->user()?->can(\App\Models\Transcript::permission('view')) ?? false,
+                // Each recording is chaperoned to this mission; unset so it isn't printed back inside itself.
+                function () {
+                    return $this->whenLoaded('unlinkedRecordings', function () {
+                        /** @var \App\Models\Mission $mission */
+                        $mission = $this->resource;
+                        $mission->unlinkedRecordings->each(
+                            fn(\App\Models\Transcript $recording) => $recording->unsetRelation('transcriptable'),
+                        );
+
+                        return \App\Http\Resources\Transcript\Resource::collection($mission->unlinkedRecordings);
+                    });
+                },
+            ),
             'media' => \App\Http\Resources\Media\Resource::collection($this->whenLoaded('media')),
             'accounting_event' => new \App\Http\Resources\AccountingEvent\Resource($this->whenLoaded(
                 'accountingEvent',

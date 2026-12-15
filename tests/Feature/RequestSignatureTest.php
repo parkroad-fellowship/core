@@ -4,6 +4,7 @@ use App\Helpers\RequestSigner;
 use App\Http\Middleware\VerifyRequestSignature;
 use App\Models\APIClient;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 
 beforeEach(function () {
     // The shared test setup disables request signing; this file tests it, so restore it.
@@ -186,4 +187,15 @@ it('skips verification when no api clients exist', function () {
     ]);
 
     expect($response->status())->not->toBe(401);
+});
+
+it('verifies a client for every tenant, not only the one it was made in', function () {
+    $other = createTenant();
+    initTenancy($other);
+
+    expect(APIClient::query()->where('app_id', 'prf-mobile-app')->exists())->toBeTrue();
+});
+
+it('allows only one client per app', function () {
+    expect(Schema::hasIndex('api_clients', ['app_id'], 'unique'))->toBeTrue();
 });

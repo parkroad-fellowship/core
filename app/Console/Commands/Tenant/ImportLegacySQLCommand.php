@@ -1043,6 +1043,12 @@ class ImportLegacySQLCommand extends Command
                 continue;
             }
 
+            if ($table === 'api_clients') {
+                $this->info('  Skipping [api_clients] - they belong to the platform, not to a tenant');
+
+                continue;
+            }
+
             $hasTenantColumn = Schema::hasColumn($table, 'tenant_id');
 
             $tempColumns = $this->getTempColumns($table);
@@ -1086,6 +1092,13 @@ class ImportLegacySQLCommand extends Command
                     $expression = "(t.\"id\" + {$offset})";
                 } elseif (isset($tableFks[$col])) {
                     $parent = $tableFks[$col];
+
+                    // The dump's clients are not imported, so its tokens keep no link to one.
+                    if ($parent === 'api_clients') {
+                        $selectParts[] = "NULL::bigint AS \"{$col}\"";
+
+                        continue;
+                    }
 
                     if ($parent === 'users' && $userMapValues !== '') {
                         $userMapColumn ??= $col;

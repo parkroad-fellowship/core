@@ -2,6 +2,7 @@
 
 namespace App\Notifications\Pledge;
 
+use App\Enums\PRFNotificationType;
 use App\Models\Pledge;
 use App\Notifications\BaseNotification;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -11,16 +12,6 @@ class PledgeDueNotification extends BaseNotification
     public function __construct(
         public Pledge $pledge,
     ) {}
-
-    /**
-     * Get the notification's delivery channels.
-     *
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        return ['mail'];
-    }
 
     /**
      * Get the mail representation of the notification.
@@ -41,15 +32,28 @@ class PledgeDueNotification extends BaseNotification
             ->line('With gratitude, the PRF Treasurer.');
     }
 
-    /**
-     * Get the array representation of the notification.
-     *
-     * @return array<string, mixed>
-     */
-    public function toArray(object $notifiable): array
+    public function type(): PRFNotificationType
     {
-        return [
-            'pledge_ulid' => $this->pledge->ulid,
-        ];
+        return PRFNotificationType::PLEDGE_DUE;
+    }
+
+    public function title(object $notifiable): string
+    {
+        return 'A gentle reminder about your PRF pledge';
+    }
+
+    public function body(object $notifiable): string
+    {
+        $dueOn = $this->pledge->next_due_on?->format('F j, Y') ?? 'soon';
+
+        return "Your next pledge is due on {$dueOn}.";
+    }
+
+    /**
+     * @return array{kind: string, ulids: array<string, string>}
+     */
+    public function target(): array
+    {
+        return ['kind' => 'pledge', 'ulids' => ['pledge' => $this->pledge->ulid]];
     }
 }

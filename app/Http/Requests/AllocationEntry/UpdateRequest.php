@@ -2,10 +2,12 @@
 
 namespace App\Http\Requests\AllocationEntry;
 
+use App\Enums\PRFEntryType;
 use App\Models\AllocationEntry;
 use App\Rules\AllocationEntry\LockedByAccountingEvent;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class UpdateRequest extends FormRequest
 {
@@ -14,7 +16,19 @@ class UpdateRequest extends FormRequest
      */
     public function authorize(): bool
     {
-        return $this->user()->can(AllocationEntry::permission('edit'));
+        if (!$this->user()->can(AllocationEntry::permission('edit'))) {
+            return false;
+        }
+
+        // Otherwise an expense could be recorded and then turned into money received, or a credit rewritten.
+        $isCredit =
+            $this->integer('entry_type') === PRFEntryType::CREDIT->value
+            || AllocationEntry::query()
+                ->where('ulid', $this->route('ulid'))
+                ->where('entry_type', PRFEntryType::CREDIT)
+                ->exists();
+
+        return !$isCredit || $this->user()->can('record money received');
     }
 
     /**
@@ -32,7 +46,7 @@ class UpdateRequest extends FormRequest
             ],
             'expense_category_ulid' => ['required', 'exists:expense_categories,ulid'],
             'member_ulid' => ['required', 'exists:members,ulid'],
-            'entry_type' => ['required', 'numeric'],
+            'entry_type' => ['required', 'integer', Rule::enum(PRFEntryType::class)],
             'charge_type' => ['required', 'numeric'],
             'charge' => ['required', 'integer'],
             'unit_cost' => ['required', 'integer'],

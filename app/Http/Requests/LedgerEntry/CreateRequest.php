@@ -2,10 +2,13 @@
 
 namespace App\Http\Requests\LedgerEntry;
 
+use App\Enums\PRFLedgerCategoryKind;
 use App\Enums\PRFLedgerChannel;
 use App\Enums\PRFLedgerFlow;
+use App\Models\LedgerCategory;
 use App\Models\LedgerEntry;
 use App\Rules\PhoneNumber;
+use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -23,8 +26,21 @@ class CreateRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'financial_account_ulid' => ['required', 'string', 'exists:financial_accounts,ulid'],
-            'ledger_category_ulid' => ['required', 'string', 'exists:ledger_categories,ulid'],
+            'ulid' => ['sometimes', 'ulid', 'lowercase', Rule::unique('ledger_entries', 'ulid')],
+            'financial_account_ulid' => [
+                'required',
+                'string',
+                Rule::exists('financial_accounts', 'ulid')->where(
+                    fn($query) => $query->where('is_active', true)->whereNull('deleted_at'),
+                ),
+            ],
+            'ledger_category_ulid' => [
+                'required',
+                'string',
+                Rule::exists('ledger_categories', 'ulid')->where(
+                    fn($query) => $query->where('is_active', true)->whereNull('deleted_at'),
+                ),
+            ],
             // Only needed for transfer categories; every other kind has a natural direction.
             'flow' => ['nullable', 'integer', Rule::in(PRFLedgerFlow::getElements())],
             'channel' => ['nullable', 'integer', Rule::in(PRFLedgerChannel::getElements())],
@@ -37,9 +53,21 @@ class CreateRequest extends FormRequest
             'giver_email' => ['nullable', 'email', 'max:255'],
             'giver_phone' => ['nullable', 'string', new PhoneNumber()],
             'accounting_event_ulid' => ['nullable', 'string', 'exists:accounting_events,ulid'],
-            'pledge_ulid' => ['nullable', 'string', 'exists:pledges,ulid'],
-            'membership_ulid' => ['nullable', 'string', 'exists:memberships,ulid'],
+            'pledge_ulid' => ['nullable', 'string', 'exists:pledges,ulid', 'prohibits:membership_ulid'],
+            'membership_ulid' => ['nullable', 'string', 'exists:memberships,ulid', $this->incomeCategoryOnly(...)],
             'send_receipt' => ['sometimes', 'boolean'],
         ];
+    }
+
+    /**
+     * A membership fee is money the fellowship receives.
+     */
+    private function incomeCategoryOnly(string $attribute, mixed $value, Closure $fail): void
+    {
+        $category = LedgerCategory::query()->where('ulid', $this->input('ledger_category_ulid'))->first();
+
+        if ($category !== null && $category->kind !== PRFLedgerCategoryKind::INCOME) {
+            $fail('A membership can only be recorded under an income category.');
+        }
     }
 }

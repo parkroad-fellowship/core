@@ -4,7 +4,10 @@ namespace App\Filament\Resources\Members\RelationManagers;
 
 use App\Enums\PRFMissionRole;
 use App\Enums\PRFMissionSubscriptionStatus;
+use App\Exceptions\CourseworkMissing;
+use App\Models\Mission;
 use App\Models\MissionSubscription;
+use App\Rules\MissionSubscription\CourseworkDone;
 use Carbon\Carbon;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
@@ -21,6 +24,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Colors\Color;
 use Filament\Tables\Columns\TextColumn;
@@ -56,8 +60,26 @@ class MissionSubscriptionsRelationManager extends RelationManager
                                 ->label('🎯 Mission/School')
                                 ->helperText('Select the mission or school to subscribe to')
                                 ->required()
-                                ->relationship('mission.school', 'name')
+                                ->relationship('mission', 'id', fn(Builder $query) => $query->with('school'))
+                                ->getOptionLabelFromRecordUsing(
+                                    fn(Mission $record): string => self::missionLabel($record),
+                                )
                                 ->searchable()
+                                ->getSearchResultsUsing(
+                                    fn(string $search): array => Mission::query()
+                                        ->with('school')
+                                        ->whereHas('school', fn(Builder $query) => $query->whereLike(
+                                            'name',
+                                            "%{$search}%",
+                                        ))
+                                        ->latest('start_date')
+                                        ->limit(50)
+                                        ->get()
+                                        ->mapWithKeys(fn(Mission $mission): array => [
+                                            $mission->id => self::missionLabel($mission),
+                                        ])
+                                        ->all(),
+                                )
                                 ->preload()
                                 ->native(false),
 
@@ -79,6 +101,13 @@ class MissionSubscriptionsRelationManager extends RelationManager
                                 ->required()
                                 ->options(PRFMissionSubscriptionStatus::getFilterOptions())
                                 ->default(PRFMissionSubscriptionStatus::PENDING->value)
+                                ->rule(
+                                    fn(Get $get, ?MissionSubscription $record): CourseworkDone => new CourseworkDone(
+                                        $get('mission_id') ?? $record?->mission_id,
+                                        $this->getOwnerRecord()->getKey(),
+                                        $record,
+                                    ),
+                                )
                                 ->native(false)
                                 ->hiddenOn(['create']),
 
@@ -248,7 +277,17 @@ class MissionSubscriptionsRelationManager extends RelationManager
                     ->icon('heroicon-o-check-circle')
                     ->color(Color::Green)
                     ->action(function ($record) {
-                        $record->update(['status' => PRFMissionSubscriptionStatus::APPROVED]);
+                        try {
+                            $record->update(['status' => PRFMissionSubscriptionStatus::APPROVED]);
+                        } catch (CourseworkMissing $exception) {
+                            Notification::make()
+                                ->title('Application held')
+                                ->body($exception->getMessage())
+                                ->danger()
+                                ->send();
+
+                            return;
+                        }
                         Notification::make()
                             ->title('Subscription approved')
                             ->body('Mission subscription has been approved.')
@@ -298,17 +337,31 @@ class MissionSubscriptionsRelationManager extends RelationManager
                         ->icon('heroicon-o-check-circle')
                         ->color(Color::Green)
                         ->action(function ($records) {
-                            $count = $records->where('status', PRFMissionSubscriptionStatus::PENDING)->count();
-                            $records->each(function ($record) {
+                            $count = 0;
+                            $held = 0;
+                            $records->each(function ($record) use (&$count, &$held) {
                                 if ($record->status === PRFMissionSubscriptionStatus::PENDING) {
-                                    $record->update(['status' => PRFMissionSubscriptionStatus::APPROVED]);
+                                    try {
+                                        $record->update(['status' => PRFMissionSubscriptionStatus::APPROVED]);
+                                        $count++;
+                                    } catch (CourseworkMissing) {
+                                        $held++;
+                                    }
                                 }
                             });
 
                             Notification::make()
-                                ->title('Subscriptions approved')
+                                ->title(
+                                    $held > 0
+                                        ? "{$count} approved, {$held} held for coursework"
+                                        : 'Subscriptions approved',
+                                )
                                 ->body("{$count} mission subscriptions have been approved.")
-                                ->success()
+                                ->status(match (true) {
+                                    $held === 0 => 'success',
+                                    $count === 0 => 'danger',
+                                    default => 'warning',
+                                })
                                 ->send();
                         }),
 
@@ -321,6 +374,11 @@ class MissionSubscriptionsRelationManager extends RelationManager
             ->modifyQueryUsing(fn(Builder $query) => $query->withoutGlobalScopes([
                 SoftDeletingScope::class,
             ]));
+    }
+
+    private static function missionLabel(Mission $mission): string
+    {
+        return ($mission->school->name ?? 'Unknown School') . ' - ' . $mission->start_date->format('M j, Y');
     }
 
     protected function canCreate(): bool

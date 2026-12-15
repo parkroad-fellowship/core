@@ -2,6 +2,7 @@
 
 namespace App\Notifications\Member;
 
+use App\Enums\PRFNotificationType;
 use App\Models\Member;
 use App\Notifications\BaseNotification;
 use App\Settings\TenantSettings;
@@ -16,14 +17,6 @@ class MemberSignInInvitedNotification extends BaseNotification
         public Member $member,
     ) {}
 
-    /**
-     * @return list<string>
-     */
-    public function via(object $notifiable): array
-    {
-        return ['mail'];
-    }
-
     public function toMail(object $notifiable): MailMessage
     {
         $organisation = TenantSettings::fromCurrentTenant()->organizationName;
@@ -34,5 +27,28 @@ class MemberSignInInvitedNotification extends BaseNotification
             ->line("You now have access to the {$organisation} app.")
             ->line("Open the app, tap \"Sign in with Google\" and choose **{$this->member->personal_email}**.")
             ->line('No password is needed; your Google account is your login.');
+    }
+
+    public function type(): PRFNotificationType
+    {
+        return PRFNotificationType::MEMBER_SIGN_IN_INVITED;
+    }
+
+    public function title(object $notifiable): string
+    {
+        return 'You are invited';
+    }
+
+    public function body(object $notifiable): string
+    {
+        return "Sign in with Google using {$this->member->personal_email}.";
+    }
+
+    /**
+     * @return array{kind: string, ulids: array<string, string>}
+     */
+    public function target(): array
+    {
+        return ['kind' => 'member', 'ulids' => ['member' => $this->member->ulid]];
     }
 }

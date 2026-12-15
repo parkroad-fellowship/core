@@ -2,9 +2,11 @@
 
 namespace App\Http\Requests\RequisitionItem;
 
+use App\Enums\PRFRequisitionItemKind;
 use App\Models\RequisitionItem;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class CreateRequest extends FormRequest
 {
@@ -24,12 +26,14 @@ class CreateRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'ulid' => ['sometimes', 'ulid', 'lowercase', Rule::unique('requisition_items', 'ulid')],
             'requisition_ulid' => ['required', 'string', 'exists:requisitions,ulid'],
             'expense_category_ulid' => ['required', 'string', 'exists:expense_categories,ulid'],
             'item_name' => ['required', 'string', 'max:255'],
             'narration' => ['nullable', 'string'],
             'unit_price' => ['required', 'integer', 'min:0'],
             'quantity' => ['required', 'integer', 'min:1'],
+            'kind' => ['sometimes', 'required', Rule::enum(PRFRequisitionItemKind::class)],
         ];
     }
 }

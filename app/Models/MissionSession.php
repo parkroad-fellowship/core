@@ -3,21 +3,26 @@
 namespace App\Models;
 
 use App\Contracts\HasQueryBuilderCapabilities;
+use App\Enums\PRFSessionSource;
 use App\Models\Concerns\HasModelPermissions;
 use App\Models\Concerns\HasULID;
+use App\Observers\MissionSessionObserver;
 use Database\Factories\MissionSessionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 use Spatie\MediaLibrary\HasMedia;
 use Spatie\MediaLibrary\InteractsWithMedia;
 use Spatie\QueryBuilder\AllowedFilter;
 use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
 
 #[Fillable([
+    'ulid',
     'mission_id',
     'facilitator_id',
     'speaker_id',
@@ -26,7 +31,11 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
     'ends_at',
     'notes',
     'order',
+    'external_speaker_id',
+    'source',
+    'edited_by_person_at',
 ])]
+#[ObservedBy(MissionSessionObserver::class)]
 class MissionSession extends Model implements HasMedia, HasQueryBuilderCapabilities
 {
     use BelongsToTenant;
@@ -36,12 +45,15 @@ class MissionSession extends Model implements HasMedia, HasQueryBuilderCapabilit
     use HasModelPermissions;
     use HasULID;
     use InteractsWithMedia;
-    use SoftDeletes;
+    use SoftDeletes {
+        forceDelete as forceDeleteRow;
+    }
 
     public const INCLUDES = [
         'mission',
         'facilitator',
         'speaker',
+        'externalSpeaker',
         'classGroup',
         'media',
         'transcripts',
@@ -86,6 +98,8 @@ class MissionSession extends Model implements HasMedia, HasQueryBuilderCapabilit
         return [
             'starts_at' => 'datetime',
             'ends_at' => 'datetime',
+            'source' => PRFSessionSource::class,
+            'edited_by_person_at' => 'datetime',
         ];
     }
 
@@ -114,6 +128,16 @@ class MissionSession extends Model implements HasMedia, HasQueryBuilderCapabilit
     }
 
     /**
+     * A speaker from outside the fellowship; a session has this or `speaker`, not both.
+     *
+     * @return BelongsTo<Speaker, $this>
+     */
+    public function externalSpeaker(): BelongsTo
+    {
+        return $this->belongsTo(related: Speaker::class, foreignKey: 'external_speaker_id');
+    }
+
+    /**
      * @return BelongsTo<ClassGroup, $this>
      */
     public function classGroup(): BelongsTo
@@ -129,5 +153,21 @@ class MissionSession extends Model implements HasMedia, HasQueryBuilderCapabilit
     public function transcripts(): MorphMany
     {
         return $this->morphMany(related: Transcript::class, name: 'transcriptable');
+    }
+
+    /**
+     * In one transaction with the recordings the observer gives back to the mission.
+     */
+    public function delete(): ?bool
+    {
+        return DB::transaction(fn(): ?bool => parent::delete());
+    }
+
+    /**
+     * Wrapped too: `forceDeleting` moves the files before delete() is reached.
+     */
+    public function forceDelete(): ?bool
+    {
+        return DB::transaction(fn(): ?bool => $this->forceDeleteRow());
     }
 }

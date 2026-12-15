@@ -5,12 +5,12 @@ use App\Models\CentralSetting;
 use App\Models\User;
 use Filament\Facades\Filament;
 
-it('allows any user when no admin emails are configured (bootstrap)', function () {
+it('refuses everyone when no admin emails are configured', function () {
     $user = User::factory()->create();
 
     $this->actingAs($user);
 
-    $this->get(TenantResource::getUrl('index'))->assertSuccessful();
+    $this->get(TenantResource::getUrl('index'))->assertForbidden();
 });
 
 it('allows listed email to access central panel', function () {
