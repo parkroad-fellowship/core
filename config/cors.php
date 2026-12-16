@@ -34,6 +34,7 @@ return [
         'X-PRF-Timestamp',
         'X-Request-Time',
         'X-Requested-With',
+        'X-Tenant',
     ],
 
     'exposed_headers' => ['Idempotent-Replayed'],
