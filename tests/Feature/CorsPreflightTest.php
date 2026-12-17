@@ -42,7 +42,10 @@ it('allows preflight requests that name the tenant', function () {
 
     $response->assertNoContent();
 
-    $allowedHeaders = array_map('trim', explode(',', strtolower((string) $response->headers->get('Access-Control-Allow-Headers'))));
+    $allowedHeaders = array_map('trim', explode(
+        ',',
+        strtolower((string) $response->headers->get('Access-Control-Allow-Headers')),
+    ));
 
     expect($allowedHeaders)->toContain('x-tenant');
 });
