@@ -39,9 +39,10 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->throttleApi('api');
 
-        $middleware->validateCsrfTokens(except: [
+        $middleware->preventRequestForgery(except: [
             'broadcasting/*',
             'telescope/*',
+            '/api/*'
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
