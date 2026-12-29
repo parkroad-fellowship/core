@@ -196,7 +196,7 @@ jobs:
           echo "::endgroup::"
 
           echo "::group::Deploying application"
-          kamal proxy reboot -c ${{ inputs.kamal_config }} -v
+          kamal proxy reboot -c ${{ inputs.kamal_config }} -v -y
           kamal deploy -c ${{ inputs.kamal_config }} -v
           echo "::endgroup::"
 
