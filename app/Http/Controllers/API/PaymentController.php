@@ -23,6 +23,8 @@ class PaymentController extends Controller
 
         $payment = CreateJob::dispatchSync($validated);
 
+        $payment = $this->showResource($payment->ulid);
+
         return new Resource($payment);
     }
 
