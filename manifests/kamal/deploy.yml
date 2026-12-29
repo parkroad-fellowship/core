@@ -197,7 +197,7 @@ accessories:
   dragonfly:
     image: docker.dragonflydb.io/dragonflydb/dragonfly:v2.2.0
     host: <%= ENV.fetch("KAMAL_SERVER_IP") %>
-    port: "6379:6379"
+    port: "127.0.0.1:6379:6379"
     cmd: "dragonfly --requirepass=${DRAGONFLY_PASSWORD} --bind 0.0.0.0"
     env:
       secret:
@@ -209,7 +209,7 @@ accessories:
     # 19.x keeps its data under /var/lib/postgresql/19/docker inside the pgdata-19 directory.
     image: postgres:19.0
     host: <%= ENV.fetch("KAMAL_SERVER_IP") %>
-    port: "5432:5432"
+    port: "127.0.0.1:5432:5432"
     env:
       secret:
         - POSTGRES_USER
@@ -223,7 +223,7 @@ accessories:
   gotenberg:
     image: gotenberg/gotenberg:9.13.0
     host: <%= ENV.fetch("KAMAL_SERVER_IP") %>
-    port: "7001:3000"
+    port: "127.0.0.1:7001:3000"
 
   # metabase:
   #   image: metabase/metabase:v0.55.x
